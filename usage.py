@@ -28,6 +28,7 @@ class Meter:
     def __init__(self):
         self.limits, self.before = {}, None     # the newest report, and the one when the command began
         self.total = self.cost = 0.0            # dollars at API prices: of the whole session, and of this command
+        self.requests = 0                       # with a key for another AI: free ones allow some number of these per day
         self.last = ""                          # what to say about the last command
         self.known, self.replies = False, 0     # did this session report yet, and how often did Claude reply to this command
 
@@ -35,7 +36,7 @@ class Meter:
         self.total, self.known = 0.0, False     # a new session counts from zero, and always sends a report first
 
     def begin(self):
-        self.before, self.cost, self.replies = None, 0.0, 0
+        self.before, self.cost, self.replies, self.requests = None, 0.0, 0, 0
 
     def report(self, info):
         """Comes right after a reply of Claude, if the numbers changed. They are from before that reply."""
@@ -52,6 +53,7 @@ class Meter:
     def result(self, m):
         if self.known:
             self.before = self.before or self.limits
+        self.requests += m.get("requests") or 0
         total = m.get("total_cost_usd")
         if isinstance(total, (int, float)):
             self.cost, self.total = self.cost + max(0, total - self.total), total
@@ -65,14 +67,16 @@ class Meter:
         """The command is done. Returns the text for the log. `counts` is False for words that were not a command."""
         five, week, share = self.limits.get("five_hour"), self.limits.get("seven_day"), self.share()
         if counts:
-            if not five:
+            if self.requests:
+                self.last = f"That took {self.requests} request{'' if self.requests == 1 else 's'} to your AI. A free key allows only some number of them per day."
+            elif not five:
                 self.last = f"That was worth about {max(1, round(100 * self.cost))} cents." if self.cost else "Claude did not tell me."
             else:
                 self.last = ("I can't tell exactly." if share is None else
                              f"{f'About {share}' if share else 'Less than 1'} percent of your 5-hour limit.") + f" {five[0]} percent of it is used now."
         parts = [f"5-hour limit {five[0]}%" + (f" (+{share})" if share is not None else "")] if five else []
         parts += [f"week {week[0]}%"] if week else []
-        return ", ".join(parts + ([f"worth ${self.cost:.2f}"] if self.cost else []))
+        return ", ".join(parts + ([f"worth ${self.cost:.2f}"] if self.cost else []) + ([f"{self.requests} requests"] if self.requests else []))
 
     def without_claude(self):
         self.last = "Nothing. I did that without Claude."

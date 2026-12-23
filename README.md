@@ -23,7 +23,7 @@ Control a Windows laptop with your voice. Say its name, tell it what to do, and 
 It is a small tray app that joins three things:
 
 - **Ears:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper), running on your own computer
-- **Brain:** [Claude Code](https://code.claude.com), signed in with your own account
+- **Brain:** [Claude Code](https://code.claude.com), signed in with your own account, or [a free key](#free-key) from Google Gemini or others
 - **Hands:** the Windows computer controller from [NVIDIA NOCA](https://github.com/NVIDIA/NOCA)
 
 ```mermaid
@@ -86,6 +86,23 @@ powershell -ExecutionPolicy Bypass -File setup.ps1 -DesktopIcon
 ```
 
 From then on it starts by itself whenever you sign in to Windows, also after a restart or shutdown. It starts asleep: the microphone is on, but what it hears stays on your computer until it hears its name. To turn this off, right-click its icon near the clock and untick "Start with Windows".
+
+### Free key
+
+No Claude plan? The installer also offers a free key, for example [from Google Gemini](https://aistudio.google.com/apikey) or [OpenRouter](https://openrouter.ai/settings/keys), or any AI with an OpenAI-like address, such as Ollama on your own computer. Change it later with:
+
+```powershell
+.venv\Scripts\python brain.py --setup      # enter a key
+.venv\Scripts\python brain.py --claude     # back to Claude, and delete the key
+```
+
+Know this first:
+
+- **Your screen goes to that company.** Google [says](https://ai.google.dev/gemini-api/terms) that it may use what is sent with a free key to improve its products, that people may read it, and that you should not send anything private. Hide apps with "never look at my ...", or use a paid key or Claude for private things.
+- Google's free keys are for adults, and not for use in the EU/EEA, the UK or Switzerland.
+- Free keys allow a limited number of requests a day, and a task takes about 2 to 20. For Gemini, it goes on with the next model when one is used up.
+- Claude is what this was built and tested with. **Other AIs were only tested with a pretend server, not with a real Gemini key.** Expect more mistakes, and please report them.
+- The key is saved encrypted by Windows, in `creds/`, and is sent only to that company.
 
 ## Use
 
@@ -153,7 +170,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 - It follows the loudest voice. If someone next to you speaks as loudly as you do, their words can be mixed with yours. Let it learn your voice, so that they are not taken as a command.
 - It cannot control apps that run as administrator, and it sees only the main monitor.
 - Your own browser falls asleep when other windows cover it completely. That is why it uses one of its own in the background.
-- It needs Claude Code. Other AI models, and working without the internet, are not supported.
+- It works best with Claude. With a [free key](#free-key) it makes more mistakes. Working without the internet is possible with Ollama, but needs a strong computer.
 - Some laptops have a noise remover that also removes your voice. The app goes around it, and tries another way after 10 seconds of pure silence. Which way it uses is in the log ("microphone: speech").
 
 ## Files
@@ -166,6 +183,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `hands.py` | The tools Claude can use, and what is blocked |
 | `skills.py` | What needs no mouse: files, reminders, memory, sound, power, and the exact names of buttons |
 | `microphone.py` | Finds a way to the microphone that really lets your voice through |
+| `brain.py` | Another AI with a key, in the place of Claude Code |
 | `gate.py` | Which buttons, keys and fields need your yes |
 | `browser.py` | Its own browser in the background |
 | `behind.py` | Uses an app window that stays behind yours |
@@ -182,6 +200,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 ```powershell
 .venv\Scripts\python tests\test_decide.py     # what counts as a wake word, a command or a yes
 .venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
+.venv\Scripts\python tests\test_brain.py     # another AI than Claude, with a pretend server: limits, errors, stop and corrections
 .venv\Scripts\python tests\test_gate.py      # which buttons need a yes
 .venv\Scripts\python tests\test_behind.py    # a real browser and a real app in the background; you can go on working
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits

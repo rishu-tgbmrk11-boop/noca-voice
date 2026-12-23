@@ -15,9 +15,18 @@
     function Update-Path { $env:Path = (@($env:Path) + [Environment]::GetEnvironmentVariable('Path', 'User') + [Environment]::GetEnvironmentVariable('Path', 'Machine')) -join ';' }
 
     if ([Environment]::OSVersion.Version.Build -lt 22000) { Write-Host 'This needs Windows 11.' -ForegroundColor Yellow; return }
+    $there = Test-Path "$folder\.git"
+    $key = Test-Path "$folder\creds\brain.json"      # chosen before: another AI than Claude, with a key
+    if (-not $key -and (-not $there -or -not (Test-Tool 'claude'))) {
+        Write-Host "`nWhich AI should be the brain?" -ForegroundColor Cyan
+        Write-Host '  1  Claude, with a Claude plan such as Pro or Max. It was made for this, and works best.'
+        Write-Host '  2  I have no Claude plan: use a free key, for example from Google Gemini. It makes more mistakes and has a daily limit.'
+        do { $which = Read-Host "`n1 or 2" } until ($which -match '^\s*[12]\s*$')
+        $key = $which.Trim() -eq '2'
+    }
+    if ($key) { $tools = @($tools | Where-Object { $_.command -ne 'claude' }) }
     $missing = @($tools | Where-Object { -not (Test-Tool $_.command) })
     if ($missing -and -not (Test-Tool 'winget')) { Write-Host 'winget is missing. Install "App Installer" from the Microsoft Store, then run this line again.' -ForegroundColor Yellow; return }
-    $there = Test-Path "$folder\.git"
     if ((Test-Path $folder) -and -not $there -and (Get-ChildItem $folder -Force)) { Write-Host "The folder $folder already holds something else. Move or rename it, then run this line again." -ForegroundColor Yellow; return }
     $size = if (Test-Tool 'nvidia-smi') { 'about 5 GB with the parts for your NVIDIA graphics card' } else { 'about 1.5 GB' }
 
@@ -26,7 +35,7 @@
     if ($missing) { Write-Host "  - install $(($missing | ForEach-Object { $_.name }) -join ', ') with winget, and accept their licenses for you" }
     Write-Host "  - $(if ($there) { 'update' } else { 'put' }) the app in $folder$(if (-not $there) { " ($size, downloaded once)" })"
     Write-Host '  - add a Desktop icon, and start it with Windows'
-    Write-Host "`nWhile it runs, it listens for its name with your microphone. After that, pictures of your screen go to Claude, with your own account."
+    Write-Host "`nWhile it runs, it listens for its name with your microphone. After that, pictures of your screen go to $(if ($key) { 'the AI whose key you enter' } else { 'Claude, with your own account' })."
     Write-Host 'It can click and type for you. Read https://github.com/rishu-tgbmrk11-boop/noca-voice#read-this-first'
     if ((Read-Host "`nGo on? (y/n)") -notmatch '^\s*y') { Write-Host 'Nothing was changed.'; return }
 
@@ -44,13 +53,21 @@
     if ($LASTEXITCODE -ne 0) { Write-Host 'That did not work. Check your internet connection, then run this line again.' -ForegroundColor Yellow; return }
     # an older version that is still running would go on running
     Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -like "*$folder\app.py*" } | ForEach-Object { taskkill /T /F /PID $_.ProcessId *> $null }
-    powershell -NoProfile -ExecutionPolicy Bypass -File "$folder\setup.ps1" -DesktopIcon
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$folder\setup.ps1" -DesktopIcon $(if ($key) { '-NoClaude' })
     if ($LASTEXITCODE -ne 0) { Write-Host "`nThe setup stopped. What went wrong is written above. Run this line again to go on where it stopped." -ForegroundColor Yellow; return }
 
-    claude auth status *> $null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "`n== Now sign in to Claude, in the browser window that opens" -ForegroundColor Cyan
-        claude auth login
+    if ($key) {
+        if (-not (Test-Path "$folder\creds\brain.json")) {
+            Write-Host "`n== Now the key for the AI" -ForegroundColor Cyan
+            & "$folder\.venv\Scripts\python.exe" "$folder\brain.py" --setup
+            if ($LASTEXITCODE -ne 0) { Write-Host "`nIt needs a key that works. Run this line again when you have one." -ForegroundColor Yellow; return }
+        }
+    } else {
+        claude auth status *> $null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "`n== Now sign in to Claude, in the browser window that opens" -ForegroundColor Cyan
+            claude auth login
+        }
     }
     Start-Process wscript.exe "`"$folder\app.vbs`""
     Write-Host "`nIt is starting. Wait until it says `"Jarvis is ready`", then say: Jarvis, wake up." -ForegroundColor Green

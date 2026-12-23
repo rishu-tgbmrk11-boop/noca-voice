@@ -4,7 +4,7 @@ from multiprocessing.connection import Listener
 import ctypes, ctypes.wintypes
 import numpy as np
 import sounddevice as sd
-import core, ears, hands, instant, microphone, skills, speaker, takeover, voiceid
+import brain, core, ears, hands, instant, microphone, skills, speaker, takeover, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
@@ -445,9 +445,9 @@ class App:
             self.voice.say("I could not start. Please check the log.")
             return
         faulthandler.cancel_dump_traceback_later()
-        if not shutil.which("claude"):
+        if not brain.chosen() and not shutil.which("claude"):
             log("ERROR", "Claude Code is not installed")
-            self.line = "Claude Code is missing. Install it from code.claude.com, sign in, and start me again."
+            self.line = "Claude Code is missing. Install it from code.claude.com, sign in, and start me again. Without a Claude plan, see \"Free key\" in the README."
             self.voice.say("Claude Code is not installed yet. Please install it, sign in, and start me again.")
             return
         log("APP", f"ready in {time.time() - began:.0f}s, speech on the {self.device}")

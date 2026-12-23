@@ -5,7 +5,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HIDE = subprocess.CREATE_NO_WINDOW
 
 
-def claude():
+def ai():
+    import brain
+    if brain.chosen():
+        wrong = brain.try_out(brain.chosen())
+        return (f"{brain.name()}: {wrong}", "Set the key up again: .venv\\Scripts\\python brain.py --setup") if wrong else None
     if not shutil.which("claude"):
         return "Claude Code is not installed", "Install it from code.claude.com, then sign in."
     env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
@@ -91,7 +95,7 @@ def autostart():
         return "", "It does not start with Windows. You can turn that on in the menu of its icon."
 
 
-CHECKS = [("Claude", claude), ("Microphone", microphone), ("Speakers", speakers), ("Clicking and typing", hands), ("Understanding speech", hearing), ("Background browser", browsers),
+CHECKS = [("AI", ai), ("Microphone", microphone), ("Speakers", speakers), ("Clicking and typing", hands), ("Understanding speech", hearing), ("Background browser", browsers),
           ("Disk space", space), ("Screens", screens), ("Start with Windows", autostart)]
 
 

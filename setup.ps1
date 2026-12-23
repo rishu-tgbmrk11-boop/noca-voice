@@ -1,5 +1,5 @@
 # Installs everything into this folder. Safe to run again. Nothing here needs administrator rights.
-param([switch]$DesktopIcon, [switch]$NoGpu, [switch]$SkipModels)
+param([switch]$DesktopIcon, [switch]$NoClaude, [switch]$NoGpu, [switch]$SkipModels)      # NoClaude: another AI will be used, with a key
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $nocaCommit = '72b437056c411ef82189919955a30ce6ed541798'   # NOCA version this project was tested with
@@ -12,7 +12,9 @@ function Invoke-Step($what, [scriptblock]$do) {
 }
 
 if ($root.Length -gt 80) { throw "This folder's path is too long for Windows ($($root.Length) characters). Move it somewhere short, such as C:\noca-voice, and run setup again." }
-foreach ($need in @(@('git', 'https://git-scm.com'), @('uv', 'https://docs.astral.sh/uv'), @('claude', 'https://code.claude.com'))) {
+$needs = @(@('git', 'https://git-scm.com'), @('uv', 'https://docs.astral.sh/uv'))
+if (-not $NoClaude -and -not (Test-Path "$root\creds\brain.json")) { $needs += , @('claude', 'https://code.claude.com') }
+foreach ($need in $needs) {
     if (-not (Get-Command $need[0] -ErrorAction SilentlyContinue)) { throw "'$($need[0])' is missing. Install it from $($need[1]) and run setup again." }
 }
 Set-Location $root
@@ -47,8 +49,9 @@ if (-not $SkipModels) {
     }
 }
 if (-not $SkipModels) { Invoke-Step 'Downloading the voice model (26 MB)' { & $py -c "import voiceid; voiceid.model_path()" } }
-Invoke-Step 'Checking that it works' { foreach ($t in 'decide', 'gate', 'hands', 'skills', 'instant', 'app') { if ($LASTEXITCODE -eq 0) { & $py "tests\test_$t.py" | Select-Object -Last 1 } } }
+Invoke-Step 'Checking that it works' { foreach ($t in 'decide', 'gate', 'brain', 'hands', 'skills', 'instant', 'app') { if ($LASTEXITCODE -eq 0) { & $py "tests\test_$t.py" | Select-Object -Last 1 } } }
 if ($DesktopIcon) { Invoke-Step 'Adding the Desktop icon' { & $py app.py --shortcut "$([Environment]::GetFolderPath('Desktop'))\Voice Agent.lnk" } }
 Invoke-Step 'Making it start with Windows' { & $py app.py --shortcut "$([Environment]::GetFolderPath('Startup'))\Voice Agent.lnk" }
 Write-Host "`nFrom now on it starts by itself whenever you sign in to Windows. It starts asleep and listens for its name. Its icon near the clock shows that it is on."
-Write-Host "`nDone. Start it with app.vbs. If you have not used Claude Code yet, run 'claude' once and sign in first." -ForegroundColor Green
+$last = if ($NoClaude) { "To enter your key, run: .venv\Scripts\python brain.py --setup" } else { "If you have not used Claude Code yet, run 'claude' once and sign in first." }
+Write-Host "`nDone. Start it with app.vbs. $last" -ForegroundColor Green
