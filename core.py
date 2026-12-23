@@ -109,8 +109,9 @@ class Agent:
     SILENT_ACTING, SILENT_ASKING, SLOWEST = 70, 110, 180    # while an action is going on; while the user is asked; only signs of thinking, no word or action
     RESUMES = 3                         # how often a task is picked up again
 
-    def __init__(self, model, on_step=None, on_text=None, on_broken=None, on_trouble=None):
+    def __init__(self, model, on_step=None, on_text=None, on_broken=None, on_trouble=None, effort=""):
         self.model, self.on_step, self.history = model, on_step or (lambda *_: None), []
+        self.effort = effort                # how long it may think: low to max, or "" for the model's own default
         self.on_trouble = on_trouble or (lambda: None)  # called when a new session takes over
         self.steps, self.said, self.asking = [], [], False
         self.on_broken = on_broken or (lambda: None)    # called when the controller has stopped
@@ -150,7 +151,7 @@ class Agent:
             cfg = json.dumps({"mcpServers": {"hands": {"command": os.path.join(HERE, ".venv", "Scripts", "python.exe"), "args": [os.path.join(HERE, "hands.py")]}}})
             env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
             facts = "".join(f"\n- {f}" for f in skills.memory())
-            args = ["claude", "-p", "--model", self.model, "--tools", "WebSearch,WebFetch", "--strict-mcp-config", "--mcp-config", cfg,
+            args = ["claude", "-p", "--model", self.model, *(["--effort", self.effort] if self.effort else []), "--tools", "WebSearch,WebFetch", "--strict-mcp-config", "--mcp-config", cfg,
                     "--allowedTools", "mcp__hands,WebSearch,WebFetch", "--permission-mode", "dontAsk", "--setting-sources", "",
                     "--no-session-persistence", "--system-prompt", PROMPT + ("\n\nThe user asked you to remember:" + facts if facts else ""), "--input-format", "stream-json",
                     "--output-format", "stream-json", "--replay-user-messages", "--include-partial-messages", "--verbose"]
@@ -383,8 +384,9 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser(description="Run one typed command, for testing without a microphone.")
     a.add_argument("command")
     a.add_argument("--model", default="sonnet")
+    a.add_argument("--effort", default="")
     o = a.parse_args()
-    server, agent = None if controller_ready() else start_controller(), Agent(o.model)
+    server, agent = None if controller_ready() else start_controller(), Agent(o.model, effort=o.effort)
     try:
         print("Agent:", agent.run(o.command))
     finally:

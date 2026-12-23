@@ -114,7 +114,7 @@ To run one command without a microphone:
 .venv\Scripts\python core.py "open calculator and work out 12 times 7"
 ```
 
-Settings live in `config.json`, created when you rename it: `name`, `language` (`en`, `hi`, ...), `model`, `auto_sleep_seconds`, and `sounds`, `only_my_voice` and `mouse_takeover` (`true` or `false`).
+Settings live in `config.json`, created when you rename it: `name`, `language` (`en`, `hi`, ...), `model` (such as `sonnet` or `claude-opus-5-6`), `effort` (`low` to `max`; empty means the model's own default), `auto_sleep_seconds`, and `sounds`, `only_my_voice` and `mouse_takeover` (`true` or `false`).
 
 ## Speed
 

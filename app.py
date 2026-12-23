@@ -9,7 +9,7 @@ from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
 CONFIG = os.path.join(HERE, "config.json")
-DEFAULTS = {"name": "Jarvis", "language": "en", "model": "sonnet", "auto_sleep_seconds": 120, "sounds": True,
+DEFAULTS = {"name": "Jarvis", "language": "en", "model": "sonnet", "effort": "", "auto_sleep_seconds": 120, "sounds": True,
             "only_my_voice": True, "mouse_takeover": True}      # the first of these works once it has learned your voice
 RATE, BLOCK = 16000, 512
 ASLEEP, AWAKE, WORKING = "asleep", "awake", "working"
@@ -276,7 +276,7 @@ class App:
         self.progress = ""              # where a long task is, from Claude's own plan
         self.near = 0.0                 # how loud the user speaks
         self.quiet_since, self.patience = time.time(), 20
-        self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part, self.restart_controller, self.trouble), Voice()
+        self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part, self.restart_controller, self.trouble, self.cfg["effort"]), Voice()
         self.clips, self.turn = queue.Queue(), threading.Lock()
         self.ears = ears.Ears(self.turn)
         self.voice.start()

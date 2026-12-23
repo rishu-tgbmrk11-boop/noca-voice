@@ -251,6 +251,24 @@ same("a question during a task is answered at once", claude(text("I'm drawing th
 calls = []
 claude(act + did("Nothing was done: it had stopped and is being started again.", True) + end("Done."), broken=lambda: calls.append(1))
 same("a stopped controller is started again", calls, [1])
+def started_with(**settings):
+    """The words after the model on Claude Code's command line, without starting it."""
+    seen, real = [], core.subprocess.Popen
+    def Popen(args, **k):
+        seen.extend(args)
+        raise OSError("test: nothing is started")
+    core.subprocess.Popen = Popen
+    try:
+        core.Agent("claude-opus-5-6", **settings).warm()
+    except OSError:
+        pass
+    finally:
+        core.subprocess.Popen = real
+    return seen[2:seen.index("--tools")]
+
+
+same("the model and how long it may think are passed on", started_with(effort="medium"), ["--model", "claude-opus-5-6", "--effort", "medium"])
+same("without a setting the model decides", started_with(), ["--model", "claude-opus-5-6"])
 print("FAILED" if bad else "all pass")
 sys.stdout.flush()
 os._exit(bad > 0)
