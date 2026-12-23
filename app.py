@@ -1,7 +1,7 @@
 """Voice agent as a tray app: tell it to wake up, give commands, tell it to go to sleep."""
-import difflib, faulthandler, json, os, queue, re, subprocess, sys, threading, time, tkinter as tk
+import collections, difflib, faulthandler, json, os, queue, re, subprocess, sys, threading, time, tkinter as tk
 from multiprocessing.connection import Listener
-import ctypes, winsound
+import ctypes
 import numpy as np
 import sounddevice as sd
 import core, hands
@@ -57,7 +57,7 @@ def says_wake(text, name):
         return False
     while split_name(rest, name)[0]:
         rest = split_name(rest, name)[1]
-    said, want = "".join(w for w in rest.split() if w not in ("please", "now", "it's", "waking", "time", "to")), WAKE.replace(" ", "")
+    said, want = "".join(w for w in rest.split() if w not in ("please", "now", "it's", "waking", "time", "to", "bro", "bhai", "yaar", "man")), WAKE.replace(" ", "")
     times = max(1, round(len(said) / len(want)))
     return difflib.SequenceMatcher(None, said, want * times).ratio() >= 0.8
 
@@ -89,6 +89,16 @@ def starts_with_name(text, name):
     return len(w) >= k and split_name(" ".join(w[:k]), name)[0]
 
 
+def called_later(text, name):
+    """True when a clear call comes after other words, as in "why is it not working, Jarvis, wake up"."""
+    w, k = words(text), len(words(name))
+    for i in range(1, len(w) - k + 1):
+        end = " ".join(w[i:])
+        if starts_with_name(end, name) and w[i] not in FILLER and (says_wake(end, name) or is_calling(end, name)):
+            return without_name(end, name) != ""
+    return False
+
+
 def decide(state, text, name, asking=False):
     """Turn what was heard into (action, detail). Pure, so it can be tested without a microphone."""
     named, rest = split_name(text, name)
@@ -105,7 +115,7 @@ def decide(state, text, name, asking=False):
         # Anything else joins the running task: a correction, an addition or a question
         return ("ignore", "") if not named and (rest in NOISE or set(rest.split()) <= THANKS) else ("add", text.strip())
     if state == ASLEEP:
-        if says_wake(text, name) or (starts_with_name(text, name) and is_calling(text, name)):
+        if says_wake(text, name) or (starts_with_name(text, name) and is_calling(text, name)) or called_later(text, name):
             return "wake", ""
         if starts_with_name(text, name) and not without_name(text, name):       # its name alone does not wake it, but it says why
             return "asleep", ""
@@ -214,6 +224,7 @@ class App:
                 self.cfg.update(json.load(f))
         self.state, self.line, self.muted = ASLEEP, "Starting...", False
         self.told_asleep = 0
+        self.ignored = 0                # how often it heard words while asleep that were not for it
         self.last, self.server, self.pending = time.time(), None, None
         self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part), Voice()
         self.clips, self.turn = queue.Queue(), threading.Lock()
@@ -272,7 +283,7 @@ class App:
                 blocks = queue.Queue()
                 with sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="float32",
                                     callback=lambda d, *_: blocks.put(d[:, 0].copy())):
-                    floor, before, clip, loud, quiet, over, sent = 0.004, [], [], 0, 0, "", None
+                    levels, before, clip, loud, quiet, over, sent = collections.deque(maxlen=160), [], [], 0, 0, "", None
                     while True:
                         b = blocks.get(timeout=5)
                         talking = self.voice.talking()
@@ -285,9 +296,12 @@ class App:
                         if sent and sent.taken:
                             before, clip, loud, sent = [], [], 0, None
                         level = float(np.sqrt(np.mean(b * b)))
-                        speech = level > max(0.006, floor * 3)
+                        # Room noise: the quiet moments of the last 5 s, also while a clip is being recorded. Otherwise a fan
+                        # or music that starts suddenly counts as speech without end, and no pause is ever noticed.
+                        levels.append(level)
+                        floor = min(float(np.percentile(levels, 15)), 0.03) if len(levels) > 15 else 0.004
+                        speech = level > max(0.006, floor * 2.5)
                         if not clip:
-                            floor = 0.97 * floor + 0.03 * min(level, 0.03)
                             before = (before + [b])[-12:]
                             loud = loud + 1 if speech else 0
                             if loud >= 3:
@@ -395,6 +409,8 @@ class App:
                 self.told_asleep = time.time()
                 self.voice.say(f"I'm asleep. Say {name}, {WAKE}.")
             return
+        if action == "ignore" and self.state == ASLEEP:
+            self.ignored += 1
         if action == "ignore":          # never logged: it was not meant for the agent
             return
         self.last = time.time()
@@ -448,16 +464,17 @@ class App:
 
     def wake(self):
         self.state, self.line, self.last = AWAKE, "Listening...", time.time()
+        log("APP", f"woke up; while asleep it heard {self.ignored} other things")      # only how many, not the words
+        self.ignored = 0
         self.voice.say("Yes?")
         threading.Thread(target=self.agent.warm, daemon=True).start()
 
     def sleep(self, quiet=False):
         threading.Thread(target=self.agent.cool, daemon=True).start()
         self.state, self.line = ASLEEP, f'Say "{self.cfg["name"]}, {WAKE}" to wake me'
-        if quiet:
-            winsound.MessageBeep(winsound.MB_OK)
-        else:
-            self.voice.say("Okay, going to sleep.")
+        log("APP", "went to sleep" + (" by itself" if quiet else ""))
+        # Said out loud also when it sleeps by itself: with only a beep, people thought it had stopped working.
+        self.voice.say("Going to sleep." if quiet else "Okay, going to sleep.")
 
     def rename(self, name):
         self.cfg["name"] = name
