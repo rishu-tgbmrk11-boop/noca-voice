@@ -76,7 +76,7 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 
 | Say | What happens |
 |---|---|
-| "Jarvis, wake up" | Wakes up. Other ways of saying it work too, with its name. Its name alone does not. |
+| "Jarvis, wake up" | Wakes up. So do "Jarvis, listen" and "Jarvis, can you hear me?". Its name alone does not: it then tells you that it is asleep. |
 | "Open YouTube", once it is awake | Does it |
 | "Make it blue instead", while it works | Changes the running task without starting over |
 | "Stop" | Stops the current task (F10 also works) |

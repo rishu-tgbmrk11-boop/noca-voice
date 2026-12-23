@@ -62,6 +62,33 @@ def says_wake(text, name):
     return difflib.SequenceMatcher(None, said, want * times).ratio() >= 0.8
 
 
+CALLING = re.compile(r"(?:(?:please |now |can you |just )*(?:listen|wake|get up|come back|suno|utho|uth jao)(?: to me| now| please| up)*"
+                     r"|(?:are you|you) (?:there|listening|awake|sleeping|asleep|hearing me|listening to me)|(?:can|do) you (?:hear|listen to) me"
+                     r"|why (?:are you not|aren't you|you are not|you're not) (?:responding|listening|answering|replying|waking up|working)(?: to me| anymore| me)*"
+                     r"|where are you)")
+
+
+def without_name(text, name):
+    named, rest = split_name(text, name)
+    while named:
+        named, rest = split_name(rest, name)
+    return rest
+
+
+def is_calling(text, name):
+    """True for the usual ways to ask whether it is there: "listen", "can you hear me", "why are you not responding"."""
+    rest = without_name(text, name)
+    return re.fullmatch(f"(?:{CALLING.pattern} ?)+", rest) is not None
+
+
+def starts_with_name(text, name):
+    w = words(text)
+    while w and w[0] in FILLER:
+        w = w[1:]
+    k = len(words(name))
+    return len(w) >= k and split_name(" ".join(w[:k]), name)[0]
+
+
 def decide(state, text, name, asking=False):
     """Turn what was heard into (action, detail). Pure, so it can be tested without a microphone."""
     named, rest = split_name(text, name)
@@ -78,9 +105,11 @@ def decide(state, text, name, asking=False):
         # Anything else joins the running task: a correction, an addition or a question
         return ("ignore", "") if not named and (rest in NOISE or set(rest.split()) <= THANKS) else ("add", text.strip())
     if state == ASLEEP:
-        if says_wake(text, name):
+        if says_wake(text, name) or (starts_with_name(text, name) and is_calling(text, name)):
             return "wake", ""
-        # Only words said to it by name are worth asking about; its name alone is not enough to wake it.
+        if starts_with_name(text, name) and not without_name(text, name):       # its name alone does not wake it, but it says why
+            return "asleep", ""
+        # Only words said to it by name are worth asking about.
         return ("maybe wake", text.strip()) if named and rest and not wants_rest(rest) else ("ignore", "")
     if wants_rest(rest):
         return "sleep", ""
@@ -184,6 +213,7 @@ class App:
             with open(CONFIG, encoding="utf-8") as f:
                 self.cfg.update(json.load(f))
         self.state, self.line, self.muted = ASLEEP, "Starting...", False
+        self.told_asleep = 0
         self.last, self.server, self.pending = time.time(), None, None
         self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part), Voice()
         self.clips, self.turn = queue.Queue(), threading.Lock()
@@ -354,10 +384,17 @@ class App:
         action, detail = decide(self.state, text, name, bool(self.pending))
         if action == "maybe wake":
             before, self.line = self.line, "One moment..."
-            action = "wake" if core.asks_to_wake(detail, name) else "ignore"
+            action = "wake" if core.asks_to_wake(detail, name) else "asleep" if starts_with_name(text, name) else "ignore"
             if self.state != ASLEEP:    # woken from the tray icon meanwhile
                 return
             self.line = before
+        if action == "asleep":          # silence would look as if it were broken
+            log("APP", "heard its name while asleep, but not a request to wake up")    # not the words
+            self.line = f'I\'m asleep. Say "{name}, {WAKE}"'
+            if time.time() - self.told_asleep > 60:         # not each time people talk about it
+                self.told_asleep = time.time()
+                self.voice.say(f"I'm asleep. Say {name}, {WAKE}.")
+            return
         if action == "ignore":          # never logged: it was not meant for the agent
             return
         self.last = time.time()
@@ -581,7 +618,10 @@ class App:
                 label.config(text=f"{name}\n{text}")
                 root.update_idletasks()
                 root.geometry(f"+{root.winfo_screenwidth() - root.winfo_reqwidth() - 20}+{root.winfo_screenheight() - root.winfo_reqheight() - 70}")
-                hide = self.state == ASLEEP and text.startswith("Say ")
+                told = text.startswith("I'm asleep")
+                hide = self.state == ASLEEP and (told or text.startswith("Say "))
+                if told:
+                    root.deiconify()        # shown for a few seconds, then hidden again
                 root.after(4000 if hide else 0, lambda s=now: (root.withdraw() if hide else root.deiconify()) if shown[0] == s else None)
             p = self.pending
             if p and "box" not in boxes:
