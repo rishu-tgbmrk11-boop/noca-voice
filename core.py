@@ -1,5 +1,5 @@
 """Starts NOCA's computer controller and runs commands with Claude Code. Used by app.py."""
-import argparse, base64, ctypes, io, json, mmap, os, queue, ssl, struct, subprocess, sys, threading, time, uuid
+import argparse, base64, ctypes, io, json, mmap, os, queue, re, ssl, struct, subprocess, sys, threading, time, uuid
 import httpx
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -84,12 +84,21 @@ def stop_tree(p):
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, creationflags=HIDE)
 
 
+def whole_sentences(text):
+    """The part of a half-written answer that ends in a finished sentence, so it can be spoken already."""
+    ends = [m.end() for m in re.finditer(r"[^\W\d][.!?][\"')]*(?=\s)|[^\n](?=\n)|\d[.!?](?=\s+[A-Z])", text)]
+    # "1. The Moon" is a list number, not the end of a sentence
+    ends = [e for e in ends if not re.search(r"(?:^|\n)\s*\d+[.!?]$", text[:e])]
+    return text[:ends[-1]] if ends else ""
+
+
 class Agent:
     """One Claude Code session that stays connected, so commands start at once and new words can join a running task."""
     MAX_PICTURES = 40                   # then start a fresh session, or every step gets slower and costs more
 
-    def __init__(self, model, on_step=None):
+    def __init__(self, model, on_step=None, on_text=None):
         self.model, self.on_step, self.history = model, on_step or (lambda *_: None), []
+        self.on_text, self.told_user = on_text, ""      # told_user: the part of the answer on_text already got
         self.proc, self.lines, self.pictures, self.told = None, None, 0, []
         self.busy, self.stopped, self.waiting = False, False, set()
         self.lock = threading.RLock()
@@ -115,7 +124,7 @@ class Agent:
             args = ["claude", "-p", "--model", self.model, "--tools", "", "--strict-mcp-config", "--mcp-config", cfg,
                     "--allowedTools", "mcp__hands", "--permission-mode", "dontAsk", "--setting-sources", "",
                     "--no-session-persistence", "--system-prompt", PROMPT, "--input-format", "stream-json",
-                    "--output-format", "stream-json", "--replay-user-messages", "--verbose"]
+                    "--output-format", "stream-json", "--replay-user-messages", "--include-partial-messages", "--verbose"]
             self.proc = subprocess.Popen(args, cwd=HERE, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", creationflags=HIDE)
             self.lines, self.pictures, self.fresh = queue.Queue(), 0, True
@@ -195,6 +204,7 @@ class Agent:
         self.send([{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg.getvalue()).decode()}},
                    {"type": "text", "text": past + already + "Spoken command now: " + command}])
         reply, answered, turns, seen, sent = "", False, 0, [], time.time()
+        writing, self.told_user = "", ""
         while True:
             try:
                 line = self.lines.get(timeout=0.5)
@@ -219,6 +229,16 @@ class Agent:
             kind = m.get("type")
             if kind == "system":
                 seen.append({k: v for k, v in m.items() if k in ("subtype", "error", "error_status", "attempt", "retry_delay_ms", "status")})
+            elif kind == "stream_event":        # the answer while it is being written
+                sent, e = time.time(), m["event"]
+                if e.get("type") == "message_start":
+                    writing, self.told_user = "", ""
+                elif e.get("type") == "content_block_delta" and e["delta"].get("type") == "text_delta":
+                    writing += e["delta"]["text"]
+                    ready = whole_sentences(writing)
+                    if self.on_text and not self.stopped and len(ready) > len(self.told_user):
+                        self.on_text(ready[len(self.told_user):])
+                        self.told_user = ready
             elif kind == "assistant":
                 answered, self.told = True, []
                 for b in m["message"]["content"]:

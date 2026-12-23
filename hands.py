@@ -485,6 +485,13 @@ def open_website(url: str) -> Image:
     with lock:
         check(began)
         os.startfile(url)
+        browsers = {"chrome.exe": "google chrome", "msedge.exe": "edge", "firefox.exe": "firefox", "brave.exe": "brave"}
+        end = time.time() + 3
+        while owner(u32.GetForegroundWindow()) not in browsers and time.time() < end:
+            time.sleep(0.3)             # the page often opens in a window behind the others
+            for title in browsers.values():
+                if owner(u32.GetForegroundWindow()) not in browsers:
+                    bring_forward(title)
         return picture(settled(1.5, 4))
 
 

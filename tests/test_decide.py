@@ -1,6 +1,7 @@
 """Rules for what counts as a wake word, a command, a yes, or nothing. Run: .venv\\Scripts\\python tests\\test_decide.py"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from core import whole_sentences
 from app import ASLEEP, AWAKE, WORKING, decide, pause_needed, without_echo
 
 CASES = [
@@ -34,7 +35,11 @@ ECHO = [("The moon is about 384,400 kilometers from Earth", MOON, ""), ("kilomet
         ("It drifts away now please draw a red car", MOON, "now please draw a red car"),
         ("Done the house is drawing", "Done, the house is drawn.", ""), ("open youtube", "Done, the house is drawn.", "open youtube")]
 wrong += [("echo", h, w, without_echo(h, s, "jarvis")) for h, s, w in ECHO if without_echo(h, s, "jarvis").lower() != w]
+# What may be spoken while the answer is still being written.
+PARTS = [("The Moon is far", ""), ("The Moon is far. It", "The Moon is far."), ("It is 3.8 cm. Next", "It is 3.8 cm."), ("It is 3.8", ""),
+         ("The answer is 2,368. Shall", "The answer is 2,368."), ("1. The Moon", ""), ("Facts:\n1. The", "Facts:"), ("Done.", ""), ("Done. SLEEP", "Done."), ("IGNORE", "")]
+wrong += [("part", t, w, whole_sentences(t)) for t, w in PARTS if whole_sentences(t) != w]
 PAUSES = [("Open Paint.", 0.6), ("Open YouTube and", 1.1), ("Search for the...", 1.1)]
 wrong += [("pause", t, w, pause_needed(t)) for t, w in PAUSES if pause_needed(t) != w]
-print("\n".join(map(str, wrong)) or f"all {len(CASES) + len(ASKING) + len(ECHO) + len(PAUSES)} rules pass")
+print("\n".join(map(str, wrong)) or f"all {len(CASES) + len(ASKING) + len(ECHO) + len(PAUSES) + len(PARTS)} rules pass")
 sys.exit(bool(wrong))

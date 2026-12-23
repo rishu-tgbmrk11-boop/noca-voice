@@ -137,12 +137,21 @@ class Voice(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.q, self.busy, self.cancel, self.quiet_until, self.text = queue.Queue(), False, False, 0, ""
+        self.hushed = False             # told to be quiet: the rest of this answer is not spoken either
 
-    def say(self, text):
-        self.cancel = False
-        self.q.put(re.sub(r"[*_#`>\[\]]", "", text)[:500])
+    def say(self, text, part=False):
+        """part: a piece of an answer that is still being written."""
+        text = re.sub(r"[*_#`>\[\]]", "", text).strip()[:500]
+        if text and not (part and self.hushed):
+            self.q.put(text)
 
     def hush(self):
+        self.hushed = True
+        while True:
+            try:
+                self.q.get_nowait()
+            except queue.Empty:
+                break
         self.cancel = True
 
     def talking(self):
@@ -153,8 +162,10 @@ class Voice(threading.Thread):
         comtypes.CoInitialize()
         sp = comtypes.client.CreateObject("SAPI.SpVoice")
         while True:
-            text = self.text = self.q.get()
-            self.busy = True
+            text = self.q.get()
+            self.busy, self.cancel = True, False
+            # Sentences of one answer follow each other, and the microphone may hear several of them.
+            self.text = (self.text + " " + text if time.time() < self.quiet_until + 2 else text)[-1500:]
             try:
                 sp.Speak(text, 1)
                 while not sp.WaitUntilDone(50):
@@ -174,7 +185,7 @@ class App:
                 self.cfg.update(json.load(f))
         self.state, self.line, self.muted = ASLEEP, "Starting...", False
         self.last, self.server, self.pending = time.time(), None, None
-        self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step), Voice()
+        self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part), Voice()
         self.clips, self.turn = queue.Queue(), threading.Lock()
         self.voice.start()
 
@@ -351,6 +362,8 @@ class App:
             return
         self.last = time.time()
         self.voice.hush()               # you spoke, so it stops talking
+        if action in ("run", "add"):
+            self.voice.hushed = False   # the coming answer is a new one
         while action == "add" and not self.agent.add(detail):
             if self.state != WORKING:
                 action = "run"          # the task ended a moment ago
@@ -379,6 +392,12 @@ class App:
         self.halt = True
         self.agent.stop()
         self.answer(False)              # frees the hands if they are waiting for a yes
+
+    def speak_part(self, text):
+        """A finished sentence of an answer Claude is still writing."""
+        if text.strip(" .\n") not in ("IGNORE", "SLEEP"):      # signals for work(), not words
+            self.line = text.strip()
+            self.voice.say(text, part=True)
 
     def show_step(self, name, given):
         """Show what it is doing in the box on screen, instead of talking about it."""
@@ -411,6 +430,7 @@ class App:
         self.voice.say(f"Okay, my name is now {name}.")
 
     def work(self, command):
+        self.agent.told_user = ""
         try:
             reply = self.quick(command)
             if not reply:
@@ -420,10 +440,11 @@ class App:
             log("ERROR", str(e))
             reply = "Something went wrong. I saved the details in the log."
         self.answer(False)
+        told = self.agent.told_user     # already spoken while it was being written
+        left = reply[len(told):] if told and reply.startswith(told) else reply
         rest = re.search(r"\bSLEEP\W*$", reply)
         if rest:                        # Claude understood that it should go to sleep
-            if reply[:rest.start()].strip():
-                self.voice.say(reply[:rest.start()])
+            self.voice.say(re.sub(r"\bSLEEP\W*$", "", left), part=True)
             self.sleep()
             return
         if self.state == WORKING:
@@ -432,7 +453,7 @@ class App:
             self.state, self.line = AWAKE, "Listening..."
             return
         self.state, self.line, self.last = AWAKE, reply, time.time() + min(len(reply), 500) / 14
-        self.voice.say(reply)
+        self.voice.say(left, part=reply != "Stopped.")
 
     def quick(self, command):
         """Plain "open <app>" is done at once without the AI. Returns what to say, or None."""
