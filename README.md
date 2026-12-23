@@ -77,6 +77,8 @@ powershell -ExecutionPolicy Bypass -File setup.ps1 -DesktopIcon
 
 Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 
+From then on it starts by itself whenever you sign in to Windows, also after a restart or shutdown. It starts asleep: the microphone is on, but what it hears stays on your computer until it hears its name. To turn this off, right-click its icon near the clock and untick "Start with Windows".
+
 ## Use
 
 | Say | What happens |
@@ -107,7 +109,7 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "Make the screen darker", "Lock the laptop", "Restart" | Does it. It always asks before a restart or shutdown. |
 | "Change your name to Nova" | Renames itself |
 
-It also goes to sleep after 2 quiet minutes, and says so. The box in the corner shows "Hearing you..." while you speak, and what it understood. Right-click the tray icon to turn off the microphone, start it with Windows, or open the log.
+It also goes to sleep after 2 quiet minutes, and says so. The box in the corner shows "Hearing you..." while you speak, and what it understood. Right-click the tray icon to turn off the microphone, stop it from starting with Windows, or open the log.
 
 To run one command without a microphone:
 
