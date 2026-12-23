@@ -77,7 +77,9 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | Say | What happens |
 |---|---|
 | "Jarvis, wake up" | Wakes up. So do "Jarvis, listen" and "Jarvis, can you hear me?". Its name alone does not: it then tells you that it is asleep. |
-| "Open YouTube", once it is awake | Does it |
+| "Jarvis, wake up and open YouTube" | Wakes up and does it |
+| "Open YouTube", once it is awake | Plays a soft sound when it understood you, then does it |
+| "What are you doing?", while it works | Tells you, and goes on |
 | "Make it blue instead", while it works | Changes the running task without starting over |
 | "Stop" | Stops the current task (F10 also works) |
 | "Jarvis stop", while it talks | Stops talking |
@@ -87,7 +89,7 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "In my Biology project in Claude, ask for a summary" | Does it at claude.ai in your browser, so be signed in there. Other AI sites work the same way. |
 | "Change your name to Nova" | Renames itself |
 
-It also goes to sleep after 2 quiet minutes. Right-click the tray icon to turn off the microphone, start it with Windows, or open the log.
+It also goes to sleep after 2 quiet minutes, and says so. The box in the corner shows "Hearing you..." while you speak, and what it understood. Right-click the tray icon to turn off the microphone, start it with Windows, or open the log.
 
 To run one command without a microphone:
 
@@ -95,7 +97,7 @@ To run one command without a microphone:
 .venv\Scripts\python core.py "open calculator and work out 12 times 7"
 ```
 
-Settings live in `config.json`, created when you rename it: `name`, `language` (`en`, `hi`, ...), `model` and `auto_sleep_seconds`.
+Settings live in `config.json`, created when you rename it: `name`, `language` (`en`, `hi`, ...), `model`, `auto_sleep_seconds` and `sounds` (`true` or `false`).
 
 ## Speed
 
@@ -103,7 +105,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 
 | | |
 |---|---|
-| Speech to text, one sentence | 0.4 to 1 s on the graphics card, about 8.5 s on the processor |
+| Speech to text, one sentence | 0.4 to 1 s on the graphics card, about 2 s with the smaller model on the processor |
 | Simple tasks (a sum, a note, a YouTube search) | 6 to 12 s |
 | First command on a fresh install | 28 s, measured once |
 
@@ -111,8 +113,8 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 
 ## Known problems
 
-- Claude sometimes gives no answer for 25 seconds or more. The app tries once more, then tells you. The cause is not known yet.
-- Loud music or video can hide your voice, or be taken as a command while it is awake.
+- Claude sometimes gives no answer at all. After 12 seconds the app tries once more, then tells you. The cause is not known yet.
+- It follows the loudest voice. If someone next to you speaks as loudly as you do, their words can be mixed with yours or taken as a command.
 - It cannot control apps that run as administrator.
 
 ## Files
@@ -120,9 +122,21 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | File | Job |
 |---|---|
 | `app.py` | Tray app: microphone, wake word, speech, permission |
+| `ears.py` | Finds where a sentence starts and ends, also with a fan, music or people in the background |
 | `core.py` | Starts NOCA's controller and runs Claude Code |
 | `hands.py` | The tools Claude can use, and what is blocked |
 | `credentials.py` | Makes a private certificate and token for the controller, which listens only on `127.0.0.1` |
+
+## Tests
+
+```powershell
+.venv\Scripts\python tests\test_decide.py     # what counts as a wake word, a command or a yes
+.venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
+.venv\Scripts\python tests\test_app.py        # what it says and does, with a fake Claude
+.venv\Scripts\python tests\test_listening.py  # spoken commands over a fan, music and people talking
+```
+
+The listening test gives 6 commands in each kind of noise. In all of them, at least 5 must arrive whole and on their own.
 
 ## Licenses
 

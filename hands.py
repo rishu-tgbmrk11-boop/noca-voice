@@ -148,18 +148,25 @@ def front_window(typing=True):
     return now
 
 
+def call(how, path, **k):
+    try:
+        return getattr(api, how)(path, **k)
+    except httpx.ConnectError:          # core.py reads these words and starts it
+        raise ValueError("Nothing was done: the part that clicks and types had stopped and is being started again. Wait 8 seconds, then try again.")
+
+
 def do(action, front=None):
     """Send one action to NOCA and make sure it was carried out. `front` is the window that must still be in front."""
     global state
     for fresh in (False, True):
         if fresh or not state:          # costs a whole NOCA screenshot, so only when there is no usable state
-            r = api.get("/screenshot/", params={"media_type": "image/jpeg"})
+            r = call("get", "/screenshot/", params={"media_type": "image/jpeg"})
             r.raise_for_status()
             state = r.json()["data"]["state"]["header"]["state_id"]
         if front is not None and (u32.GetForegroundWindow() or 0) != front:
             raise ValueError("Nothing was done: a different window just came to the front. Look first.")
         used, state = state, None
-        r = api.post("/actions", json={"state_id": used, "actions": [action]})
+        r = call("post", "/actions", json={"state_id": used, "actions": [action]})
         body = r.json()
         # An old state, or one from before another window came to the front, is refused before anything
         # is done, so trying again cannot repeat the action.
@@ -225,6 +232,35 @@ def paste(text, front):
     finally:
         if old is not None:
             clipboard(old)
+
+
+# Other names Claude sometimes uses for the same step.
+ALIASES = {"left_click": ("click", {}), "double_click": ("click", {"count": 2}), "triple_click": ("click", {"count": 3}),
+           "right_click": ("click", {"button": "right"}), "middle_click": ("click", {"button": "middle"}), "type_text": ("type", {}),
+           "key": ("keys", {}), "press_key": ("keys", {}), "press_keys": ("keys", {}), "left_click_drag": ("drag", {})}
+NEEDS = {"click": ("x", "y"), "type": ("text",), "keys": ("keys",), "scroll": ("x", "y"), "drag": ("x", "y", "x2", "y2"), "wait": ()}
+MAY = {"click": ("button", "count"), "scroll": ("direction", "amount"), "wait": ("seconds",)}
+
+
+def tidy(one):
+    """Turn a step as Claude wrote it into (kind, what it needs), or say what is wrong with it."""
+    one = dict(one)
+    kind = one.pop("do", None)
+    kind, extra = ALIASES.get(kind, (kind, {}))
+    if kind not in NEEDS:
+        raise ValueError(f"unknown step {kind!r}, use click, type, keys, scroll, drag or wait")
+    one = {**extra, **one}
+    if kind == "drag" and "x1" in one:
+        one["x"], one["y"] = one.pop("x1"), one.pop("y1", None)
+    if kind == "keys" and "keys" not in one and "key" in one:
+        one["keys"] = one.pop("key")
+    if kind == "keys" and isinstance(one.get("keys"), str):
+        one["keys"] = one["keys"].split("+") if len(one["keys"]) > 1 else [one["keys"]]
+    missing = [k for k in NEEDS[kind] if one.get(k) is None]
+    unknown = [k for k in one if k not in NEEDS[kind] + MAY.get(kind, ())]
+    if missing or unknown:
+        raise ValueError(f"{kind} " + " and ".join(([f"needs {', '.join(missing)}"] if missing else []) + ([f"has no {', '.join(unknown)}"] if unknown else [])))
+    return kind, one
 
 
 def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5):
@@ -323,26 +359,31 @@ def drag(x1: float, y1: float, x2: float, y2: float):
         return picture(settled())
 
 
+MOST_STEPS = 60
+
+
 @tool
 def do_steps(steps: list[dict]):
-    """Do up to 30 steps in a row and get one screenshot at the end. Much faster than separate calls.
+    """Do up to 60 steps in a row and get one screenshot at the end. Much faster than separate calls.
     Use it when every step can already be decided from the current screen, e.g. click a field, type, press enter,
     or draw a whole shape with many drags.
     Each step is one of: {"do":"click","x":1,"y":2,"button":"left","count":1}, {"do":"type","text":"..."},
     {"do":"keys","keys":["ctrl","s"]}, {"do":"scroll","x":1,"y":2,"direction":"down","amount":5},
     {"do":"drag","x1":1,"y1":2,"x2":3,"y2":4}, {"do":"wait","seconds":1}."""
     began = signal()
-    if len(steps) > 30:
-        raise ValueError("At most 30 steps at a time. Nothing was done.")
+    if len(steps) > MOST_STEPS:
+        raise ValueError(f"At most {MOST_STEPS} steps at a time. Nothing was done.")
+    plan = []
+    for n, one in enumerate(steps, 1):  # look at all of them first, so a mistake never leaves the work half done
+        try:
+            plan.append(tidy(one))
+        except ValueError as e:
+            raise ValueError(f"Nothing was done. Step {n}: {e}.")
     with lock:
-        for n, one in enumerate(steps, 1):
-            one = dict(one)
-            kind = one.pop("do", None)
+        for n, (kind, one) in enumerate(plan, 1):
             check(began)
             if signal()[2] != began[2]:
                 raise ValueError(f"Paused after step {n - 1} of {len(steps)}: the user just said something new. Read it, then carry on.")
-            if kind == "drag" and "x1" in one:
-                one["x"], one["y"] = one.pop("x1"), one.pop("y1")
             try:
                 if kind == "wait":
                     time.sleep(min(float(one.get("seconds", 1)), 5))

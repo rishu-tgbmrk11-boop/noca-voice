@@ -7,3 +7,4 @@ config.json
 noca/
 .venv/
 __pycache__/
+tests/sounds/

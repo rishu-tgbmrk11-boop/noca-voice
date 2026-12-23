@@ -21,8 +21,8 @@ PROMPT = """You operate the user's Windows 11 laptop from spoken commands, using
 - Only do what was asked. If something is blocked or fails twice, stop and say so.
 - If the words are clearly not meant for you (people talking to each other, a video, stray words), do nothing and reply with only: IGNORE
 - If the user wants you, the assistant, to sleep, rest or stop listening, in any words or language, reply with only: SLEEP. If they want that after a task, finish the task first and end your final message with SLEEP. This is about you, not the laptop: "put the laptop to sleep" is a normal command.
-- You stay connected and the user can talk while you work. A new message during a task is a correction, an addition or a question about it: follow it at once and keep going with whatever is still wanted. If it is clearly not meant for you, carry on as if it was not said.
-- Your final message is spoken aloud, so keep it very short: under 8 words, such as "Done, the house is drawn." Give a longer answer only when the user asked a question that needs one. If something failed or is not finished, say exactly what, still in one short sentence. Do not describe your steps, and write nothing before the final message."""
+- You stay connected and the user can talk while you work. A new message during a task is a correction, an addition or a question about it: follow it at once and keep going with whatever is still wanted. If it is clearly not meant for you, carry on as if it was not said. If it is a question, such as "what are you doing?", first answer it in one short sentence, which is spoken at once, and go on in the same message.
+- Your final message is spoken aloud, so keep it very short: under 8 words, such as "Done, the house is drawn." Give a longer answer only when the user asked a question that needs one. If something failed or is not finished, say exactly what, still in one short sentence. Do not describe your steps, and apart from answers to questions, write nothing before the final message."""
 
 
 WAKE_PROMPT = """A voice assistant named {0} is asleep. You get one sentence from its microphone, with speech recognition mistakes. Decide whether the speaker is telling the assistant itself to wake up, get up, come back or start listening, or is asking the assistant whether it is there, can hear or why it does not answer, in any words or language.
@@ -97,8 +97,11 @@ class Agent:
     """One Claude Code session that stays connected, so commands start at once and new words can join a running task."""
     MAX_PICTURES = 40                   # then start a fresh session, or every step gets slower and costs more
 
-    def __init__(self, model, on_step=None, on_text=None):
+    SILENT, SILENT_HALFWAY = 12, 45     # seconds without any sign of Claude before giving up on that session
+
+    def __init__(self, model, on_step=None, on_text=None, on_broken=None):
         self.model, self.on_step, self.history = model, on_step or (lambda *_: None), []
+        self.on_broken = on_broken or (lambda: None)    # called when the controller has stopped
         self.on_text, self.told_user = on_text, ""      # told_user: the part of the answer on_text already got
         self.proc, self.lines, self.pictures, self.told = None, None, 0, []
         self.busy, self.stopped, self.waiting = False, False, set()
@@ -214,16 +217,21 @@ class Agent:
                    {"type": "text", "text": past + already + "Spoken command now: " + command}])
         reply, answered, turns, seen, sent = "", False, 0, [], time.time()
         writing, self.told_user = "", ""
+        acting = set()                  # actions that are being carried out: these may take long
         while True:
             try:
                 line = self.lines.get(timeout=0.5)
             except queue.Empty:
-                if answered or self.stopped or time.time() - sent < 25:
+                silent = time.time() - sent
+                if self.stopped or acting or silent < (self.SILENT_HALFWAY if answered else self.SILENT if retry else 2 * self.SILENT):
                     continue
-                # Nothing was done yet, so trying again is safe.
-                log("ERROR", "Claude was silent for 25 seconds" + (", trying again" if retry else "") + f". Last reports: {seen[-4:]}")
+                again = retry and not answered      # nothing was done yet, so trying again is safe
+                log("ERROR", f"Claude was silent for {silent:.0f} seconds" + (", trying again" if again else "") + f". Last reports: {seen[-4:]}")
                 self.cool()
-                if retry:
+                if answered:
+                    reply = "Claude stopped answering halfway. Say carry on, and I will continue."
+                    break
+                if again:
                     return self.run(command, False)
                 reply = "Claude is not responding. Please check the internet."
                 break
@@ -245,14 +253,16 @@ class Agent:
                     writing, self.told_user = "", ""
                 elif e.get("type") == "content_block_delta" and e["delta"].get("type") == "text_delta":
                     writing += e["delta"]["text"]
-                    ready = whole_sentences(writing)
+                if e.get("type") in ("content_block_delta", "content_block_stop") and writing:
+                    ready = writing if e["type"] == "content_block_stop" else whole_sentences(writing)
                     if self.on_text and not self.stopped and len(ready) > len(self.told_user):
                         self.on_text(ready[len(self.told_user):])
                         self.told_user = ready
             elif kind == "assistant":
-                answered, self.told = True, []
+                sent, answered, self.told = time.time(), True, []
                 for b in m["message"]["content"]:
                     if b["type"] == "tool_use":
+                        acting.add(b["id"])
                         name = b["name"].split("__")[-1]
                         print("  ->", name, json.dumps(b["input"], ensure_ascii=False)[:150], flush=True)
                         log("STEP", name + " " + json.dumps(b["input"], ensure_ascii=False))
@@ -262,15 +272,20 @@ class Agent:
                 if m.get("isReplay"):
                     self.waiting.discard(m.get("uuid"))
                 elif isinstance(m["message"]["content"], list):
+                    sent = time.time()
                     for b in m["message"]["content"]:
+                        acting.discard(b.get("tool_use_id"))
                         if b.get("type") == "tool_result" and b.get("is_error"):
                             err = b.get("content")
                             if isinstance(err, list):
                                 err = " ".join(x.get("text", "") for x in err)
                             print("  !!", str(err)[:300], flush=True)
                             log("ERROR", str(err))
+                            if "is being started again" in str(err):
+                                self.on_broken()
             elif kind == "result":
-                answered = True
+                sent, answered = time.time(), True
+                acting.clear()
                 reply = m.get("result") or "It ended without an answer: " + str(m.get("subtype"))
                 turns += m.get("num_turns") or 0
                 with self.lock:
@@ -284,6 +299,8 @@ class Agent:
             if self.stopped and self.waiting:   # words Claude never read must not turn up in the next command
                 self.cool()
         reply = "Stopped." if self.stopped else (reply or "Claude did not answer.")
+        if "/login" in reply and len(reply) < 200:      # Claude Code's own message
+            reply = "Please sign in to Claude Code first: open a terminal, type claude, and follow the steps."
         self.seconds = time.time() - self.began
         log("AGENT", reply)
         log("TIME", f"{self.seconds:.1f}s, {turns} turns\n")

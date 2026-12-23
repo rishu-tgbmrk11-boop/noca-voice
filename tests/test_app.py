@@ -1,0 +1,137 @@
+"""The app without a microphone, a voice or Claude: what it says, shows and does. Run: .venv\\Scripts\\python tests\\test_app.py"""
+import json, os, queue, sys, threading, time
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.stdout.reconfigure(encoding="utf-8")
+import numpy as np
+import app, core, ears
+
+bad, logs = 0, []
+app.log = core.log = lambda *a: logs.append(a)
+
+
+def same(what, got, want):
+    global bad
+    bad += got != want
+    print("ok " if got == want else "BAD", what, "" if got == want else f"| got {got!r}, want {want!r}", flush=True)
+
+
+def until(true, seconds=3):
+    end = time.time() + seconds
+    while time.time() < end and not true():
+        time.sleep(0.01)
+    return true()
+
+
+class Voice:
+    text, hushed = "", False
+    def __init__(self): self.said = []
+    def say(self, t, part=False): self.said.append(t.strip()) if t.strip() else None
+    def hush(self): pass
+    def talking(self): return False
+
+
+class Agent:
+    told_user, told, answer = "", [], "Done."
+    def __init__(self): self.ran, self.added = [], []
+    def warm(self): pass
+    def cool(self): pass
+    def stop(self): pass
+    def run(self, c): self.ran.append(c); return self.answer
+    def add(self, c): self.added.append(c); return True
+
+
+app.hands.quick_open = lambda c: None
+app.core.controller_ready = lambda: True
+
+
+def new(state=app.AWAKE, near=0.15):
+    a = app.App.__new__(app.App)
+    a.cfg, a.state, a.line, a.voice, a.agent = dict(app.DEFAULTS, sounds=False), state, "", Voice(), Agent()
+    a.last, a.pending, a.near, a.told_asleep, a.ignored, a.halt = 0, None, near, 0, 0, False
+    a.quiet_since, a.patience, a.starting, a.server, a.turn = time.time(), 20, threading.Lock(), None, threading.Lock()
+    return a
+
+
+def hear(a, text, volume=0.15, around=0.0):
+    a.hear = lambda *k, **q: text
+    a.handle(np.zeros(ears.RATE * 2), ears.Speech(np.zeros(ears.RATE * 2), time.time() - 5, volume=volume, around=around))
+    until(lambda: a.state != app.WORKING, 1)
+
+
+a = new(app.ASLEEP); hear(a, "Jarvis, wake up and open YouTube")
+same("wake up and a command in one breath", (a.agent.ran, a.voice.said), (["open YouTube"], ["Done."]))
+a = new(app.ASLEEP); hear(a, "Jarvis"); hear(a, "Jarvis")
+same("its name while asleep: explained once a minute", (a.state, a.voice.said), (app.ASLEEP, ["I'm asleep. Say Jarvis, wake up."]))
+a = new(); hear(a, "Open Paint.")
+same("a command runs", (a.agent.ran, a.voice.said), (["Open Paint."], ["Done."]))
+a = new(); hear(a, "The match was good yesterday.", 0.04, 0.05)
+same("people in the background are not commands", (a.agent.ran, "far away" in a.line), ([], True))
+a = new(); hear(a, "Open the calculator please.", 0.05, 0.004)
+same("a soft voice in a quiet room is", a.agent.ran, ["Open the calculator please."])
+a = new(); hear(a, "Jarvis, open the calculator.", 0.04, 0.05)
+same("and so is anything said by name", a.agent.ran, ["Jarvis, open the calculator."])
+a = new(); hear(a, "")
+same("no clear words: it shows that", "no clear words" in a.line, True)
+a = new(); a.agent.answer = "IGNORE"; hear(a, "It's a feature of the channel.")
+same("not a command: shown, not spoken", ("feature of the channel" in a.line, a.voice.said), (True, []))
+a = new(); a.agent.answer = "IGNORE"; hear(a, "Jarvis, feature of the channel.")
+same("but its name is always answered", a.voice.said, ["Sorry, I didn't understand that. Please say it again."])
+a = new(); a.agent.answer = "Good night. SLEEP"; a.agent.run = lambda c: (a.speak_part("Good night. SLEEP"), setattr(a.agent, "told_user", "Good night. SLEEP"))[1] or "Good night. SLEEP"
+hear(a, "That is all for today")
+same("the word SLEEP is never spoken", (a.state, a.voice.said), (app.ASLEEP, ["Good night.", "Okay, going to sleep."]))
+a = new(app.WORKING); a.quiet_since = time.time() - 21; a.reassure(); a.reassure()
+same("a long task: says once that it goes on", a.voice.said, ["Still working on it."])
+a = new(app.ASLEEP); app.core.asks_to_wake = lambda t, n: time.sleep(0.4) or False
+hear(a, "Jarvis, is it raining"); began = time.time(); hear(a, "Jarvis, wake up")
+same("listens while Claude thinks about waking up", (a.state, time.time() - began < 0.3), (app.AWAKE, True))
+time.sleep(0.5); same("and then does not say that it is asleep", a.voice.said, ["Yes?"])
+
+
+# ---- Claude itself is replaced by a script of (seconds to wait, message) ----
+class Claude(core.Agent):
+    def warm(self):
+        if self.alive():
+            return
+        self.lines, self.pictures, self.fresh, script = queue.Queue(), 0, True, self.scripts.pop(0)
+        class P:
+            stdin, pid = open(os.devnull, "w"), 0
+            def poll(self): return None
+        self.proc = P()
+        def play(q=self.lines):
+            for wait, m in script:
+                time.sleep(wait)
+                q.put(json.dumps(m))
+        threading.Thread(target=play, daemon=True).start()
+    def cool(self): self.proc = None
+    def send(self, content): pass
+
+
+from PIL import Image, ImageGrab
+ImageGrab.grab = lambda **k: Image.new("RGB", (192, 108))
+_mmap = core.mmap.mmap
+core.mmap.mmap = lambda a, b, tagname=None: _mmap(a, b)
+text = lambda t: [(0, {"type": "stream_event", "event": {"type": "message_start"}}),
+                  (0, {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}}),
+                  (0, {"type": "stream_event", "event": {"type": "content_block_stop"}})]
+act = [(0, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "1", "name": "mcp__hands__click", "input": {}}]}})]
+did = lambda t="ok", e=False: [(0, {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "1", "is_error": e, "content": t}]}})]
+end = lambda t: [(0, {"type": "result", "result": t, "num_turns": 1})]
+
+
+def claude(*scripts, broken=None):
+    c = Claude("x", on_text=(heard := []).append, on_broken=broken)
+    c.SILENT, c.SILENT_HALFWAY, c.scripts = 0.6, 0.6, list(scripts)
+    return c.run("test"), heard
+
+
+same("a silent Claude is asked again", claude([(0, {"type": "system", "subtype": "init"})], text("Done.") + end("Done."))[0], "Done.")
+same("silent twice: it says so", "not responding" in claude([], [])[0], True)
+same("silent halfway: nothing is done twice", "halfway" in claude(act + did())[0], True)
+same("a slow action is not silence", claude(act + [(1.5, did()[0][1])] + end("Done."))[0], "Done.")
+same("a question during a task is answered at once", claude(text("I'm drawing the roof") + act + did() + text("Done.") + end("Done."))[1], ["I'm drawing the roof", "Done."])
+calls = []
+claude(act + did("Nothing was done: it had stopped and is being started again.", True) + end("Done."), broken=lambda: calls.append(1))
+same("a stopped controller is started again", calls, [1])
+print("FAILED" if bad else "all pass")
+sys.stdout.flush()
+os._exit(bad > 0)
