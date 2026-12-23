@@ -11,6 +11,26 @@ HIDE = subprocess.CREATE_NO_WINDOW
 
 
 # ---- files ----
+def launch(what, seconds=8):
+    """Let Windows open something. If Windows shows a message of its own, such as "the program is missing",
+    its call only returns when somebody closes that message. So never wait for it for long."""
+    done, wrong = threading.Event(), []
+
+    def go():
+        ctypes.windll.ole32.CoInitializeEx(None, 2)
+        try:
+            os.startfile(what)
+        except OSError as e:
+            wrong.append(e)
+        done.set()
+        time.sleep(10)                  # Windows may still need this thread for a moment
+    threading.Thread(target=go, daemon=True).start()
+    if not done.wait(seconds):
+        raise ValueError("Windows does not open it. It probably shows a message about it: look at the screen. Do not try the same again.")
+    if wrong:
+        raise ValueError(f"Windows could not open it: {wrong[0].strerror or wrong[0]}. Do not try the same again.")
+
+
 def folder(number, fallback):
     """A folder such as the Desktop, also when OneDrive has moved it."""
     buf = ctypes.create_unicode_buffer(260)
@@ -112,13 +132,13 @@ def save_file(name, text, where="documents"):
 def open_file(path):
     path = allowed(path)
     if os.path.isdir(path):
-        os.startfile(path)
+        launch(path)
     elif os.path.splitext(path)[1].lower() not in MAY_OPEN and path not in made:
         raise ValueError("Opening that kind of file could start a program, so it is off limits. Tell the user.")
     elif not os.path.exists(path):
         raise ValueError("There is no such file. Use find_files.")
     else:
-        os.startfile(path)
+        launch(path)
     return path
 
 

@@ -68,6 +68,11 @@ same('Claude link',opened,['claude://code/new?q=submit%20one%20alpha%20%26%20sto
 opened.clear();cmd(111,run=0);t('stopped: Claude is not opened',lambda:h.open_claude_code('noca voice','x'),False,0)
 cmd(111);t('the Claude app itself stays blocked',lambda:h.open_app('Claude'),False,0);same('nothing else opened',opened,[])
 owners[444]='claude.exe';front[0]=444;cmd(444);t('clicking in Claude stays blocked',lambda:h.click(5,5),False,0);t('typing in Claude stays blocked',lambda:h.type_text('a'),False,0)
+h.loading.join=lambda *a:None;h.apps.clear();h.apps.update({'paint':'x','unity player':'y'});h.gone.clear();h.gone.update({'unity hub','unity','pycharm 2026.2.3','paint'})
+same('removed apps',[h.removed(n) for n in('Unity Hub','unity hub beta','PyCharm','Paint','Unity','Notepad')],['unity hub','unity hub','pycharm 2026.2.3',None,'unity',None])
+cmd(111);t('an app that was removed is not opened',lambda:h.open_app('Unity Hub'),False,0);same('nothing was opened',opened,[])
+import threading,time;closed=threading.Event();h.os.startfile=lambda w:closed.wait(5);b=time.time()
+t('a message of Windows does not hold it up',lambda:h.skills.launch('x',0.3),False,0);same('and that at once',time.time()-b<1,True);closed.set();h.os.startfile=opened.append
 front[0]=111;screen=[h.ImageGrab.Image.new('RGB',(1920,1080),'white')];h.settled=lambda *a:screen[0];h.grab=lambda:screen[0]
 def message(n,c=[50]):c[0]+=1;h.signals[20:28]=struct.pack('2i',c[0],n)
 def kind(x):return 'picture' if not isinstance(x,str) else 'same' if 'same' in x else 'later'

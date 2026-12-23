@@ -423,6 +423,8 @@ def wait(seconds: float = 5):
         end, first = time.time() + max(1, min(seconds, 20)), grab().convert("L").resize((320, 180))
         while time.time() < end:
             check(began)
+            if signal()[2] != began[2]:     # the user just said something
+                break
             time.sleep(0.3)
             if sum(ImageChops.difference(first, grab().convert("L").resize((320, 180))).histogram()[12:]) > 1200:
                 break
@@ -621,15 +623,34 @@ def do_steps(steps: list[dict]):
 
 
 def start_menu():
-    """Names of installed apps and how to launch each one."""
-    out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                          "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"],
+    """Names of installed apps and how to launch each one. Fills `gone` with those that were removed but left their entry behind."""
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", LIST_APPS],
                          capture_output=True, text=True, encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW,
                          stdin=subprocess.DEVNULL).stdout
-    return {a["Name"].lower(): a["AppID"] for a in json.loads(out or "[]")}
+    found = json.loads(out or "{}")
+    gone.update({n.lower() for n in found.get("dead") or []} - {n.lower() for n in found.get("alive") or []})
+    return {a["Name"].lower(): a["AppID"] for a in found.get("apps") or [] if a["Name"].lower() not in gone}
 
 
-apps = {}
+LIST_APPS = r"""[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$shell = New-Object -ComObject WScript.Shell; $dead = @(); $alive = @()
+foreach ($l in Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu","$env:APPDATA\Microsoft\Windows\Start Menu" -Recurse -Filter *.lnk -ErrorAction SilentlyContinue) {
+    $t = $shell.CreateShortcut($l.FullName).TargetPath
+    $other = if ($t -like '*\Program Files (x86)\*') { $t.Replace(' (x86)', '') } else { $t.Replace('\Program Files\', '\Program Files (x86)\') }
+    if ($t -match '^[A-Za-z]:\\' -and -not (Test-Path -LiteralPath $t) -and -not (Test-Path -LiteralPath $other)) { $dead += [string]$l.BaseName } else { $alive += [string]$l.BaseName }
+}
+@{ apps = @(Get-StartApps | Select-Object Name, AppID); dead = $dead; alive = $alive } | ConvertTo-Json -Depth 3 -Compress"""
+apps, gone = {}, set()
+
+
+def removed(name):
+    """The dead Start menu entry this name means, or None."""
+    name = name.lower().strip()
+    if name in apps or name in gone:
+        return None if name in apps else name
+    if any(a.startswith(name + " ") for a in apps):
+        return None
+    return next((g for g in sorted(gone, key=len, reverse=True) if g.startswith(name + " ") or name.startswith(g + " ")), None)
 loading = threading.Thread(target=lambda: apps.update(start_menu()), daemon=True)
 
 
@@ -696,7 +717,10 @@ def quick_open(command):
         bring_forward(name)             # already open: use that window instead of a second one
         time.sleep(0.2)
     if not in_front(name):
-        os.startfile("shell:AppsFolder\\" + apps[name] if name in apps else SITES[name])
+        try:
+            skills.launch("shell:AppsFolder\\" + apps[name] if name in apps else SITES[name], 4)
+        except ValueError:
+            return None
     began = time.time()
     while time.time() < began + 4:
         if in_front(name):
@@ -719,6 +743,9 @@ def open_app(name: str):
     with lock:
         check(began)
         loading.join(5)
+        if removed(name):
+            raise ValueError(f"{name} is not on this laptop any more: only a dead Start menu entry is left. Nothing was opened. Do not look for it "
+                             "or try again. Tell the user at once, and what is possible instead: installing it first, or another way.")
         before, app = u32.GetForegroundWindow(), apps.get(name.lower().strip())
         if app:
             bring_forward(name)
@@ -726,7 +753,7 @@ def open_app(name: str):
         if app and in_front(name):
             pass                        # it was already open
         elif app:                       # exact name: launch it directly
-            os.startfile("shell:AppsFolder\\" + app)
+            skills.launch("shell:AppsFolder\\" + app)
         else:                           # otherwise let Windows search for it
             step("keys", keys=["win"])
             settled(0.5, 1.5)
@@ -785,7 +812,7 @@ def open_claude_code(folder: str, command: str = "") -> str:
     path = find_folder(folder)
     with lock:
         check(began)
-        os.startfile("claude://code/new?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in (("q", command), ("folder", path)) if v))
+        skills.launch("claude://code/new?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in (("q", command), ("folder", path)) if v))
     return f"Asked the Claude app to open in {path}. Tell the user to check the folder and command, then press Enter."
 
 
@@ -797,7 +824,7 @@ def open_website(url: str):
     began = signal()
     with lock:
         check(began)
-        os.startfile(url)
+        skills.launch(url)
         browsers = {"chrome.exe": "google chrome", "msedge.exe": "edge", "firefox.exe": "firefox", "brave.exe": "brave"}
         end = time.time() + 3
         while owner(u32.GetForegroundWindow()) not in browsers and time.time() < end:

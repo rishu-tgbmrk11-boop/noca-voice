@@ -196,7 +196,7 @@ class Claude(core.Agent):
         def play(q=self.lines):
             for wait, m in script:
                 time.sleep(wait)
-                q.put(json.dumps(m))
+                q.put(json.dumps(m, separators=(",", ":")))     # as compact as Claude Code writes it
         threading.Thread(target=play, daemon=True).start()
     def cool(self): self.proc = None
     def send(self, content): self.sent = getattr(self, "sent", []) + [content[-1]["text"]]
@@ -251,6 +251,29 @@ same("a question during a task is answered at once", claude(text("I'm drawing th
 calls = []
 claude(act + did("Nothing was done: it had stopped and is being started again.", True) + end("Done."), broken=lambda: calls.append(1))
 same("a stopped controller is started again", calls, [1])
+# An action that hangs. Claude Code goes on reporting every now and then that it is "still running".
+hang = [(0, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "1", "name": "mcp__hands__open_app", "input": {"name": "Unity Hub"}}]}})]
+running = [(0.2, {"type": "tool_progress", "tool_use_id": "1"})] * 40
+began = time.time()
+reply, _, c = claude(hang + running, text("It is not installed.") + end("It is not installed."), SILENT_ACTING=1)
+same("a hanging action is broken off, whatever is reported", (reply, time.time() - began < 4), ("It is not installed.", True))
+same("and the new session knows it", "it hung and was broken off" in c.sent[-1], True)
+began = time.time()
+reply, _, c = claude(hang + running, text("Sorry.") + end("Sorry."), during=lambda c: c.add("Unity Hub is not there"), UNHEARD=0.6, SILENT_ACTING=6)
+same("sooner when the user speaks, and the words arrive", (reply, time.time() - began < 4, "Unity Hub is not there" in c.sent[-1]), ("Sorry.", True, True))
+asked = json.loads(json.dumps(hang).replace("open_app", "ask_permission"))
+same("not while a question to the user is open", claude(asked + running[:8] + did() + end("Done."), during=lambda c: c.add("one moment"), UNHEARD=0.4)[2].sent[-1], "The user just said, while you are working: one moment")
+web = json.loads(json.dumps(hang).replace("mcp__hands__open_app", "WebSearch"))
+same("nor during a web search", claude(web + running[:8] + did() + end("Done."), during=lambda c: c.add("quick"), UNHEARD=0.4)[0], "Done.")
+def typing(c):
+    c.signals[28:32] = core.struct.pack("i", c.actions() + 1)
+    c.add("quick")
+same("nor in the middle of typing", claude(act + running[:8] + did() + end("Done."), during=typing, UNHEARD=0.4, SILENT_ACTING=1)[0], "Done.")
+a = new(app.WORKING); a.agent.hurry = lambda: calls.append(2); a.progress = ""; a.show_step("open_app", {"name": "Unity Hub"})
+hear(a, "Jarvis, what are you doing?")
+same("asked what it is doing, it answers itself", (a.voice.said, calls[-1]), (["I'm here. Opening Unity Hub."], 2))
+
+
 def started_with(**settings):
     """The words after the model on Claude Code's command line, without starting it."""
     seen, real = [], core.subprocess.Popen

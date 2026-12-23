@@ -107,10 +107,12 @@ class Agent:
 
     SILENT, SILENT_HALFWAY = 12, 25     # seconds without any sign of Claude before a new session takes over: at first, and later
     SILENT_ACTING, SILENT_ASKING, SLOWEST = 70, 110, 180    # while an action is going on; while the user is asked; only signs of thinking, no word or action
+    UNHEARD = 15                        # Claude reads new words only after the action it waits for: if that hangs, it is broken off
     RESUMES = 3                         # how often a task is picked up again
 
     def __init__(self, model, on_step=None, on_text=None, on_broken=None, on_trouble=None, effort=""):
         self.model, self.on_step, self.history = model, on_step or (lambda *_: None), []
+        self.unheard = 0                    # since when the user has been waiting for a reaction
         self.effort = effort                # how long it may think: low to max, or "" for the model's own default
         self.on_trouble = on_trouble or (lambda: None)  # called when a new session takes over
         self.steps, self.said, self.asking = [], [], False
@@ -188,9 +190,14 @@ class Agent:
                 return False
             log("ADDED", words)
             self.said.append(words)
+            self.hurry()
             self.signal(new=1)          # a long series of steps pauses, so Claude hears this now
             self.send([{"type": "text", "text": "The user just said, while you are working: " + words}])
             return True
+
+    def hurry(self):
+        """The user speaks during a task. If an action hangs, do not let them talk to a wall."""
+        self.unheard = self.unheard or time.time()
 
     def stop(self, *_):
         with self.lock:
@@ -280,7 +287,7 @@ class Agent:
             if self.pictures > self.MAX_PICTURES:
                 self.cool()
             self.warm()
-            self.waiting = set()
+            self.waiting, self.unheard = set(), 0
             if self.stopped:
                 return "", None
             self.signal(running=1)
@@ -300,16 +307,29 @@ class Agent:
         life = progress = time.time()   # any sign of Claude, such as "still thinking"; and words or actions of it
         writing, self.told_user = "", ""
         acting = {}                     # actions that are being carried out, and their place in self.steps
+        moved, clicks, ours = life, self.actions(), True    # the last sign of these actions themselves; ours: all of them are done by hands.py
         while True:
             try:
                 line = self.lines.get(timeout=0.5)
+                if line and line.startswith('{"type":"tool_progress"'):
+                    raise queue.Empty   # an action is still going on, which says nothing about whether it hangs
             except queue.Empty:
                 silent, slow = time.time() - life, time.time() - progress
-                limit = self.SILENT_ASKING if acting and self.asking else self.SILENT_ACTING if acting else self.SILENT_HALFWAY if answered else self.SILENT * (1 + attempt)
+                limit = self.SILENT_HALFWAY if answered else self.SILENT * (1 + attempt)
+                if clicks != self.actions():
+                    clicks, moved = self.actions(), time.time()
                 if self.stopped:
                     if time.time() - self.stopped_at > 5:   # it does not even react to being stopped
                         return "", "stopped by force"
                     continue
+                if acting:              # look at the action itself, not at whether Claude Code is alive
+                    typing, hangs = clicks % 2, time.time() - moved
+                    if hangs < (self.SILENT_ASKING if self.asking else self.SLOWEST if typing else self.SILENT_ACTING) and not (
+                            self.unheard and ours and not self.asking and not typing and time.time() - max(moved, self.unheard) > self.UNHEARD):
+                        continue
+                    for place in acting.values():
+                        self.steps[place] += " (it hung and was broken off: do not do the same again)"
+                    return "", f"An action hung for {hangs:.0f} seconds"
                 if silent < limit and slow < max(limit, self.SLOWEST):
                     continue
                 return "", f"Claude was silent for {silent:.0f} seconds, without progress for {slow:.0f}. Last reports: {seen[-4:]}"
@@ -318,7 +338,8 @@ class Agent:
             try:
                 m = json.loads(line)
             except ValueError:
-                log("ERROR", line.strip())
+                if "unrecognized_model" not in line:    # Claude Code only notes that the model is newer than itself
+                    log("ERROR", line.strip())
                 continue
             kind, life = m.get("type"), time.time()
             if kind != "system":
@@ -343,7 +364,8 @@ class Agent:
                     if b["type"] == "tool_use":
                         answered = True
                         name, given = b["name"].split("__")[-1], json.dumps(b["input"], ensure_ascii=False)
-                        acting[b["id"]] = len(self.steps)
+                        ours = b["name"].startswith("mcp__hands") and (ours or not acting)
+                        acting[b["id"]], moved = len(self.steps), time.time()
                         self.steps.append(f"{name} {given[:200]}")
                         print("  ->", name, given[:150], flush=True)
                         log("STEP", name + " " + given)
@@ -356,6 +378,7 @@ class Agent:
                 elif isinstance(m["message"]["content"], list):
                     for b in m["message"]["content"]:
                         place = acting.pop(b.get("tool_use_id"), None)
+                        moved, self.unheard = time.time(), 0
                         if b.get("type") == "tool_result" and b.get("is_error"):
                             err = b.get("content")
                             if isinstance(err, list):

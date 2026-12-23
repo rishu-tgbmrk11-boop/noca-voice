@@ -19,7 +19,7 @@ FILLER = {"hey", "hi", "hello", "ok", "okay", "yo", "please", "bro"}
 WAKE = "wake up"
 REST = {"sleep", "rest", "jao", "ja"}
 REST_WORDS = REST | set("go to and now you can just please a take again back okay ok so good night i will i'll tell when wake up for some time the until call hope want need it's sleeping".split())
-THANKS = {"thank", "you", "thanks", "so", "very", "much", "okay", "ok", "bye", "good"}
+THANKS = {"fine", "nice", "great", "cool", "thank", "you", "thanks", "so", "very", "much", "okay", "ok", "bye", "good"}
 
 
 def wants_rest(text):
@@ -29,6 +29,12 @@ def wants_rest(text):
 
 
 STOP = re.compile(r"^(stop|cancel|stop it|stop that|stop now|leave it|ruko|ruk jao)$")
+# During a task also these. Only then: at other times "cancel this" may mean a button.
+HALT = re.compile(r"^(?:(?:no|please|just|and|bro|man) )*(?:(?:stop|cancel|leave|forget|abort)(?: doing)?(?: it| that| this| everything| about it| about that)?(?: (?:the|this|that) (?:task|work|job))?"
+                  r"|(?:don't|do not|dont) (?:do|continue|open)(?: it| this| that| anything)?(?: (?:the|this|that)? ?(?:task|work|job))?|never ?mind|rehne do|mat karo|band karo)"
+                  r"(?: now| please| right now| anymore| bro| man)*$")
+BUSY_WITH = re.compile(r"^(?:(?:hey|so|and|but|man|bro|please) )*(?:what (?:are|were) you doing|what(?:'s| is) (?:happening|going on|taking so long)|what happened|tell me what happened|how far are you"
+                       r"|are you (?:stuck|working|doing it)|why (?:is it|are you) (?:taking so long|so slow|stuck))(?: now| man| bro| right now| exactly| there)*$")
 RENAME = re.compile(r"^(?:from now(?: on)? )?(?:change your name to|your (?:new )?name is(?: now)?|i will call you|i'll call you|rename yourself to)\s+(.+)$")
 
 
@@ -120,12 +126,14 @@ def decide(state, text, name, asking=False):
         # Anything else said to it by name means no: "no" is easily misheard as "know"
         return ("no", "") if (named and rest) or STOP.match(rest) else ("ignore", "")
     if state == WORKING:
-        if STOP.match(rest):
+        if STOP.match(rest) or HALT.match(rest):
             return "stop", ""
         if named and not without_name(text, name):      # only its name, perhaps misheard: never a reason to stop
             return "wake", ""
         if wants_rest(rest):
             return "sleep", ""
+        if BUSY_WITH.match(rest) or (named and is_calling(text, name)):
+            return "status", ""
         # Anything else joins the running task: a correction, an addition or a question
         return ("ignore", "") if not named and (rest in NOISE or set(rest.split()) <= THANKS) else ("add", text.strip())
     if state == ASLEEP:
@@ -273,6 +281,7 @@ class App:
         self.mouse = takeover.TakeOver()
         self.looked = 0                 # when it last looked for reminders
         self.want_box, self.wordless = threading.Event(), False
+        self.doing = ""                 # the last action it started
         self.progress = ""              # where a long task is, from Claude's own plan
         self.near = 0.0                 # how loud the user speaks
         self.quiet_since, self.patience = time.time(), 20
@@ -510,7 +519,7 @@ class App:
             action = "run"
         self.last = time.time()
         self.voice.hush()               # you spoke, so it stops talking
-        if action in ("run", "add"):
+        if action in ("run", "add", "status"):
             self.voice.hushed = False   # the coming answer is a new one
         while action == "add" and not self.agent.add(detail):
             if self.state != WORKING:
@@ -531,6 +540,8 @@ class App:
             self.line = "You: " + detail
         elif action == "stop":
             self.stop()
+        elif action == "status":
+            self.say_busy()
         elif action == "wake":
             if self.state != ASLEEP:    # the command often follows at once: do not talk over it
                 self.line = "Listening..."
@@ -691,12 +702,12 @@ class App:
     def start(self, command):
         self.taken, self.first_action, self.quiet_id = False, (self.agent.actions() + 1) // 2 * 2, time.time()
         self.state, self.line, self.halt = WORKING, "You: " + command, False
-        self.quiet_since, self.patience, self.progress = time.time(), 20, ""
+        self.quiet_since, self.patience, self.progress, self.doing = time.time(), 20, "", ""
         threading.Thread(target=self.work, args=(command,), daemon=True).start()
 
     def trouble(self):
         """Claude dropped out in the middle of a task, and a new session goes on with it."""
-        self.line = "Claude dropped out. I'm picking the task up where it stopped..."
+        self.line = "That got stuck. I'm picking the task up where it stopped..."
 
     def typed(self, text):
         """A command that was typed instead of spoken. It needs no name, wake word or known voice."""
@@ -709,7 +720,7 @@ class App:
         if self.pending:
             self.answer(re.fullmatch(r"(yes|y|ok|okay|allow)", text.lower()) is not None)
         elif self.state == WORKING:
-            if STOP.match(text.lower()):
+            if decide(WORKING, text, self.cfg["name"])[0] == "stop":
                 self.stop()
             elif self.agent.add(text):
                 self.line = "You: " + text
@@ -717,6 +728,13 @@ class App:
             if self.state == ASLEEP:
                 self.wake(quiet=True)
             self.start(text)
+
+    def say_busy(self):
+        """Asked what it is doing. Claude could only answer after the action it is waiting for."""
+        self.agent.hurry()
+        self.quiet_since = time.time()
+        self.line = f"I'm here. {self.progress or self.doing or 'Thinking about it'}."
+        self.voice.say(self.line)
 
     def reassure(self):
         """During a long task, say now and then that it is still going on."""
@@ -753,6 +771,8 @@ class App:
             self.line = {"click": "Clicking...", "type_text": "Typing...", "press_keys": "Pressing keys...",
                          "WebSearch": "Searching the web...", "WebFetch": "Reading a web page...", "read_window": "Reading...", "click_on": "Clicking...",
                          "show_where": "Look at the orange box.", "close_up": "Looking closer...", "find_files": "Looking for files...", "read_file": "Reading...", "save_file": "Saving...", "scroll": "Scrolling...", "drag": "Dragging...", "look": "Looking..."}.get(name, "Working...")
+        if name != "ask_permission":
+            self.doing = self.line.strip(". ")
 
     def wake(self, quiet=False):
         self.state, self.line, self.last = AWAKE, "Listening...", time.time()
