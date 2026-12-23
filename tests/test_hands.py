@@ -60,8 +60,9 @@ def found(n,among):
     except ValueError:return None
 same('spoken folder name',found('Basket Ball Club',F),F[0]);same('unknown folder',found('taxes',F),None)
 same('two equal folders',found('app',[r'C:\a\app',r'C:\b\app']),None)
-h.folders=lambda:F;cmd(111);h.open_claude('basketball club','submit one alpha & stop?')
+h.folders=lambda:F;cmd(111);h.open_claude_code('basketball club','submit one alpha & stop?')
 same('Claude link',opened,['claude://code/new?q=submit%20one%20alpha%20%26%20stop%3F&folder=C%3A%5Cp%5Cbasketball-club'])
-opened.clear();cmd(111,run=0);t('stopped: Claude is not opened',lambda:h.open_claude('noca voice','x'),False,0)
+opened.clear();cmd(111,run=0);t('stopped: Claude is not opened',lambda:h.open_claude_code('noca voice','x'),False,0)
 cmd(111);t('the Claude app itself stays blocked',lambda:h.open_app('Claude'),False,0);same('nothing else opened',opened,[])
+owners[444]='claude.exe';front[0]=444;cmd(444);t('clicking in Claude stays blocked',lambda:h.click(5,5),False,0);t('typing in Claude stays blocked',lambda:h.type_text('a'),False,0)
 print('FAILED' if bad else 'all pass');os._exit(bad)

@@ -50,7 +50,7 @@ It uses only NOCA's controller, not NOCA's own agent or its security sandbox.
 - The microphone is on while the app runs. Until you wake it, speech is processed only on your computer and is not saved, with one exception: if a sentence has its name in it but is not plainly "wake up", the text of that sentence goes to Claude to find out what you meant.
 - Claude is told to ask before sending, deleting, buying, installing or changing settings, and to never type passwords or move money. **These are instructions to an AI, not a hard lock.**
 - Text on a web page can try to trick the AI into doing something else. Be careful on sites you do not trust.
-- In code, it refuses to click or type in terminals, Registry Editor and the Claude app. This lowers the risk; it does not remove it.
+- In code, it refuses to click or type in terminals, Registry Editor and the Claude app, so that it cannot approve things there for you. It is also told never to press Allow for another AI in the browser. This lowers the risk; it does not remove it.
 - `logs/` on your computer keeps your commands, every step and any text it typed.
 
 ## Requirements
@@ -83,7 +83,8 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "Jarvis stop", while it talks | Stops talking |
 | "Jarvis yes" / "Jarvis no" | Answers when it asks for permission. Anything unclear counts as no. |
 | "Go to sleep" | Goes to sleep. Other ways of saying it work too. |
-| "Open Claude in my resume folder and ask it to fix the tests" | Opens the Claude app there with that filled in. You check it and press Enter. |
+| "Open Claude Code in my resume folder and ask it to fix the tests" | Opens the Claude app there with that filled in. You check it and press Enter. |
+| "In my Biology project in Claude, ask for a summary" | Does it at claude.ai in your browser, so be signed in there. Other AI sites work the same way. |
 | "Change your name to Nova" | Renames itself |
 
 It also goes to sleep after 2 quiet minutes. Right-click the tray icon to turn off the microphone, start it with Windows, or open the log.
