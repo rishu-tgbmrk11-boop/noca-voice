@@ -50,4 +50,18 @@ def st(*a,**k):o(*a,**k);len(sent)==2 and h.signals.__setitem__(slice(0,20),stru
 h.step=st;t('stop said during steps',lambda:h.do_steps([{"do":"keys","keys":["a"]}]*9),False,2)
 def st(*a,**k):o(*a,**k);len(sent)==3 and h.signals.__setitem__(slice(0,20),struct.pack('5i',1,1,1,struct.unpack('5i',h.signals)[3],111))
 h.step=st;cmd(111,stops=1);t('new words pause the steps',lambda:h.do_steps([{"do":"keys","keys":["a"]}]*9),False,3)
+h.step=o;opened=[];h.os.startfile=opened.append
+F=[r'C:\p\basketball-club',r'C:\p\noca-voice',r'C:\p\photos']
+def same(name,got,want):
+    global bad
+    bad+=got!=want;print('ok ' if got==want else 'BAD',name,'|',got)
+def found(n,among):
+    try:return h.find_folder(n,among)
+    except ValueError:return None
+same('spoken folder name',found('Basket Ball Club',F),F[0]);same('unknown folder',found('taxes',F),None)
+same('two equal folders',found('app',[r'C:\a\app',r'C:\b\app']),None)
+h.folders=lambda:F;cmd(111);h.open_claude('basketball club','submit one alpha & stop?')
+same('Claude link',opened,['claude://code/new?q=submit%20one%20alpha%20%26%20stop%3F&folder=C%3A%5Cp%5Cbasketball-club'])
+opened.clear();cmd(111,run=0);t('stopped: Claude is not opened',lambda:h.open_claude('noca voice','x'),False,0)
+cmd(111);t('the Claude app itself stays blocked',lambda:h.open_app('Claude'),False,0);same('nothing else opened',opened,[])
 print('FAILED' if bad else 'all pass');os._exit(bad)

@@ -30,7 +30,7 @@ wrong += [("asking", t, want, decide(WORKING, t, "Jarvis", True)[0]) for t, want
 MOON = "The Moon is about 384,400 km from Earth. It drifts away about 3.8 cm each year."
 ECHO = [("The moon is about 384,400 kilometers from Earth", MOON, ""), ("kilometers centimeters", MOON, ""),
         ("the moon is about stop", MOON, "stop"), ("the moon is about Jarvis open paint", MOON, "jarvis open paint"),
-        ("Yes?", "Yes?", ""), ("Yes. Open calculator and work out", "Yes?", "open calculator and work out"),
+        ("", MOON, ""), ("Yes?", "Yes?", ""), ("Yes. Open calculator and work out", "Yes?", "open calculator and work out"),
         ("It drifts away now please draw a red car", MOON, "now please draw a red car"),
         ("Done the house is drawing", "Done, the house is drawn.", ""), ("open youtube", "Done, the house is drawn.", "open youtube")]
 wrong += [("echo", h, w, without_echo(h, s, "jarvis")) for h, s, w in ECHO if without_echo(h, s, "jarvis").lower() != w]

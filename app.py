@@ -107,7 +107,7 @@ def pause_needed(text):
 def without_echo(text, spoken, name=""):
     """Remove the app's own voice, heard back through the microphone. Returns "" if nothing else was said."""
     heard, own = words(text), words(spoken)
-    if not own:
+    if not own or not heard:
         return text
     keep = [True] * len(heard)
     for m in difflib.SequenceMatcher(None, heard, own, autojunk=False).get_matching_blocks():

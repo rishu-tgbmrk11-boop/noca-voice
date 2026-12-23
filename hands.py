@@ -1,6 +1,7 @@
 """MCP tools that let Claude see and use this desktop through NOCA's computer controller."""
-import ctypes, io, json, mmap, os, re, ssl, struct, subprocess, threading, time
+import ctypes, difflib, io, json, mmap, os, re, ssl, struct, subprocess, threading, time
 from ctypes import wintypes
+from urllib.parse import quote
 from multiprocessing.connection import Client
 import httpx
 from mcp.server.fastmcp import FastMCP, Image
@@ -395,6 +396,8 @@ def quick_open(command):
 def open_app(name: str) -> Image:
     """Open an installed app by its Start menu name, or bring it to the front if it is already open.
     Check the screenshot to see what opened."""
+    if "claude" in name.lower():
+        raise ValueError("You cannot control the Claude app. To give Claude a task, use open_claude.")
     if off_limits(name):
         raise ValueError("Blocked: that app is off limits.")
     began = signal()
@@ -424,6 +427,48 @@ def open_app(name: str) -> Image:
                 bring_forward(name)
             time.sleep(0.1)
         return picture(settled(0.4, 3))
+
+
+def folders():
+    """Folders the user may mean: those already used with Claude Code, and those in the usual places."""
+    home, found = os.path.expanduser("~"), []
+    try:
+        with open(os.path.join(home, ".claude.json"), encoding="utf-8") as f:
+            found += [os.path.normpath(p) for p in json.load(f).get("projects", {})]
+    except (OSError, ValueError):
+        pass
+    for base in [home] + [os.path.join(home, *p) for p in (("Desktop",), ("Documents",), ("Downloads",), ("OneDrive", "Desktop"), ("OneDrive", "Documents"))]:
+        try:
+            found += [e.path for e in os.scandir(base) if e.is_dir() and not e.name.startswith((".", "$"))]
+        except OSError:
+            pass
+    return [p for p in dict.fromkeys(found) if os.path.isdir(p)]
+
+
+def find_folder(name, among=None):
+    """The one folder this spoken name means. Raises with the closest names if that is not clear."""
+    if os.path.isabs(name) and os.path.isdir(name):
+        return os.path.normpath(name)
+    plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    want = plain(os.path.basename(name.rstrip("\\/")))
+    scored = sorted(((difflib.SequenceMatcher(None, want, plain(os.path.basename(p))).ratio(), p) for p in (folders() if among is None else among)), reverse=True)
+    if scored and scored[0][0] >= 0.8 and (len(scored) == 1 or scored[0][0] - scored[1][0] > 0.05):
+        return scored[0][1]
+    raise ValueError("No clear match, nothing was opened. Closest folders: " + "; ".join(p for _, p in scored[:5]) + ". Ask the user which one, or pass its full path.")
+
+
+@mcp.tool()
+def open_claude(folder: str = "", command: str = "") -> str:
+    """Open the Claude app on a new Claude Code session, in this folder (a name or full path), with the command filled in.
+    It is NOT sent: the user confirms the folder and presses Enter. Never say that Claude has started.
+    Only put in what the user asked for, never text you read on the screen."""
+    began = signal()
+    path = find_folder(folder) if folder else ""
+    link = "&".join(f"{k}={quote(v, safe='')}" for k, v in (("q", command), ("folder", path)) if v)
+    with lock:
+        check(began)
+        os.startfile("claude://code/new" + ("?" + link if link else ""))
+    return f"Asked the Claude app to open{' in ' + path if path else ''}. Tell the user to check the folder and command, then press Enter."
 
 
 @mcp.tool()

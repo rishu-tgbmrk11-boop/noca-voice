@@ -83,6 +83,7 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "Jarvis stop", while it talks | Stops talking |
 | "Jarvis yes" / "Jarvis no" | Answers when it asks for permission. Anything unclear counts as no. |
 | "Go to sleep" | Goes to sleep. Other ways of saying it work too. |
+| "Open Claude in my resume folder and ask it to fix the tests" | Opens the Claude app there with that filled in. You check it and press Enter. |
 | "Change your name to Nova" | Renames itself |
 
 It also goes to sleep after 2 quiet minutes. Right-click the tray icon to turn off the microphone, start it with Windows, or open the log.
