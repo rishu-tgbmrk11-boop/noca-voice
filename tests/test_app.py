@@ -141,6 +141,50 @@ same("a way that swallows everything", listens({"speech": 0, "raw": 0.001, "plai
 opened, said = listens({"speech": 0, "raw": 0, "plain": 0})
 same("no sound anywhere: it says so", (opened, "no sound at all" in " ".join(said)), (["speech", "raw", "plain"], True))
 
+# after an hour without any microphone, whichever way works first is not the best one
+def after_outage(tries):
+    a, opened, n = new(), [], [0]
+    class Stop(BaseException): pass
+    class Stream:
+        def __init__(self, way, put):
+            n[0] += 1
+            if n[0] <= tries: raise OSError("Invalid device")
+            self.put = put; opened.append(way)
+        def __enter__(self):
+            for _ in range(20): self.put(np.full(ears.BLOCK, 0.001, "float32"))
+        def __exit__(self, *e): return False
+    app.microphone.open_stream = Stream
+    a.ears, a.voice.speaker, a.clips = ears.Ears(), type("S", (), {"close": lambda s: None})(), queue.Queue()
+    real, nap, sd = queue.Queue.get, app.time.sleep, app.sd
+    def get(q, *k, **o):
+        if q is not a.clips and q.empty(): raise Stop
+        return real(q, *k, **o)
+    queue.Queue.get, app.time.sleep = get, lambda s: None
+    app.sd = type("SD", (), {"_terminate": staticmethod(lambda: None), "_initialize": staticmethod(lambda: None)})
+    try: a.microphone()
+    except Stop: pass
+    finally: queue.Queue.get, app.time.sleep, app.sd = real, nap, sd
+    return opened
+same("the microphone comes back: the best way again", (after_outage(4), after_outage(6), after_outage(1)), (["raw", "speech"], ["speech"], ["raw"]))
+
+# the hint that teaches Whisper the name can come back as if somebody had said it
+class Whisper:
+    def __init__(self, hinted, plain): self.hinted, self.plain, self.asked = hinted, plain, 0
+    def transcribe(self, audio, initial_prompt=None, **k):
+        self.asked += 1
+        text = self.hinted if initial_prompt else self.plain
+        return [type("Seg", (), {"text": text, "no_speech_prob": 0.0})()] if text else [], None
+app.get_speech_timestamps = lambda *k: [1]
+def understood(hinted, plain, good=False):
+    a = new(); a.fast = Whisper(hinted, plain); a.good = Whisper(hinted, "never asked without the hint")
+    return a.hear(np.ones(ears.RATE, "float32"), good), a.fast.asked
+same("asleep: a name that is only there with the hint was never said", understood("Jarvis, listen.", ""), ("", 2))
+same("a real call is, even if the name is misheard without it", understood("Jarvis, wake up.", "Does it lay up?"), ("Jarvis, wake up.", 2))
+same("no second look at words without the name", understood("I left the food on the table.", "x"), ("I left the food on the table.", 1))
+same("awake: the hint coming back is not a command", understood("Jarvis, hello. Jarvis, hello. Jarvis, hello.", "", True), ("", 1))
+same("awake: commands take no longer", understood("Jarvis, open Paint.", "", True), ("Jarvis, open Paint.", 0))
+same("nothing in the hint wakes it or is a command", [app.decide(app.ASLEEP, s, "Jarvis")[0] for s in app.HINT.format("Jarvis").split(". ")], ["asleep", "maybe wake", "asleep"])
+
 a = new(app.WORKING); stopped = []; a.agent.stop = lambda: stopped.append(1); hear(a, "Jarvis.")
 same("its name alone never stops a task", (stopped, a.state), ([], app.WORKING))
 a = new(); a.agent.answer = "Stopped."; hear(a, "Close this.")

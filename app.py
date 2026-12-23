@@ -17,6 +17,8 @@ COLORS = {ASLEEP: "#6b7280", AWAKE: "#22c55e", WORKING: "#f59e0b"}
 NOISE = {"you", "thank you", "thanks for watching", "bye", "thank you for watching", "okay", "ok", "hmm", "yeah", "so", "oh"}
 FILLER = {"hey", "hi", "hello", "ok", "okay", "yo", "please", "bro"}
 WAKE = "wake up"
+# Teaches Whisper the name. From unclear sounds it can repeat these words, so none of them may wake it or be a command.
+HINT = "{0}, hello. {0}, thanks. {0}, okay."
 REST = {"sleep", "rest", "jao", "ja"}
 REST_WORDS = REST | set("go to and now you can just please a take again back okay ok so good night i will i'll tell when wake up for some time the until call hope want need it's sleeping".split())
 THANKS = {"fine", "nice", "great", "cool", "thank", "you", "thanks", "so", "very", "much", "okay", "ok", "bye", "good"}
@@ -343,18 +345,23 @@ class App:
         audio = np.concatenate([pad, audio, pad])
         if not get_speech_timestamps(audio, VadOptions(threshold=0.4, min_speech_duration_ms=120)):
             return ""                   # no human voice in it
-        hint = "{0}, hello. {0}, listen. {0}, okay.".format(self.cfg["name"])
-        segs, _ = (self.good if good else self.fast).transcribe(
-            audio, language=self.cfg["language"], beam_size=5 if good else 1, condition_on_previous_text=False,
-            # On mixed voices Whisper can repeat itself without end, then retry five times: nobody says over 10 word parts a second.
-            max_new_tokens=int(20 + 10 * len(audio) / RATE), temperature=0 if once else [0, 0.4, 0.8],
-            # Teaches it the name. Never put a command here: from noise, Whisper can repeat its hint word for word.
-            initial_prompt=hint)
-        text = " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.5).strip()
+        hint = HINT.format(self.cfg["name"])
+
+        def write(model, hint, once):
+            segs, _ = model.transcribe(
+                audio, language=self.cfg["language"], beam_size=5 if model is self.good else 1, condition_on_previous_text=False,
+                # On mixed voices Whisper can repeat itself without end, then retry five times: nobody says over 10 word parts a second.
+                max_new_tokens=int(20 + 10 * len(audio) / RATE), temperature=0 if once else [0, 0.4, 0.8], initial_prompt=hint)
+            return " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.5).strip()
+        text = write(self.good if good else self.fast, hint, once)
         if good and self.cfg["language"] == "en" and re.search("[ðþæ]", text.lower()):
             return self.hear(audio, False, once)    # from unclear English, the large model sometimes makes Icelandic
         said, hinted = " ".join(words(text)), " ".join(words(hint))
-        return "" if len(said.split()) > 2 and said in hinted else text
+        if len(said.split()) > 2 and said in hinted:
+            return ""
+        # The hint also makes it hear its name where nobody said it: that woke it up. Without the hint it then hears nothing at all.
+        doubt = set(said.split()) <= set(hinted.split()) if good else split_name(text, self.cfg["name"])[0]
+        return "" if said and doubt and not write(self.fast, None, True) else text
 
     def microphone(self):
         """Listen all the time, also while the app works or talks, and queue the clips of speech."""
@@ -375,7 +382,10 @@ class App:
                         block = blocks.get(timeout=5)
                         if failed:
                             log("APP", "the microphone works again")
-                            failed = 0
+                            back, failed = failed >= len(microphone.WAYS) and way > 0 and microphone.WAYS[0] not in silent, 0
+                            if back:        # there was none at all, so this is only the way whose turn it was: start with the best one again
+                                way = -1
+                                break
                         ok = alive.check(block)
                         if ok:
                             silent.clear()
@@ -515,7 +525,7 @@ class App:
         if speech and speech.volume and action not in ("yes", "no"):    # this is how loud the user is
             self.near = speech.volume if "wake" in action or not self.near else 0.7 * self.near + 0.3 * speech.volume
         if action == "wake and run":
-            self.wake(quiet=True)
+            self.wake("heard: " + text, quiet=True)
             action = "run"
         self.last = time.time()
         self.voice.hush()               # you spoke, so it stops talking
@@ -547,7 +557,7 @@ class App:
                 self.line = "Listening..."
                 self.chime()
             else:
-                self.wake()
+                self.wake("heard: " + text)
         elif action == "sleep":
             if self.state == WORKING:
                 self.stop()
@@ -664,7 +674,7 @@ class App:
             return
         if yes:
             self.near = speech.volume if speech else 0
-            self.wake()
+            self.wake("heard: " + text)
         elif to_it:
             self.say_asleep()
 
@@ -726,7 +736,7 @@ class App:
                 self.line = "You: " + text
         else:
             if self.state == ASLEEP:
-                self.wake(quiet=True)
+                self.wake("typed", quiet=True)
             self.start(text)
 
     def say_busy(self):
@@ -774,9 +784,9 @@ class App:
         if name != "ask_permission":
             self.doing = self.line.strip(". ")
 
-    def wake(self, quiet=False):
+    def wake(self, why, quiet=False):
         self.state, self.line, self.last = AWAKE, "Listening...", time.time()
-        log("APP", f"woke up; while asleep it heard {self.ignored} other things")      # only how many, not the words
+        log("APP", f"woke up ({why}); while asleep it heard {self.ignored} other things")      # only how many, not the words
         self.ignored = 0
         if not quiet:
             self.voice.say("Yes?")
@@ -926,7 +936,7 @@ class App:
 
         def toggle():
             if self.state == ASLEEP:
-                self.wake()
+                self.wake("icon clicked")
             elif self.state == AWAKE:
                 self.sleep()
             else:
