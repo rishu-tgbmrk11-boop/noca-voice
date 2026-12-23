@@ -46,6 +46,7 @@ if (-not $SkipModels) {
         foreach ($m in $models) { if ($LASTEXITCODE -eq 0) { & $py -c "import sys; from faster_whisper import download_model; download_model(sys.argv[1])" $m } }
     }
 }
+if (-not $SkipModels) { Invoke-Step 'Downloading the voice model (26 MB)' { & $py -c "import voiceid; voiceid.model_path()" } }
 Invoke-Step 'Checking that it works' { foreach ($t in 'decide', 'hands', 'skills', 'app') { if ($LASTEXITCODE -eq 0) { & $py "tests\test_$t.py" | Select-Object -Last 1 } } }
 if ($DesktopIcon) { Invoke-Step 'Adding the Desktop icon' { & $py app.py --shortcut "$([Environment]::GetFolderPath('Desktop'))\Voice Agent.lnk" } }
 Write-Host "`nDone. Start it with app.vbs. If you have not used Claude Code yet, run 'claude' once and sign in first." -ForegroundColor Green

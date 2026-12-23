@@ -23,7 +23,7 @@ class U:
     def WindowFromPoint(s,p):return front[0]
     def GetAncestor(s,h,n):return h
 h.api,h.u32,h.owner,h.clipboard,h.settled,h.grab=Api(),U(),lambda w:owners[w],lambda n=None:None,lambda *a:h.ImageGrab.Image.new('RGB',(1920,1080)),lambda:h.ImageGrab.Image.new('RGB',(1920,1080))
-h.mmap=None;h.signals=bytearray(28);h.time.sleep=lambda s:None
+h.mmap=None;h.signals=bytearray(32+320*180*3);h.items_now=lambda:(1,None);h.time.sleep=lambda s:None
 def cmd(f,run=1,stops=0,new=0,c=[0]):c[0]+=1;h.signals[:20]=struct.pack('5i',run,stops,new,c[0],f);h.state=None
 bad=0
 def t(name,f,ok,n):
@@ -77,4 +77,34 @@ message(1);same('nothing changed',kind(h.click(5,5)),'same')
 d=screen[0]=screen[0].copy();d.paste('black',(300,300,318,318));message(1);same('a small tick box is a change',kind(h.click(5,5)),'picture')
 cmd(111);message(1);same('new command: never compared with an older picture',kind(h.click(5,5)),'picture')
 message(0);d=screen[0]=d.copy();d.paste('red',(0,0,99,99));same('count unknown: send a picture',kind(h.click(5,5)),'picture')
+# answers in words instead of pictures
+from PIL import Image as I, ImageDraw as D
+B=('Button','Save','',(100,100,300,160));M=[('Menu item',n,'',(100,170+i*50,400,215+i*50)) for i,n in enumerate(('Paid','Shipped','Returned'))]
+T=lambda v:('Checkbox','Night light',v,(600,100,900,150))
+def view(items,extra=lambda d:None):
+    im=I.new('RGB',(1920,1080),'white');d=D.Draw(im)
+    for k,n,v,r in items:d.rectangle(r,outline='black',width=3);d.text((r[0]+9,r[1]+9),n+v,fill='black',font_size=28)
+    extra(d);return im
+def after(before,items,extra=lambda d:None,first=lambda d:None):
+    cmd(111);h.known.update(front=1,items=before,words=0);h.shown[:]=view(before,first).resize((1280,720)),h.signal()[3];h.sent[0]=h.shown[0];h.items_now=lambda:(1,items);message(1);h.turn[:]=[0,0];return h.picture(view(items,extra))
+def said(x):return x if isinstance(x,str) else 'PICTURE'
+a=said(after([B],[B]+M));same('a menu that opened is told in words',('+ Menu item "Shipped" 167,162' in a,'Save' in a),(True,False))
+h.grab=lambda:view([B]+M);same('look still gives a real picture',said(h.look()),'PICTURE')
+a=said(after([B,T('not ticked')],[B,T('ticked')]));same('a tick is told in words','+ Checkbox "Night light" = ticked' in a,True)
+logo=lambda c:lambda d:d.ellipse((1100,500,1400,800),fill=c)
+same('a drawing that changed colour needs a picture',said(after([B],[B],logo('green'),logo('purple'))),'PICTURE')
+same('also when a menu opens at the same time',said(after([B],[B]+M,logo('green'),logo('purple'))),'PICTURE')
+dot=lambda c:lambda d:d.ellipse((1500,100,1526,126),fill=c)
+same('and a small status light',said(after([B,T('ticked')],[B,T('not ticked')],dot('red'),dot('lime'))),'PICTURE')
+same('a whole new page is a picture',said(after([B],[('Text',f'line {i}','',(50,i*20,900,i*20+18)) for i in range(50)])),'PICTURE')
+got=[]
+for i in range(5):
+    h.items_now=lambda:(1,[B,T(str(i))]);message(1);h.turn[:]=[0,0];got.append('words' if isinstance(h.picture(view([B,T(str(i))])),str) else 'picture')
+same('never more than three in a row without a picture',got,['picture','words','words','words','picture'])
+# whole paths by name
+cmd(111);front[0]=111;h.window_items=lambda:[('Button','File','',10,10),('Menu item','Save as','',20,40)]
+t('a path of names',lambda:h.click_on(['File','Save as']),True,2)
+cmd(111);t('it stops at the first missing name',lambda:h.click_on(['File','Export','Delete all']),False,1)
+h.window_items=lambda:[('Button','Delete','',10,10),('Button','Delete','',50,10)]
+cmd(111);t('two with one name: none is clicked',lambda:h.click_on(['Delete']),False,0)
 print('FAILED' if bad else 'all pass',flush=True);os._exit(bad>0)

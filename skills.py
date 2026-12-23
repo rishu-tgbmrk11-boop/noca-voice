@@ -254,6 +254,31 @@ KINDS = {50000: "Button", 50002: "Checkbox", 50003: "Dropdown", 50004: "Input", 
          50019: "Tab", 50020: "Text", 50024: "Tree item", 50029: "Row", 50030: "Document", 50031: "Split button", 50035: "Heading"}
 
 
+def wake_pages(hwnd):
+    """Browsers and apps made with web pages list their buttons only after somebody has asked for them."""
+    from comtypes import GUID
+    u32, pages = ctypes.windll.user32, []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def each(h, _):
+        name = ctypes.create_unicode_buffer(64)
+        u32.GetClassNameW(ctypes.c_void_p(h), name, 64)
+        if name.value == "Chrome_RenderWidgetHostHWND" and h not in awake:
+            pages.append(h)
+        return True
+    u32.EnumChildWindows(ctypes.c_void_p(hwnd), each, None)
+    for h in pages:
+        awake.add(h)
+        try:
+            ctypes.oledll.oleacc.AccessibleObjectFromWindow(ctypes.c_void_p(h), 0xFFFFFFFC, ctypes.byref(GUID("{618736E0-3C3D-11CF-810C-00AA00389B71}")), ctypes.byref(ctypes.c_void_p()))
+        except OSError:
+            pass
+    return bool(pages)
+
+
+awake = set()
+
+
 def elements(hwnd, seconds=5):
     """[(kind, name, value, (left, top, right, bottom))] of what is visible in the window, in screen pixels."""
     out, error = [], []
@@ -266,7 +291,9 @@ def elements(hwnd, seconds=5):
             from comtypes.gen import UIAutomationClient as U
             uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=U.IUIAutomation)
             ask = uia.CreateCacheRequest()
-            for p in (30001, 30003, 30005, 30019, 30045):       # place, kind, name, is it a password, value
+            if wake_pages(hwnd):
+                time.sleep(min(0.4, seconds / 3))
+            for p in (30001, 30003, 30005, 30019, 30045, 30010, 30086, 30079):  # place, kind, name, password, value, enabled, ticked, chosen
                 ask.AddProperty(p)
             visible = uia.CreateAndCondition(uia.CreatePropertyCondition(30022, False), uia.CreatePropertyCondition(30016, True))
             found = uia.ElementFromHandle(hwnd).FindAllBuildCache(4, visible, ask)
@@ -277,6 +304,14 @@ def elements(hwnd, seconds=5):
                     continue
                 name = " ".join((e.CachedName or "").split())
                 value = "" if e.GetCachedPropertyValue(30019) else " ".join(str(e.GetCachedPropertyValue(30045) or "").split())
+                if kind in ("Checkbox", "Button") and e.GetCachedPropertyValue(30086) in (0, 1) and (kind == "Checkbox" or e.GetCachedPropertyValue(30086)):
+                    value = "ticked" if e.GetCachedPropertyValue(30086) else "not ticked"
+                if kind in ("Option", "Tab", "Item") and e.GetCachedPropertyValue(30079) is True:
+                    value = "selected"
+                if not e.GetCachedPropertyValue(30010) and kind not in ("Text", "Image"):
+                    value = (value + " disabled").strip()
+                if kind in ("Link", "Document"):
+                    value = ""          # a long web address
                 if name or value:
                     out.append((kind, name, value if value != name else "", (r.left, r.top, r.right, r.bottom)))
         except Exception as e:

@@ -5,6 +5,7 @@ from urllib.parse import quote
 from multiprocessing.connection import Client
 import httpx
 from mcp.server.fastmcp import FastMCP, Image
+import numpy as np
 from PIL import ImageChops, ImageGrab
 import skills
 
@@ -34,7 +35,9 @@ mcp = FastMCP("hands")
 # Shared with core.py: [is a command running, how often "stop" was said, how often new words came in,
 #                       how many commands so far, the window in front when this command's picture was taken]
 #                     and then: [which message of Claude this is, how many actions it holds]
-signals = mmap.mmap(-1, 28, tagname="noca-voice-hands-2")
+#                     then: a count that is odd while an action is going on, see takeover.py
+#                     and last: the screen as Claude saw it with this command, 320 x 180 in colour
+signals = mmap.mmap(-1, 32 + 320 * 180 * 3, tagname="noca-voice-hands-5")
 
 
 def signal():
@@ -90,21 +93,103 @@ def grab():
     return ImageGrab.grab(include_layered_windows=True)
 
 
-shown = [None, 0]                 # the last picture sent from here, and during which command
+shown = [None, 0]                 # the screen as Claude knows it, and during which command
+sent = [None]                     # the last real picture Claude got from here
+known = {"front": None, "items": None, "words": 0}      # what the window said about itself then, and how many answers in words since a picture
+silent = {}                       # windows that do not tell enough about themselves: how often that happened
+SMALL = {"Button", "Checkbox", "Dropdown", "Input", "Link", "Item", "Menu item", "Option", "Tab", "Text", "Tree item", "Row", "Split button", "Heading"}
 
 
-def picture(im):
+def small(im):
+    return np.asarray(im.convert("RGB").resize((320, 180)))
+
+
+def apart(a, b):
+    """How much each point differs, in its strongest colour. In grey, green and purple would look the same."""
+    return np.abs(np.asarray(a, "int16") - np.asarray(b, "int16")).max(2)
+
+
+def items_now():
+    """What the window in front says about itself, or None if that is slow or nothing."""
+    front = u32.GetForegroundWindow() or 0
+    if silent.get(front, 0) >= 2:
+        return front, None
+    began = time.time()
+    try:
+        items = skills.elements(front, 0.8)
+    except ValueError:
+        items = None
+    if items is None or time.time() - began > 0.7:
+        silent[front] = silent.get(front, 0) + 1
+    return front, items
+
+
+def begin_command():
+    """Before the first action of a command: remember the window as it is, if the screen is still as in the command's picture."""
+    if shown[1] == signal()[3]:
+        return
+    im = grab()
+    a = np.frombuffer(signals[32:32 + 320 * 180 * 3], "uint8").reshape(180, 320, 3)
+    if (apart(a, small(im)) > 20).sum() > 12:
+        return                          # something changed meanwhile, so the next answer has to be a picture
+    front, items = items_now()
+    shown[:] = im.resize((WIDTH, round(im.height / scale))), signal()[3]
+    sent[0] = shown[0]
+    known.update(front=front, items=items, words=0)
+
+
+def in_words(im, front, items):
+    """Say what changed instead of sending a picture, but only if the named things in the window explain every change on the screen."""
+    if not items or known["items"] is None or front != known["front"] or known["words"] >= 3 or shown[0] is None or shown[1] != signal()[3]:
+        return None
+    line = lambda i: f'{i[0]} "{i[1][:120]}"' + (f" = {i[2][:120]}" if i[2] else "")
+    where = lambda i: ((i[3][0] + i[3][2]) / 2 / scale, (i[3][1] + i[3][3]) / 2 / scale)
+    key = lambda i: (line(i), round(where(i)[0] / 8), round(where(i)[1] / 8))
+    before, after = {key(i) for i in known["items"]}, {key(i) for i in items}
+    new, gone = [i for i in items if key(i) not in before], [i for i in known["items"] if key(i) not in after]
+    if not 0 < len(new) + len(gone) <= 40:
+        return None
+    changed = apart(small(shown[0]), small(im)) > 20
+    covered = np.zeros_like(changed)
+
+    def cover(l, t, r, b, more):
+        k = 320 / WIDTH / scale
+        covered[max(0, int(t * k) - more):int(b * k) + 1 + more, max(0, int(l * k) - more):int(r * k) + 1 + more] = True
+    size = u32.GetSystemMetrics(0) * u32.GetSystemMetrics(1)
+    named = [i[3] for i in items + gone if i[0] in SMALL and (i[3][2] - i[3][0]) * (i[3][3] - i[3][1]) < 0.12 * size]
+    for r in named:
+        cover(*r, 2)
+    boxes = [i[3] for i in new if i[0] in SMALL]
+    if boxes:                           # a menu or a small dialog: its own background belongs to it
+        l, t, r, b = min(x[0] for x in boxes), min(x[1] for x in boxes), max(x[2] for x in boxes), max(x[3] for x in boxes)
+        if sum((x[2] - x[0]) * (x[3] - x[1]) for x in boxes) > 0.35 * (r - l) * (b - t):
+            cover(l, t, r, b, 5)
+    open_question = int((changed & ~covered).sum())
+    if open_question > max(6, 0.05 * changed.sum()):
+        return None
+    tell = [f"+ {line(i)} {round(where(i)[0])},{round(where(i)[1])}" for i in new] + [f"- {line(i)}" for i in gone]
+    return "Done. This is all that changed on the screen (+ new, - gone), as the window itself tells it. Use look if you want a picture.\n" + "\n".join(tell)
+
+
+def picture(im, must=False):
     """What Claude gets back. Each picture makes its answer over a second slower, so only send one that tells it something."""
     seen[:] = signal()[3], u32.GetForegroundWindow() or 0
     if more_waiting():
-        return "Done. The picture comes with the last action of this message."
+        return "Done. The result comes with the last action of this message."
     im = im.resize((WIDTH, round(im.height / scale)))
     # A new command brings its own picture of the screen, so an older one no longer counts.
     if shown[0] is not None and shown[1] == signal()[3] and shown[0].size == im.size:
         # Strict on purpose: even a small tick box counts as a change.
-        if sum(ImageChops.difference(shown[0].convert("L"), im.convert("L")).histogram()[25:]) <= 12:
-            return "Done. The screen looks exactly the same as in the last picture."
+        if (apart(shown[0].convert("RGB"), im.convert("RGB")) > 24).sum() <= 12:
+            if not must or sent[0] is shown[0]:
+                return "Done. The screen looks exactly the same as before."
+    front, items = items_now()
+    words = None if must else in_words(im, front, items)
     shown[:] = im, signal()[3]
+    known.update(front=front, items=items, words=known["words"] + 1 if words else 0)
+    if words:
+        return words
+    sent[0] = im
     out = io.BytesIO()
     im.save(out, "JPEG", quality=70)
     return Image(data=out.getvalue(), format="jpeg")
@@ -156,7 +241,19 @@ def call(how, path, **k):
         raise ValueError("Nothing was done: the part that clicks and types had stopped and is being started again. Wait 8 seconds, then try again.")
 
 
+def count():
+    signals[28:32] = struct.pack("i", struct.unpack("i", signals[28:32])[0] + 1)
+
+
 def do(action, front=None):
+    count()
+    try:
+        dispatch(action, front)
+    finally:
+        count()
+
+
+def dispatch(action, front=None):
     """Send one action to NOCA and make sure it was carried out. `front` is the window that must still be in front."""
     global state
     for fresh in (False, True):
@@ -239,7 +336,7 @@ def paste(text, front):
 ALIASES = {"left_click": ("click", {}), "double_click": ("click", {"count": 2}), "triple_click": ("click", {"count": 3}),
            "right_click": ("click", {"button": "right"}), "middle_click": ("click", {"button": "middle"}), "type_text": ("type", {}),
            "key": ("keys", {}), "press_key": ("keys", {}), "press_keys": ("keys", {}), "left_click_drag": ("drag", {})}
-NEEDS = {"click": ("x", "y"), "type": ("text",), "keys": ("keys",), "scroll": ("x", "y"), "drag": ("x", "y", "x2", "y2"), "wait": ()}
+NEEDS = {"click_on": ("name",), "click": ("x", "y"), "type": ("text",), "keys": ("keys",), "scroll": ("x", "y"), "drag": ("x", "y", "x2", "y2"), "wait": ()}
 MAY = {"click": ("button", "count"), "scroll": ("direction", "amount"), "wait": ("seconds",)}
 
 
@@ -249,7 +346,7 @@ def tidy(one):
     kind = one.pop("do", None)
     kind, extra = ALIASES.get(kind, (kind, {}))
     if kind not in NEEDS:
-        raise ValueError(f"unknown step {kind!r}, use click, type, keys, scroll, drag or wait")
+        raise ValueError(f"unknown step {kind!r}, use click_on, click, type, keys, scroll, drag or wait")
     one = {**extra, **one}
     if kind == "drag" and "x1" in one:
         one["x"], one["y"] = one.pop("x1"), one.pop("y1", None)
@@ -264,9 +361,29 @@ def tidy(one):
     return kind, one
 
 
-def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5):
+def click_named(name, seconds=2):
+    """Click what has this name. A page or menu that is just opening gets a moment to show it."""
+    end = time.time() + seconds
+    while True:
+        items = window_items()
+        hits = skills.matching(items, name)
+        places = list(dict.fromkeys((x, y) for *_, x, y in hits))
+        if len(places) == 1:
+            return step("click", *places[0])
+        if hits or time.time() > end:
+            break
+        time.sleep(0.2)
+    if hits:
+        raise ValueError(f"Several are called {name!r}, so click one by x,y: " + "; ".join(f'{k} "{n[:60]}" {x},{y}' for k, n, _, x, y in hits[:12]))
+    raise ValueError(f"Nothing in this window is called {name!r}. " + ("It has: " + "; ".join(f'{k} "{n[:40]}" {x},{y}' for k, n, _, x, y in items if k != "Text" and n)[:1500] if items else "Use the picture."))
+
+
+def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5, name=None):
+    begin_command()
     if kind == "click":
         do({"action": "click", "target": at(x, y), "button": button, "count": count}, front_window(False))
+    elif kind == "click_on":
+        click_named(name)
     elif kind == "type":
         paste(text, front_window())
     elif kind == "keys":
@@ -289,10 +406,10 @@ def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="l
 def look():
     """Take a screenshot. All x,y values in other tools are pixels in this 1280-wide image."""
     with lock:
-        end, answer = time.time() + 2, picture(grab())
+        end, answer = time.time() + 2, picture(grab(), True)
         while isinstance(answer, str) and not more_waiting() and time.time() < end:
             time.sleep(0.2)             # nothing new yet: something may be loading
-            answer = picture(grab())
+            answer = picture(grab(), True)
         return answer
 
 
@@ -386,17 +503,26 @@ def read_window(contains: str = "") -> str:
 
 
 @tool
-def click_on(name: str):
-    """Click the button, link, tab, menu item or input with this name in the window in front. More exact than x,y."""
+def click_on(names: list[str]):
+    """Click buttons, links, tabs, menu items or inputs by name, one after the other. More exact than x,y.
+    Give the whole way at once, also names that appear only after an earlier click: ["File", "Save as"] or
+    ["Settings", "Display", "Night light"]. It waits for each name, and stops at the first one that is missing."""
     began = signal()
+    if not 0 < len(names) <= 20:
+        raise ValueError("Give 1 to 20 names.")
     with lock:
-        check(began)
-        hits = skills.matching(window_items(), name)
-        places = list(dict.fromkeys((x, y) for *_, x, y in hits))
-        if len(places) != 1:
-            raise ValueError("Nothing was clicked. " + ("Several have that name, so click one by x,y: " + "; ".join(f'{k} "{n[:60]}" {x},{y}' for k, n, _, x, y in hits[:12]) if hits
-                             else f"Nothing in this window is called {name!r}. Use the picture."))
-        step("click", *places[0])
+        for n, name in enumerate(names, 1):
+            check(began)
+            if signal()[2] != began[2]:
+                raise ValueError(f"Paused before {name!r}: the user just said something new. Read it, then carry on.")
+            begin_command()
+            try:
+                click_named(name)
+            except ValueError as e:
+                raise ValueError((f"Clicked {', '.join(names[:n - 1])}. Then stopped: " if n > 1 else "") + str(e))
+            if n < len(names):
+                settled(0.1, 1.0)
+                seen[1] = u32.GetForegroundWindow() or 0    # a click may open a window of its own
         return picture(settled())
 
 
@@ -406,9 +532,9 @@ MOST_STEPS = 60
 @tool
 def do_steps(steps: list[dict]):
     """Do up to 60 steps in a row and get one screenshot at the end. Much faster than separate calls.
-    Use it when every step can already be decided from the current screen, e.g. click a field, type, press enter,
+    Use it when every step can already be decided: from the current screen, or because you know the names on the way, e.g. click a field, type, press enter,
     or draw a whole shape with many drags.
-    Each step is one of: {"do":"click","x":1,"y":2,"button":"left","count":1}, {"do":"type","text":"..."},
+    Each step is one of: {"do":"click_on","name":"Settings"}, {"do":"click","x":1,"y":2,"button":"left","count":1}, {"do":"type","text":"..."},
     {"do":"keys","keys":["ctrl","s"]}, {"do":"scroll","x":1,"y":2,"direction":"down","amount":5},
     {"do":"drag","x1":1,"y1":2,"x2":3,"y2":4}, {"do":"wait","seconds":1}."""
     began = signal()

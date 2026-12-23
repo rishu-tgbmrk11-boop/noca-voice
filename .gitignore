@@ -11,3 +11,4 @@ tests/sounds/
 # what you asked it to remember
 reminders/
 memory.txt
+voice.npz

@@ -52,6 +52,7 @@ It uses only NOCA's controller, not NOCA's own agent or its security sandbox.
 - Text on a web page can try to trick the AI into doing something else. Be careful on sites you do not trust.
 - In code, it refuses to click or type in terminals, Registry Editor and the Claude app, so that it cannot approve things there for you. It is also told never to press Allow for another AI in the browser. This lowers the risk; it does not remove it.
 - **Files:** it can find, read and open files in Desktop, Documents, Downloads, Pictures, Videos and Music. What it reads is sent to Claude. In code, it skips files that look like passwords or keys, never opens programs, and saves only new files, so nothing is replaced. With the mouse it can still do more, so these limits are not a lock.
+- **Your voice:** if you let it learn your voice, a description of it (numbers, no recording) is kept in `voice.npz` on your computer and never sent anywhere. It keeps out a TV and most other people. It is not a lock: a similar voice or a recording of you can pass.
 - Web searches go through Claude Code's own search.
 - `logs/` on your computer keeps your commands, every step and any text it typed.
 
@@ -83,7 +84,9 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "Open YouTube", once it is awake | Plays a soft sound when it understood you, then does it |
 | "What are you doing?", while it works | Tells you, and goes on |
 | "Make it blue instead", while it works | Changes the running task without starting over |
-| "Stop" | Stops the current task (F10 also works) |
+| "Stop" | Stops the current task. F10, Esc twice, or simply moving the mouse while it works does the same. Say "carry on" to let it continue. |
+| "Learn my voice" | Reads you four sentences to repeat. From then on it only listens to you; anyone can still say "stop". |
+| "Listen to everyone" / "Only listen to me" / "Forget my voice" | Changes that. It is also in the menu of the tray icon. |
 | "Jarvis stop", while it talks | Stops talking |
 | "Jarvis yes" / "Jarvis no" | Answers when it asks for permission. Anything unclear counts as no. |
 | "Go to sleep" | Goes to sleep. Other ways of saying it work too. |
@@ -104,7 +107,7 @@ To run one command without a microphone:
 .venv\Scripts\python core.py "open calculator and work out 12 times 7"
 ```
 
-Settings live in `config.json`, created when you rename it: `name`, `language` (`en`, `hi`, ...), `model`, `auto_sleep_seconds` and `sounds` (`true` or `false`).
+Settings live in `config.json`, created when you rename it: `name`, `language` (`en`, `hi`, ...), `model`, `auto_sleep_seconds`, and `sounds`, `only_my_voice` and `mouse_takeover` (`true` or `false`).
 
 ## Speed
 
@@ -121,7 +124,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 ## Known problems
 
 - Claude sometimes gives no answer at all. After 12 seconds the app tries once more, then tells you. The cause is not known yet.
-- It follows the loudest voice. If someone next to you speaks as loudly as you do, their words can be mixed with yours or taken as a command.
+- It follows the loudest voice. If someone next to you speaks as loudly as you do, their words can be mixed with yours. Let it learn your voice, so that they are not taken as a command.
 - It cannot control apps that run as administrator.
 
 ## Files
@@ -133,6 +136,8 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `core.py` | Starts NOCA's controller and runs Claude Code |
 | `hands.py` | The tools Claude can use, and what is blocked |
 | `skills.py` | What needs no mouse: files, reminders, memory, sound, power, and the exact names of buttons |
+| `voiceid.py` | Tells your voice from others |
+| `takeover.py` | Notices that you took the mouse |
 | `credentials.py` | Makes a private certificate and token for the controller, which listens only on `127.0.0.1` |
 
 ## Tests
@@ -142,6 +147,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 .venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
 .venv\Scripts\python tests\test_app.py        # what it says and does, with a fake Claude
+.venv\Scripts\python tests\test_voice.py     # telling voices apart, also in noise
 .venv\Scripts\python tests\test_listening.py  # spoken commands over a fan, music and people talking
 ```
 
@@ -149,6 +155,6 @@ The listening test gives 6 commands in each kind of noise. In all of them, at le
 
 ## Licenses
 
-This project's code is under the [MIT License](LICENSE). NOCA is © NVIDIA and under Apache 2.0; `setup.ps1` downloads it from NVIDIA, and the patch to it is offered under Apache 2.0 too. Other libraries keep their own licenses: pystray is LGPLv3, and NVIDIA's CUDA libraries are proprietary.
+This project's code is under the [MIT License](LICENSE). NOCA is © NVIDIA and under Apache 2.0; `setup.ps1` downloads it from NVIDIA, and the patch to it is offered under Apache 2.0 too. The voice model is [WeSpeaker's ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM), used unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); `setup.ps1` downloads it (26 MB). Other libraries keep their own licenses: pystray is LGPLv3, and NVIDIA's CUDA libraries are proprietary.
 
 This is an independent project. It is not made, endorsed or supported by NVIDIA or Anthropic. Claude Code runs unmodified and is not included; [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) require each person to use their own account or API key.

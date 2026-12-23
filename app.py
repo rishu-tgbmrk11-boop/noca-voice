@@ -1,15 +1,16 @@
 """Voice agent as a tray app: tell it to wake up, give commands, tell it to go to sleep."""
 import difflib, faulthandler, json, os, queue, re, shutil, subprocess, sys, threading, time, tkinter as tk
 from multiprocessing.connection import Listener
-import ctypes, io, wave, winsound
+import ctypes, ctypes.wintypes, io, wave, winsound
 import numpy as np
 import sounddevice as sd
-import core, ears, hands, skills
+import core, ears, hands, skills, takeover, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
 CONFIG = os.path.join(HERE, "config.json")
-DEFAULTS = {"name": "Jarvis", "language": "en", "model": "sonnet", "auto_sleep_seconds": 120, "sounds": True}
+DEFAULTS = {"name": "Jarvis", "language": "en", "model": "sonnet", "auto_sleep_seconds": 120, "sounds": True,
+            "only_my_voice": True, "mouse_takeover": True}      # the first of these works once it has learned your voice
 RATE, BLOCK = 16000, 512
 ASLEEP, AWAKE, WORKING = "asleep", "awake", "working"
 COLORS = {ASLEEP: "#6b7280", AWAKE: "#22c55e", WORKING: "#f59e0b"}
@@ -241,6 +242,9 @@ class App:
         self.ignored = 0                # how often it heard words while asleep that were not for it
         self.last, self.server, self.pending = time.time(), None, None
         self.starting = threading.Lock()
+        self.me, self.lesson = voiceid.VoiceId(), None  # lesson: the clips so far, while it learns the user's voice
+        self.told_stranger, self.taken = 0, False
+        self.mouse = takeover.TakeOver()
         self.looked = 0                 # when it last looked for reminders
         self.near = 0.0                 # how loud the user speaks
         self.quiet_since, self.patience = time.time(), 20
@@ -323,8 +327,9 @@ class App:
                             log("APP", "the microphone works again")
                             failed = 0
                         talking = self.voice.talking()
-                        # Asleep or asking for permission, it must never react to its own voice saying the name or "yes".
-                        if self.muted or (talking and (self.state == ASLEEP or self.pending)):
+                        # Asleep or asking for permission, it must never react to its own voice saying the name or "yes",
+                        # and never learn its own voice instead of the user's.
+                        if self.muted or (talking and (self.state == ASLEEP or self.pending or self.lesson is not None)):
                             self.ears.deaf()
                             continue
                         for clip in self.ears.feed(block, time.time(), self.voice.text if talking else "", self.state == ASLEEP):
@@ -412,7 +417,14 @@ class App:
                 log("HEARD", "no clear words")
                 self.line = "I heard something, but no clear words."
             return
-        if self.not_near(speech, text):
+        if self.lesson is not None:
+            self.learn(audio, text)
+            return
+        me, how = self.sounds_like_me(audio, speech, text)
+        if not me:
+            self.stranger(text, how)
+            return
+        if not self.only_me() and self.not_near(speech, text):
             log("HEARD", f"someone further away: {text}")
             self.line = f'That sounded far away. If it was you, start with "{name}".'
             return
@@ -445,6 +457,13 @@ class App:
             if self.state != WORKING:
                 action = "run"          # the task ended a moment ago
             time.sleep(0.02)
+        if action == "run":
+            said = self.about_voices(split_name(detail, name)[1])
+            if said is not None:
+                if said:
+                    self.line = said
+                    self.voice.say(said)
+                return
         if action in ("run", "add"):
             self.chime()
         if action in ("yes", "no"):
@@ -465,6 +484,100 @@ class App:
             self.rename(detail)
         elif action == "run":
             self.start(detail)
+
+    # ---- whose voice it is ----
+    def only_me(self):
+        return self.cfg["only_my_voice"] and self.me.known()
+
+    def sounds_like_me(self, audio, speech, text):
+        """(yes or no, how much). Anyone may say "stop"."""
+        if not speech or not self.only_me() or STOP.match(split_name(text, self.cfg["name"])[1]):
+            return True, 1.0
+        try:                            # its own voice may be mixed in when it is talking
+            return self.me.is_me(audio, easier=0.1 if speech.over else 0)
+        except Exception as e:          # never lock the user out because of a broken model
+            log("ERROR", f"voice check: {e}")
+            return True, 0.0
+
+    def stranger(self, text, how):
+        name = self.cfg["name"]
+        if self.state == ASLEEP and not split_name(text, name)[0]:
+            self.ignored += 1
+            return
+        log("HEARD", f"not the user's voice ({how:.2f})")     # not the words: they are somebody else's
+        self.line = 'That did not sound like you. If it was, say it again a little longer, or click my icon.'
+        if split_name(text, name)[0] and time.time() - self.told_stranger > 60:
+            self.told_stranger = time.time()
+            self.voice.say("That didn't sound like you.")
+
+    def start_lesson(self):
+        self.lesson, self.state, self.last = [], AWAKE, time.time()
+        self.ask_sentence("Okay, I will learn your voice. Please read this aloud.")
+
+    def ask_sentence(self, first=""):
+        s = voiceid.SENTENCES[len(self.lesson)].format(self.cfg["name"])
+        self.line = f"{len(self.lesson) + 1} of {len(voiceid.SENTENCES)}. Please read aloud:\n{s}"
+        self.voice.say(f"{first} {s}")
+
+    def learn(self, audio, text):
+        self.last = time.time()
+        want, said = words(voiceid.SENTENCES[len(self.lesson)].format(self.cfg["name"])), words(text)
+        if STOP.match(" ".join(said)):
+            self.lesson, self.line = None, "Okay, I did not learn it."
+            self.voice.say(self.line)
+        elif difflib.SequenceMatcher(None, want, said).ratio() < 0.5:
+            self.ask_sentence("I heard something else. Please read this again.")
+        else:
+            self.lesson.append(self.me.print_of(audio))
+            if len(self.lesson) < len(voiceid.SENTENCES):
+                self.ask_sentence("Good. Next.")
+                return
+            prints, self.lesson = self.lesson, None
+            if self.me.learn(prints):
+                self.save("only_my_voice", True)
+                log("APP", "learned the user's voice")
+                self.line = 'Done. Now I only listen to you. Say "listen to everyone" to change that.'
+            else:
+                self.line = 'Those did not sound like one person. In a quieter place, say "learn my voice" again.'
+            self.voice.say(self.line)
+
+    def about_voices(self, command):
+        """"Learn my voice", "listen to everyone", "only listen to me", "forget my voice". Returns what to say, or None."""
+        t = " ".join(w for w in words(command) if w not in FILLER)
+        if re.fullmatch(r"(learn|remember|know|train) my voice( again)?", t) or (re.fullmatch(r"(only|just) (listen to|hear) (me|my voice)|(listen to|hear) (only|just) (me|my voice)|(listen to|hear) (me|my voice) only", t) and not self.me.known()):
+            self.start_lesson()
+            return ""
+        if re.fullmatch(r"(only|just) (listen to|hear) (me|my voice)|(listen to|hear) (only|just) (me|my voice)|(listen to|hear) (me|my voice) only", t):
+            self.save("only_my_voice", True)
+            return "Okay, only you."
+        if re.fullmatch(r"(listen to|hear) (everyone|everybody|anyone|all voices|other people( too)?)", t):
+            self.save("only_my_voice", False)
+            return "Okay, I listen to everyone."
+        if re.fullmatch(r"forget my voice", t):
+            self.me.forget()
+            return "I forgot your voice. Now I listen to everyone."
+        return None
+
+    # ---- the mouse belongs to the user ----
+    def watch_mouse(self):
+        place, was = ctypes.wintypes.POINT(), None
+        while True:
+            time.sleep(0.03 if self.state == WORKING else 0.2)
+            if self.state != WORKING or not self.cfg["mouse_takeover"] or self.halt:
+                was = None
+                continue
+            if was != self.quiet_id:
+                was = self.quiet_id
+                self.mouse.begin(self.first_action)
+            ctypes.windll.user32.GetCursorPos(ctypes.byref(place))
+            if self.mouse.look(time.time(), (place.x, place.y), self.agent.actions(), bool(self.pending)):
+                self.take_over("the mouse moved")
+
+    def take_over(self, why):
+        if self.state == WORKING and not self.halt:
+            log("APP", f"the user took over: {why}")
+            self.taken = True
+            self.stop()
 
     def not_near(self, speech, text):
         """Other people or a TV in the background: much less loud than the user, and no louder than what was there before."""
@@ -513,6 +626,7 @@ class App:
                 self.voice.say(r["text"] if r["text"].startswith("Your timer") else f"Reminder: {r['text']}")
 
     def start(self, command):
+        self.taken, self.first_action, self.quiet_id = False, (self.agent.actions() + 1) // 2 * 2, time.time()
         self.state, self.line, self.halt = WORKING, "You: " + command, False
         self.quiet_since, self.patience = time.time(), 20
         threading.Thread(target=self.work, args=(command,), daemon=True).start()
@@ -558,15 +672,19 @@ class App:
 
     def sleep(self, quiet=False):
         threading.Thread(target=self.agent.cool, daemon=True).start()
+        self.lesson = None
         self.state, self.line = ASLEEP, f'Say "{self.cfg["name"]}, {WAKE}" to wake me'
         log("APP", "went to sleep" + (" by itself" if quiet else ""))
         # Said out loud also when it sleeps by itself: with only a beep, people thought it had stopped working.
         self.voice.say("Going to sleep." if quiet else "Okay, going to sleep.")
 
-    def rename(self, name):
-        self.cfg["name"] = name
+    def save(self, key, value):
+        self.cfg[key] = value
         with open(CONFIG, "w", encoding="utf-8") as f:
             json.dump(self.cfg, f, ensure_ascii=False, indent=2)
+
+    def rename(self, name):
+        self.save("name", name)
         self.state, self.line = AWAKE, f"My name is now {name}"
         self.voice.say(f"Okay, my name is now {name}.")
 
@@ -581,6 +699,8 @@ class App:
             log("ERROR", str(e))
             reply = "Something went wrong. I saved the details in the log."
         self.answer(False)
+        if reply == "Stopped." and self.taken:
+            reply = "You have the mouse. Say carry on when I should continue."
         told = self.agent.told_user     # already spoken while it was being written
         left = reply[len(told):] if told and reply.startswith(told) else reply
         rest = re.search(r"\bSLEEP\W*$", reply)
@@ -599,7 +719,7 @@ class App:
                 self.line = f'I heard "{command[:120]}", but it did not sound like a command.'
             return
         self.state, self.line, self.last = AWAKE, reply, time.time() + min(len(reply), 500) / 14
-        self.voice.say(left, part=reply != "Stopped.")
+        self.voice.say(left, part=reply != "Stopped." and not self.taken)
 
     def quick(self, command):
         """Plain "open <app>" is done at once without the AI. Returns what to say, or None."""
@@ -680,6 +800,12 @@ class App:
         def mute():
             self.muted = not self.muted
 
+        def only_mine():
+            if not self.me.known():
+                self.start_lesson()
+            else:
+                self.save("only_my_voice", not self.cfg["only_my_voice"])
+
         def open_log():
             path = os.path.join(HERE, "logs", time.strftime("%Y-%m-%d") + ".txt")
             log("APP", "log opened")
@@ -697,6 +823,7 @@ class App:
         icon = pystray.Icon("voice-agent", icon_image(COLORS[ASLEEP]), "Voice Agent", pystray.Menu(
             Item(lambda i: {ASLEEP: "Wake up", AWAKE: "Go to sleep", WORKING: "Stop"}[self.state], toggle, default=True),
             Item("Microphone off", mute, checked=lambda i: self.muted),
+            Item("Only my voice", only_mine, checked=lambda i: self.only_me()),
             Item("Start with Windows", autostart, checked=lambda i: os.path.exists(startup)),
             Item("Open today's log", open_log),
             Item("Quit", quitting.set)))
@@ -783,8 +910,17 @@ def main():
     app = App()
     threading.Thread(target=app.permissions, daemon=True).start()
     threading.Thread(target=app.brain, daemon=True).start()
+    threading.Thread(target=app.watch_mouse, daemon=True).start()
     import keyboard
     keyboard.add_hotkey("f10", lambda: threading.Thread(target=app.stop).start())
+    escapes = [0.0]
+
+    def escape(_):                      # twice Esc, unless Claude itself is pressing keys
+        if app.state == WORKING and app.agent.actions() % 2 == 0:
+            if 0.05 < time.time() - escapes[0] < 0.6:
+                threading.Thread(target=app.take_over, args=("Esc was pressed twice",)).start()
+            escapes[0] = time.time()
+    keyboard.on_press_key("esc", escape)
     app.ui()
 
 

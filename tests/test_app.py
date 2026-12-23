@@ -3,7 +3,7 @@ import json, os, queue, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8")
 import numpy as np
-import app, core, ears
+import app, core, ears, takeover
 
 bad, logs = 0, []
 app.log = core.log = lambda *a: logs.append(a)
@@ -30,6 +30,15 @@ class Voice:
     def talking(self): return False
 
 
+class Me:
+    knows, like, learned = False, 0.9, None
+    def known(self): return self.knows
+    def is_me(self, audio, easier=0.0): return self.like >= 0.42 - easier, self.like
+    def print_of(self, audio): return self.like
+    def learn(self, prints): self.learned, self.knows = prints, True; return True
+    def forget(self): self.knows = False
+
+
 class Agent:
     told_user, told, answer = "", [], "Done."
     def __init__(self): self.ran, self.added = [], []
@@ -37,6 +46,7 @@ class Agent:
     def cool(self): pass
     def stop(self): pass
     def run(self, c): self.ran.append(c); return self.answer
+    def actions(self): return 0
     def add(self, c): self.added.append(c); return True
 
 
@@ -49,6 +59,8 @@ def new(state=app.AWAKE, near=0.15):
     a.cfg, a.state, a.line, a.voice, a.agent = dict(app.DEFAULTS, sounds=False), state, "", Voice(), Agent()
     a.last, a.pending, a.near, a.told_asleep, a.ignored, a.halt = 0, None, near, 0, 0, False
     a.looked = time.time() + 999
+    a.me, a.lesson, a.told_stranger, a.taken, a.mouse = Me(), None, 0, False, takeover.TakeOver()
+    a.save = lambda k, v: a.cfg.update({k: v})
     a.quiet_since, a.patience, a.starting, a.server, a.turn = time.time(), 20, threading.Lock(), None, threading.Lock()
     return a
 
@@ -88,6 +100,33 @@ app.skills.reminders, app.os.remove = lambda: list(todo), lambda p: todo.remove(
 a = new(app.ASLEEP); a.looked = 0; a.due(); until(lambda: a.state != app.WORKING)
 same("timer, missed command, command for now", (a.voice.said, a.agent.ran, len(todo)),
      (["Your timer is done.", "While I was off, I missed this: play music", "It's time. open the news", "Done."], ["open the news"], 1))
+# whose voice it is
+a = new(); a.me.knows, a.me.like = True, 0.2; hear(a, "Open the bank website")
+same("somebody else: not done, and their words are not kept", (a.agent.ran, "not sound like you" in a.line, any("bank" in str(l) for l in logs)), ([], True, False))
+a = new(); a.me.knows, a.me.like = True, 0.2; a.pending = {"done": threading.Event(), "ok": None}; hear(a, "Jarvis yes")
+same("somebody else cannot say yes for you", (a.pending["ok"], a.voice.said), (None, ["That didn't sound like you."]))
+a = new(app.WORKING); a.me.knows, a.me.like = True, 0.2; stopped = []; a.agent.stop = lambda: stopped.append(1); hear(a, "stop")
+same("but anyone can say stop", stopped, [1])
+a = new(); a.me.knows = True; hear(a, "Open the calculator.", 0.03, 0.05)
+same("your own voice also counts from far away", a.agent.ran, ["Open the calculator."])
+a = new(); hear(a, "Jarvis, learn my voice")
+for s in ("jarvis wake up jarvis can you hear me", "something else entirely", "open youtube and search for my favorite music", "remind me tomorrow morning to finish my project", "what's the weather going to be like this evening"):
+    hear(a, s)
+same("learns four sentences, and asks again when it heard another", (len(a.me.learned), a.lesson, a.agent.ran, sum("something else" in s for s in a.voice.said)), (4, None, [], 1))
+hear(a, "Listen to everyone"); same("listen to everyone", a.only_me(), False)
+hear(a, "only listen to me"); same("only listen to me", a.only_me(), True)
+
+# the mouse
+m = takeover.TakeOver(); m.begin(4)
+same("before its first click you may move the mouse", any(m.look(i, (i * 100, 0), 4) for i in range(5)), False)
+same("its own moves do not count", any(m.look(10 + i / 10, (i * 200, 0), 5) for i in range(5)), False)
+same("nor where it left the pointer", any(m.look(11 + i / 10, (800, 0), 6) for i in range(8)), False)
+same("a bump of the table does not count", m.look(12, (812, 9), 6), False)
+same("your hand does", m.look(12.1, (700, 0), 6), True)
+m.begin(0); m.look(0, (0, 0), 2)
+same("clicking Yes in its question is not taking over", (m.look(1, (500, 500), 2, True), m.look(2, (900, 0), 2), m.look(3.5, (900, 0), 2), m.look(4, (900, 0), 2)), (False,) * 4)
+a = new(app.WORKING); a.agent.stop = lambda: None; a.agent.answer = "Stopped."; a.take_over("test"); a.work("draw")
+same("then it says so", a.voice.said, ["You have the mouse. Say carry on when I should continue."])
 a = new(app.WORKING); a.quiet_since = time.time() - 21; a.reassure(); a.reassure()
 same("a long task: says once that it goes on", a.voice.said, ["Still working on it."])
 a = new(app.ASLEEP); app.core.asks_to_wake = lambda t, n: time.sleep(0.4) or False
