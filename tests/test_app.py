@@ -109,7 +109,7 @@ same("timer, missed command, command for now", (a.voice.said, a.agent.ran, len(t
 app.Voice.LOUDNESS = 0
 RealVoice = app.Voice
 v = RealVoice(); v.start(); v.say("This is a long sentence that is going to be cut off somewhere in the middle of it, because the user speaks.")
-until(lambda: v.busy, 5); time.sleep(0.5); v.hush(); v.hush()
+until(lambda: v.speaker.at, 8); v.hush(); v.hush()
 same("cut off by the user: quiet at once", until(lambda: not v.talking(), 1), True)
 v.hushed = False; began = time.time(); v.say("Yes?"); until(lambda: v.busy, 2); until(lambda: not v.talking(), 9)
 same("and it can speak again", (v.text.endswith("Yes?"), time.time() - began < 2.5), (True, True))
