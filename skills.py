@@ -4,6 +4,7 @@ import ctypes, datetime, difflib, html, json, os, re, subprocess, threading, tim
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REMINDERS, MEMORY, PLAN = os.path.join(HERE, "reminders"), os.path.join(HERE, "memory.txt"), os.path.join(HERE, "task.json")
+SHORTCUTS, SHOW = os.path.join(HERE, "shortcuts.json"), os.path.join(HERE, "show.json")
 # The actions that answer with a picture. If a message holds several, only the last one of these sends it.
 WITH_PICTURE = {"look", "wait", "click", "type_text", "press_keys", "scroll", "drag", "click_on", "do_steps", "open_app", "open_file", "open_website"}
 HIDE = subprocess.CREATE_NO_WINDOW
@@ -200,6 +201,43 @@ def plan_text(newer_than):
                 + (f"Your notes: {p['remember']}\n" if p["remember"] else ""))
     except (OSError, ValueError, KeyError, TypeError):
         return ""
+
+
+# ---- the user's own commands: "when I say good morning, open my mail" ----
+def plain(text):
+    return " ".join(re.findall(r"[^\W_]+(?:'[^\W_]+)?", text.lower()))
+
+
+def shortcuts():
+    try:
+        with open(SHORTCUTS, encoding="utf-8") as f:
+            return {str(k): str(v) for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_shortcut(say, do=""):
+    """Without `do` it is forgotten."""
+    key, all_ = plain(say), shortcuts()
+    if not key or len(key) > 80:
+        raise ValueError("Give a short phrase.")
+    if key in ("stop", "cancel", "yes", "no", "sleep", "go to sleep", "wake up", "listen", "jarvis"):
+        raise ValueError("That phrase already has a meaning. Ask for another one.")
+    if do:
+        if plain(do) == key or plain(do) in all_:
+            raise ValueError("A shortcut cannot call itself or another one.")
+        all_[key] = do[:500]
+    elif all_.pop(key, None) is None:
+        raise ValueError("There is no such shortcut. These exist: " + "; ".join(all_))
+    with open(SHORTCUTS, "w", encoding="utf-8") as f:
+        json.dump(all_, f, ensure_ascii=False, indent=1)
+
+
+# ---- pointing at something on the screen: the app draws it ----
+def show_where(left, top, right, bottom, label):
+    with open(SHOW + ".new", "w", encoding="utf-8") as f:
+        json.dump({"time": time.time(), "box": [int(left), int(top), int(right), int(bottom)], "label": label[:120]}, f, ensure_ascii=False)
+    os.replace(SHOW + ".new", SHOW)
 
 
 # ---- memory: only what the user asked it to remember ----

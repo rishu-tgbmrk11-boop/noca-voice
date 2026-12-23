@@ -54,6 +54,8 @@ class Agent:
 
 
 app.hands.quick_open = lambda c: None
+app.instant.do = lambda c: None       # the real one would press keys in whatever window is in front
+app.skills.quick = lambda c: None
 app.core.controller_ready = lambda: True
 
 

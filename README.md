@@ -54,6 +54,7 @@ It uses only NOCA's controller, not NOCA's own agent or its security sandbox.
 - **Files:** it can find, read and open files in Desktop, Documents, Downloads, Pictures, Videos and Music. What it reads is sent to Claude. In code, it skips files that look like passwords or keys, never opens programs, and saves only new files, so nothing is replaced. With the mouse it can still do more, so these limits are not a lock.
 - **Your voice:** if you let it learn your voice, a description of it (numbers, no recording) is kept in `voice.npz` on your computer and never sent anywhere. It keeps out a TV and most other people. It is not a lock: a similar voice or a recording of you can pass.
 - Web searches go through Claude Code's own search.
+- `shortcuts.json` holds your own commands.
 - `task.json` holds the plan and notes of the last long task, and `memory.txt` what you asked it to remember. Both stay on your computer, but Claude reads them.
 - `logs/` on your computer keeps your commands, every step and any text it typed.
 
@@ -95,6 +96,10 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "Open Claude Code in my resume folder and ask it to fix the tests" | Opens the Claude app there with that filled in. You check it and press Enter. |
 | "In my Biology project in Claude, ask for a summary" | Does it at claude.ai in your browser, so be signed in there. Other AI sites work the same way. |
 | "Find today's top 5 AI news and save it on my desktop" | Searches the web and writes the file, without opening a browser |
+| "Scroll down", "Next tab", "Undo", "Close this window", "Click Save", "Type hello", then "Again" | Done at once, without the AI. Names like Send, Pay or Delete still go to Claude, which asks first. |
+| "Where do I change the font? Show me." | Puts an orange box around it and explains, and leaves the click to you |
+| "When I say good morning, open my mail and the news" | From then on, "good morning" does that |
+| Ctrl+Alt+J, then type | The same as speaking, for quiet places. It works while it sleeps, too. |
 | "Remind me at 5 to call Dad", "Play lofi music in 10 minutes" | Says it, or does it, at that time. The laptop and the app must be on. |
 | "Remember that my sister's name is Anita" / "Forget that" | Keeps it for later sessions in `memory.txt` |
 | "Set a timer for 10 minutes", "Volume to 40", "Pause", "How much battery is left?" | Done at once, without the AI |
@@ -127,7 +132,8 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 
 - Claude sometimes drops out, also in the middle of a task. The app then starts a new session by itself, which gets the steps so far and Claude's own notes, looks at the screen and goes on. After three times it gives up and tells you.
 - It follows the loudest voice. If someone next to you speaks as loudly as you do, their words can be mixed with yours. Let it learn your voice, so that they are not taken as a command.
-- It cannot control apps that run as administrator.
+- It cannot control apps that run as administrator, and it sees only the main monitor.
+- It needs Claude Code. Other AI models, and working without the internet, are not supported.
 - Some laptops have a noise remover that also removes your voice. The app goes around it, and tries another way after 10 seconds of pure silence. Which way it uses is in the log ("microphone: speech").
 
 ## Files
@@ -140,6 +146,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `hands.py` | The tools Claude can use, and what is blocked |
 | `skills.py` | What needs no mouse: files, reminders, memory, sound, power, and the exact names of buttons |
 | `microphone.py` | Finds a way to the microphone that really lets your voice through |
+| `instant.py` | Everyday actions in the window in front, without the AI |
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
 | `voiceid.py` | Tells your voice from others |
 | `takeover.py` | Notices that you took the mouse |
@@ -151,6 +158,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 .venv\Scripts\python tests\test_decide.py     # what counts as a wake word, a command or a yes
 .venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
+.venv\Scripts\python tests\test_instant.py   # scrolling, tabs, undo and clicks by name, and what is left to Claude
 .venv\Scripts\python tests\test_app.py        # what it says and does, with a fake Claude
 .venv\Scripts\python tests\test_voice.py     # telling voices apart, also in noise
 .venv\Scripts\python tests\test_listening.py  # spoken commands over a fan, music and people talking

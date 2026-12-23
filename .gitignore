@@ -13,3 +13,5 @@ reminders/
 memory.txt
 voice.npz
 task.json
+shortcuts.json
+show.json

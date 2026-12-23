@@ -4,7 +4,7 @@ from multiprocessing.connection import Listener
 import ctypes, ctypes.wintypes
 import numpy as np
 import sounddevice as sd
-import core, ears, hands, microphone, skills, speaker, takeover, voiceid
+import core, ears, hands, instant, microphone, skills, speaker, takeover, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
@@ -272,6 +272,7 @@ class App:
         self.told_stranger, self.taken = 0, False
         self.mouse = takeover.TakeOver()
         self.looked = 0                 # when it last looked for reminders
+        self.want_box, self.wordless = threading.Event(), False
         self.progress = ""              # where a long task is, from Claude's own plan
         self.near = 0.0                 # how loud the user speaks
         self.quiet_since, self.patience = time.time(), 20
@@ -697,6 +698,26 @@ class App:
         """Claude dropped out in the middle of a task, and a new session goes on with it."""
         self.line = "Claude dropped out. I'm picking the task up where it stopped..."
 
+    def typed(self, text):
+        """A command that was typed instead of spoken. It needs no name, wake word or known voice."""
+        text = text.strip()
+        if not text:
+            return
+        self.last = time.time()
+        self.voice.hush()
+        self.voice.hushed = False
+        if self.pending:
+            self.answer(re.fullmatch(r"(yes|y|ok|okay|allow)", text.lower()) is not None)
+        elif self.state == WORKING:
+            if STOP.match(text.lower()):
+                self.stop()
+            elif self.agent.add(text):
+                self.line = "You: " + text
+        else:
+            if self.state == ASLEEP:
+                self.wake(quiet=True)
+            self.start(text)
+
     def reassure(self):
         """During a long task, say now and then that it is still going on."""
         if self.voice.talking() or self.pending:
@@ -731,7 +752,7 @@ class App:
         elif name != "ask_permission":
             self.line = {"click": "Clicking...", "type_text": "Typing...", "press_keys": "Pressing keys...",
                          "WebSearch": "Searching the web...", "WebFetch": "Reading a web page...", "read_window": "Reading...", "click_on": "Clicking...",
-                         "find_files": "Looking for files...", "read_file": "Reading...", "save_file": "Saving...", "scroll": "Scrolling...", "drag": "Dragging...", "look": "Looking..."}.get(name, "Working...")
+                         "show_where": "Look at the orange box.", "close_up": "Looking closer...", "find_files": "Looking for files...", "read_file": "Reading...", "save_file": "Saving...", "scroll": "Scrolling...", "drag": "Dragging...", "look": "Looking..."}.get(name, "Working...")
 
     def wake(self, quiet=False):
         self.state, self.line, self.last = AWAKE, "Listening...", time.time()
@@ -771,6 +792,11 @@ class App:
         self.voice.say(f"Okay, my name is now {name}.")
 
     def work(self, command):
+        self.wordless = False           # the action itself is the answer
+        mine = skills.shortcuts().get(skills.plain(split_name(command, self.cfg["name"])[1]))
+        if mine:
+            log("APP", f"shortcut: {command} -> {mine}")
+            command = mine
         self.agent.told_user = ""
         try:
             reply = self.quick(command)
@@ -803,15 +829,20 @@ class App:
         self.state, self.line, self.last = AWAKE, reply, time.time() + min(len(reply), 500) / 14
         if left == "Stopped.":
             left = "Okay."              # "stopped" comes back through the microphone as a new "stop"
-        self.voice.say(left, part=left != "Okay." and not self.taken)
+        if not self.wordless:
+            self.voice.say(left, part=left != "Okay." and not self.taken)
 
     def quick(self, command):
         """Plain "open <app>" is done at once without the AI. Returns what to say, or None."""
         began, start = time.time(), split_name(command, self.cfg["name"])[1]
         try:
-            said = skills.quick(start) or hands.quick_open(start)
-        except (OSError, ValueError, subprocess.SubprocessError) as e:
-            log("ERROR", f"without the AI: {e}")
+            did = instant.do(start)
+            if did:
+                said, self.wordless = did[0], not did[1]
+            else:
+                said = skills.quick(start) or hands.quick_open(start)
+        except Exception as e:          # then Claude does it
+            log("ERROR", f"without the AI: {type(e).__name__} {e}")
             said = None
         if said:
             log("YOU", command)
@@ -907,6 +938,7 @@ class App:
         icon = pystray.Icon("voice-agent", icon_image(COLORS[ASLEEP]), "Voice Agent", pystray.Menu(
             Item(lambda i: {ASLEEP: "Wake up", AWAKE: "Go to sleep", WORKING: "Stop"}[self.state], toggle, default=True),
             Item("Microphone off", mute, checked=lambda i: self.muted),
+            Item("Type a command (Ctrl+Alt+J)", lambda: self.want_box.set()),
             Item("Only my voice", only_mine, checked=lambda i: self.only_me()),
             Item("Start with Windows", autostart, checked=lambda i: os.path.exists(startup)),
             Item("Open today's log", open_log),
@@ -927,7 +959,63 @@ class App:
         # never takes focus, clicks pass through it, and it stays out of the agent's screenshots
         u.SetWindowLongW(hwnd, -20, u.GetWindowLongW(hwnd, -20) | 0x80000 | 0x20 | 0x8000000 | 0x80)
         u.SetWindowDisplayAffinity(hwnd, 0x11)
-        shown, boxes = [None], {}
+        shown, boxes, pointed = [None], {}, [time.time()]
+
+        def ask_text():
+            """A small box to type a command in. Afterwards the window you were in is in front again."""
+            before = u.GetForegroundWindow()
+            b = boxes["type"] = tk.Toplevel(root)
+            b.title(f"Tell {self.cfg['name']}")
+            b.attributes("-topmost", True)
+            e = tk.Entry(b, width=56, font=("Segoe UI", 13))
+            e.pack(padx=12, pady=12, ipady=4)
+
+            def close(text=""):
+                boxes.pop("type", None)
+                b.destroy()
+                root.update()
+                u.SetForegroundWindow(before)
+                if text.strip():
+                    threading.Timer(0.3, self.typed, (text,)).start()       # when the other window is in front again
+            e.bind("<Return>", lambda _: close(e.get()))
+            e.bind("<Escape>", lambda _: close())
+            b.protocol("WM_DELETE_WINDOW", close)
+            b.update()
+            b.geometry(f"+{(root.winfo_screenwidth() - b.winfo_width()) // 2}+{root.winfo_screenheight() // 3}")
+            b.focus_force()
+            e.focus_set()
+
+        def point():
+            """The ring and label that show_where asked for. Clicks pass through, and Claude does not see it."""
+            try:
+                if os.path.getmtime(skills.SHOW) <= pointed[0]:
+                    return
+                pointed[0] = os.path.getmtime(skills.SHOW)
+                with open(skills.SHOW, encoding="utf-8") as f:
+                    p = json.load(f)
+                l, t, r, b = p["box"]
+            except (OSError, ValueError, KeyError):
+                return
+            if "ring" in boxes:
+                boxes.pop("ring").destroy()
+            w = boxes["ring"] = tk.Toplevel(root)
+            w.overrideredirect(True)
+            w.attributes("-topmost", True, "-transparentcolor", "#010203")
+            sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+            w.geometry(f"{sw}x{sh}+0+0")
+            c = tk.Canvas(w, bg="#010203", highlightthickness=0)
+            c.pack(fill="both", expand=True)
+            c.create_rectangle(l - 8, t - 8, r + 8, b + 8, outline="#f97316", width=5)
+            below = b + 60 < sh
+            note = c.create_text(max(20, min(l, sw - 420)), b + 18 if below else t - 18, text=p["label"], anchor="nw" if below else "sw",
+                                 fill="white", font=("Segoe UI", 15, "bold"), width=400)
+            x1, y1, x2, y2 = c.bbox(note)
+            c.tag_lower(c.create_rectangle(x1 - 8, y1 - 5, x2 + 8, y2 + 5, fill="#f97316", outline=""), note)
+            w.update()
+            h = u.GetParent(w.winfo_id()) or w.winfo_id()
+            u.SetWindowLongW(h, -20, u.GetWindowLongW(h, -20) | 0x80000 | 0x20 | 0x8000000 | 0x80)
+            u.SetWindowDisplayAffinity(h, 0x11)
+            root.after(8000, lambda: boxes.pop("ring").destroy() if boxes.get("ring") is w else None)
 
         def tick():
             if quitting.is_set():
@@ -957,6 +1045,11 @@ class App:
                 if told:
                     root.deiconify()        # shown for a few seconds, then hidden again
                 root.after(4000 if hide else 0, lambda s=now: (root.withdraw() if hide else root.deiconify()) if shown[0] == s else None)
+            point()
+            if self.want_box.is_set():
+                self.want_box.clear()
+                if "type" not in boxes:
+                    ask_text()
             p = self.pending
             if p and "box" not in boxes:
                 b = boxes["box"] = tk.Toplevel(root)
@@ -997,6 +1090,7 @@ def main():
     threading.Thread(target=app.watch_mouse, daemon=True).start()
     import keyboard
     keyboard.add_hotkey("f10", lambda: threading.Thread(target=app.stop).start())
+    keyboard.add_hotkey("ctrl+alt+j", app.want_box.set)
     escapes = [0.0]
 
     def escape(_):                      # twice Esc, unless Claude itself is pressing keys

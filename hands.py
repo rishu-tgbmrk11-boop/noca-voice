@@ -6,7 +6,7 @@ from multiprocessing.connection import Client
 import httpx
 from mcp.server.fastmcp import FastMCP, Image
 import numpy as np
-from PIL import ImageChops, ImageGrab
+from PIL import ImageChops, ImageDraw, ImageFont, ImageGrab
 import skills
 
 ctypes.windll.user32.SetProcessDPIAware()
@@ -526,6 +526,60 @@ def click_on(names: list[str]):
                 settled(0.1, 1.0)
                 seen[1] = u32.GetForegroundWindow() or 0    # a click may open a window of its own
         return picture(settled())
+
+
+@tool
+def show_where(label: str, name: str = "", x: float | None = None, y: float | None = None) -> str:
+    """Point at something on the screen for the user, with a ring and a short label, and do not click it. For "where is ...",
+    "show me how ..." and when the user has to do a step alone, such as a password. name as in click_on, or else x,y."""
+    began = signal()
+    with lock:
+        check(began)
+        if name:
+            hits = skills.matching([(k, n, v, box) for k, n, v, box in skills.elements(u32.GetForegroundWindow() or 0)], name)
+            boxes = list(dict.fromkeys(h[3] for h in hits))
+            if len(boxes) != 1:
+                raise ValueError(f"{'Several things are' if boxes else 'Nothing is'} called {name!r}. Give x,y from the picture.")
+            box = boxes[0]
+        elif x is not None and y is not None:
+            box = ((x - 30) * scale, (y - 20) * scale, (x + 30) * scale, (y + 20) * scale)
+        else:
+            raise ValueError("Give name, or x and y.")
+        skills.show_where(*box, label)
+    return "The user sees it for 8 seconds. Say in one short sentence what to do there."
+
+
+@tool
+def close_up(x: float, y: float):
+    """The part of the screen around x,y, much larger, for small text, icons or crowded buttons. The numbers at its edges are the usual
+    x and y: use those for clicking, not the position in this picture."""
+    began = signal()
+    with lock:
+        check(began)
+        im = grab()
+    w, h = 400, 225                     # of the usual picture; the screen itself has more detail than that
+    left, top = max(0, min(WIDTH - w, round(x - w / 2))), max(0, min(round(im.height / scale) - h, round(y - h / 2)))
+    part = im.crop((round(left * scale), round(top * scale), round((left + w) * scale), round((top + h) * scale))).resize((w * 3, h * 3))
+    d, font = ImageDraw.Draw(part), ImageFont.load_default(16)
+    for v in range(-(-left // 50) * 50, left + w, 50):
+        d.line(((v - left) * 3, 0, (v - left) * 3, 10), fill="red", width=2)
+        d.text(((v - left) * 3 + 3, 8), str(v), fill="red", font=font)
+    for v in range(-(-top // 25) * 25, top + h, 25):
+        d.line((0, (v - top) * 3, 10, (v - top) * 3), fill="red", width=2)
+        d.text((12, (v - top) * 3 - 9), str(v), fill="red", font=font)
+    out = io.BytesIO()
+    part.convert("RGB").save(out, "JPEG", quality=80)
+    return Image(data=out.getvalue(), format="jpeg")
+
+
+@tool
+def shortcut(say: str = "", do: str = "") -> str:
+    """The user's own voice commands: from now on, when they say exactly `say`, the command `do` is carried out, such as
+    say="good morning", do="open Gmail and read me the new subjects". Empty do forgets it. Both empty lists them. Only when the user asks."""
+    if not say:
+        return "\n".join(f'"{k}": {v}' for k, v in skills.shortcuts().items()) or "None yet."
+    skills.save_shortcut(say, do)
+    return "Saved." if do else "Forgotten."
 
 
 MOST_STEPS = 60
