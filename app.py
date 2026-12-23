@@ -4,7 +4,7 @@ from multiprocessing.connection import Listener
 import ctypes, io, wave, winsound
 import numpy as np
 import sounddevice as sd
-import core, ears, hands
+import core, ears, hands, skills
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
@@ -28,7 +28,7 @@ def wants_rest(text):
 
 
 STOP = re.compile(r"^(stop|cancel|stop it|stop that|stop now|leave it|ruko|ruk jao)$")
-RENAME = re.compile(r"^(?:change your name to|your (?:new )?name is(?: now)?|i will call you|i'll call you|rename yourself to)\s+(.+)$")
+RENAME = re.compile(r"^(?:from now(?: on)? )?(?:change your name to|your (?:new )?name is(?: now)?|i will call you|i'll call you|rename yourself to)\s+(.+)$")
 
 
 def words(text):
@@ -177,6 +177,14 @@ def without_echo(text, spoken, name=""):
     return " ".join(left) if run >= 3 or name in left or STOP.match(" ".join(left)) else ""
 
 
+def speakable(text):
+    """An answer as a person would say it: no web addresses, lists of sources or formatting."""
+    lines = [l for l in text.split("\n") if not re.fullmatch(r"\W*(sources?|links?)\W*|[\s\-*\d.]*\[[^\]]*\]\(http[^)]*\)\W*", l, re.I)]
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", "\n".join(lines))
+    text = re.sub(r"\(?https?://[^\s)]+\)?", "", text)
+    return re.sub(r"[*_#`>\[\]]", "", text).strip()[:500]
+
+
 class Voice(threading.Thread):
     """Speaks replies with the built-in Windows voice."""
     def __init__(self):
@@ -186,7 +194,7 @@ class Voice(threading.Thread):
 
     def say(self, text, part=False):
         """part: a piece of an answer that is still being written."""
-        text = re.sub(r"[*_#`>\[\]]", "", text).strip()[:500]
+        text = speakable(text)
         if text and not (part and self.hushed):
             self.q.put(text)
 
@@ -233,6 +241,7 @@ class App:
         self.ignored = 0                # how often it heard words while asleep that were not for it
         self.last, self.server, self.pending = time.time(), None, None
         self.starting = threading.Lock()
+        self.looked = 0                 # when it last looked for reminders
         self.near = 0.0                 # how loud the user speaks
         self.quiet_since, self.patience = time.time(), 20
         self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part, self.restart_controller), Voice()
@@ -361,6 +370,7 @@ class App:
         threading.Thread(target=self.microphone, daemon=True).start()
         while True:
             self.reassure()
+            self.due()
             try:
                 speech = self.clips.get(timeout=1)
             except queue.Empty:
@@ -454,9 +464,7 @@ class App:
         elif action == "rename":
             self.rename(detail)
         elif action == "run":
-            self.state, self.line, self.halt = WORKING, "You: " + detail, False
-            self.quiet_since, self.patience = time.time(), 20
-            threading.Thread(target=self.work, args=(detail,), daemon=True).start()
+            self.start(detail)
 
     def not_near(self, speech, text):
         """Other people or a TV in the background: much less loud than the user, and no louder than what was there before."""
@@ -481,6 +489,33 @@ class App:
         if time.time() - self.told_asleep > 60:             # not each time people talk about it
             self.told_asleep = time.time()
             self.voice.say(f"I'm asleep. Say {name}, {WAKE}.")
+
+    def due(self):
+        """Reminders, timers and commands for later whose time has come."""
+        if self.state == WORKING or self.pending or time.time() - self.looked < 1:
+            return
+        self.looked = time.time()
+        for path, r in skills.reminders():
+            late = time.time() - r["time"]
+            if late < 0:
+                return
+            os.remove(path)
+            log("APP", f"{'time to do' if r['do'] else 'reminder'}: {r['text']}")
+            if late > 600:              # the laptop was off: never start something hours later
+                self.voice.say(f"While I was off, I missed this: {r['text']}")
+            elif r["do"]:
+                self.voice.say(f"It's time. {r['text']}")
+                self.halt, self.voice.hushed = False, False
+                self.start(r["text"])
+                return
+            else:
+                self.line = r["text"]
+                self.voice.say(r["text"] if r["text"].startswith("Your timer") else f"Reminder: {r['text']}")
+
+    def start(self, command):
+        self.state, self.line, self.halt = WORKING, "You: " + command, False
+        self.quiet_since, self.patience = time.time(), 20
+        threading.Thread(target=self.work, args=(command,), daemon=True).start()
 
     def reassure(self):
         """During a long task, say now and then that it is still going on."""
@@ -510,7 +545,8 @@ class App:
             self.line = f"Opening {given.get('name') or given.get('url')}..."
         elif name != "ask_permission":
             self.line = {"click": "Clicking...", "type_text": "Typing...", "press_keys": "Pressing keys...",
-                         "scroll": "Scrolling...", "drag": "Dragging...", "look": "Looking..."}.get(name, "Working...")
+                         "WebSearch": "Searching the web...", "WebFetch": "Reading a web page...", "read_window": "Reading...", "click_on": "Clicking...",
+                         "find_files": "Looking for files...", "read_file": "Reading...", "save_file": "Saving...", "scroll": "Scrolling...", "drag": "Dragging...", "look": "Looking..."}.get(name, "Working...")
 
     def wake(self, quiet=False):
         self.state, self.line, self.last = AWAKE, "Listening...", time.time()
@@ -569,9 +605,9 @@ class App:
         """Plain "open <app>" is done at once without the AI. Returns what to say, or None."""
         began, start = time.time(), split_name(command, self.cfg["name"])[1]
         try:
-            said = hands.quick_open(start)
-        except OSError as e:
-            log("ERROR", f"quick open: {e}")
+            said = skills.quick(start) or hands.quick_open(start)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log("ERROR", f"without the AI: {e}")
             said = None
         if said:
             log("YOU", command)

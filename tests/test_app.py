@@ -48,6 +48,7 @@ def new(state=app.AWAKE, near=0.15):
     a = app.App.__new__(app.App)
     a.cfg, a.state, a.line, a.voice, a.agent = dict(app.DEFAULTS, sounds=False), state, "", Voice(), Agent()
     a.last, a.pending, a.near, a.told_asleep, a.ignored, a.halt = 0, None, near, 0, 0, False
+    a.looked = time.time() + 999
     a.quiet_since, a.patience, a.starting, a.server, a.turn = time.time(), 20, threading.Lock(), None, threading.Lock()
     return a
 
@@ -79,6 +80,14 @@ same("but its name is always answered", a.voice.said, ["Sorry, I didn't understa
 a = new(); a.agent.answer = "Good night. SLEEP"; a.agent.run = lambda c: (a.speak_part("Good night. SLEEP"), setattr(a.agent, "told_user", "Good night. SLEEP"))[1] or "Good night. SLEEP"
 hear(a, "That is all for today")
 same("the word SLEEP is never spoken", (a.state, a.voice.said), (app.ASLEEP, ["Good night.", "Okay, going to sleep."]))
+same("links are not read out", app.speakable("It costs **1.8 lakh** ([Shop](https://a.b/c)).\n\nSources:\n- [Shop](https://a.b/c)\n- [B](http://b.c)"), "It costs 1.8 lakh (Shop).")
+same("an ordinary list is", app.speakable("1. The Moon\n2. The Sun"), "1. The Moon\n2. The Sun")
+todo = [("p1", {"time": time.time() - 5, "text": "Your timer is done.", "do": False}), ("p2", {"time": time.time() - 9000, "text": "play music", "do": True}),
+        ("p3", {"time": time.time() - 1, "text": "open the news", "do": True}), ("p4", {"time": time.time() + 99, "text": "later", "do": False})]
+app.skills.reminders, app.os.remove = lambda: list(todo), lambda p: todo.remove(next(t for t in todo if t[0] == p))
+a = new(app.ASLEEP); a.looked = 0; a.due(); until(lambda: a.state != app.WORKING)
+same("timer, missed command, command for now", (a.voice.said, a.agent.ran, len(todo)),
+     (["Your timer is done.", "While I was off, I missed this: play music", "It's time. open the news", "Done."], ["open the news"], 1))
 a = new(app.WORKING); a.quiet_since = time.time() - 21; a.reassure(); a.reassure()
 same("a long task: says once that it goes on", a.voice.said, ["Still working on it."])
 a = new(app.ASLEEP); app.core.asks_to_wake = lambda t, n: time.sleep(0.4) or False

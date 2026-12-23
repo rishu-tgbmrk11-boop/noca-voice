@@ -51,6 +51,8 @@ It uses only NOCA's controller, not NOCA's own agent or its security sandbox.
 - Claude is told to ask before sending, deleting, buying, installing or changing settings, and to never type passwords or move money. **These are instructions to an AI, not a hard lock.**
 - Text on a web page can try to trick the AI into doing something else. Be careful on sites you do not trust.
 - In code, it refuses to click or type in terminals, Registry Editor and the Claude app, so that it cannot approve things there for you. It is also told never to press Allow for another AI in the browser. This lowers the risk; it does not remove it.
+- **Files:** it can find, read and open files in Desktop, Documents, Downloads, Pictures, Videos and Music. What it reads is sent to Claude. In code, it skips files that look like passwords or keys, never opens programs, and saves only new files, so nothing is replaced. With the mouse it can still do more, so these limits are not a lock.
+- Web searches go through Claude Code's own search.
 - `logs/` on your computer keeps your commands, every step and any text it typed.
 
 ## Requirements
@@ -87,6 +89,11 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "Go to sleep" | Goes to sleep. Other ways of saying it work too. |
 | "Open Claude Code in my resume folder and ask it to fix the tests" | Opens the Claude app there with that filled in. You check it and press Enter. |
 | "In my Biology project in Claude, ask for a summary" | Does it at claude.ai in your browser, so be signed in there. Other AI sites work the same way. |
+| "Find today's top 5 AI news and save it on my desktop" | Searches the web and writes the file, without opening a browser |
+| "Remind me at 5 to call Dad", "Play lofi music in 10 minutes" | Says it, or does it, at that time. The laptop and the app must be on. |
+| "Remember that my sister's name is Anita" / "Forget that" | Keeps it for later sessions in `memory.txt` |
+| "Set a timer for 10 minutes", "Volume to 40", "Pause", "How much battery is left?" | Done at once, without the AI |
+| "Make the screen darker", "Lock the laptop", "Restart" | Does it. It always asks before a restart or shutdown. |
 | "Change your name to Nova" | Renames itself |
 
 It also goes to sleep after 2 quiet minutes, and says so. The box in the corner shows "Hearing you..." while you speak, and what it understood. Right-click the tray icon to turn off the microphone, start it with Windows, or open the log.
@@ -125,6 +132,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `ears.py` | Finds where a sentence starts and ends, also with a fan, music or people in the background |
 | `core.py` | Starts NOCA's controller and runs Claude Code |
 | `hands.py` | The tools Claude can use, and what is blocked |
+| `skills.py` | What needs no mouse: files, reminders, memory, sound, power, and the exact names of buttons |
 | `credentials.py` | Makes a private certificate and token for the controller, which listens only on `127.0.0.1` |
 
 ## Tests
@@ -132,6 +140,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 ```powershell
 .venv\Scripts\python tests\test_decide.py     # what counts as a wake word, a command or a yes
 .venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
+.venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
 .venv\Scripts\python tests\test_app.py        # what it says and does, with a fake Claude
 .venv\Scripts\python tests\test_listening.py  # spoken commands over a fan, music and people talking
 ```

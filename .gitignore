@@ -8,3 +8,6 @@ noca/
 .venv/
 __pycache__/
 tests/sounds/
+# what you asked it to remember
+reminders/
+memory.txt
