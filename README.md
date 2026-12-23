@@ -126,6 +126,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 - Claude sometimes gives no answer at all. After 12 seconds the app tries once more, then tells you. The cause is not known yet.
 - It follows the loudest voice. If someone next to you speaks as loudly as you do, their words can be mixed with yours. Let it learn your voice, so that they are not taken as a command.
 - It cannot control apps that run as administrator.
+- Some laptops have a noise remover that also removes your voice. The app goes around it, and tries another way after 10 seconds of pure silence. Which way it uses is in the log ("microphone: speech").
 
 ## Files
 
@@ -136,6 +137,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `core.py` | Starts NOCA's controller and runs Claude Code |
 | `hands.py` | The tools Claude can use, and what is blocked |
 | `skills.py` | What needs no mouse: files, reminders, memory, sound, power, and the exact names of buttons |
+| `microphone.py` | Finds a way to the microphone that really lets your voice through |
 | `voiceid.py` | Tells your voice from others |
 | `takeover.py` | Notices that you took the mouse |
 | `credentials.py` | Makes a private certificate and token for the controller, which listens only on `127.0.0.1` |

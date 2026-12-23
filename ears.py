@@ -46,15 +46,15 @@ class Ears:
         """Is this block the person speaking? Room noise is the quiet moments of the last seconds, also during a clip:
         otherwise a fan that starts suddenly counts as speech without end. In a clip, the person speaking to the laptop
         is the loudest: people or a TV behind them would otherwise hide every pause."""
-        noise = min(float(np.percentile(self.levels, 15)), 0.03) if len(self.levels) > 15 else 0.004
-        need = max(0.006, noise * 2.5)
+        noise = min(float(np.percentile(self.levels, 15)), 0.03) if len(self.levels) > 15 else 0.002
+        need = max(0.003, noise * 2.5)
         if self.clip:                   # in a quiet room this stays low, so soft last words are not lost
             need = max(need, min(self.FAR * float(np.percentile(self.volume, 90)), 1.3 * self.around))
         return level > need
 
     def nearer(self):
         """The clip so far was a TV or people further away, and now somebody speaks to the laptop."""
-        return len(self.volume) >= 12 and float(np.median(self.volume[-4:])) > max(0.02, self.NEARER * float(np.percentile(self.volume[:-4], 90)))
+        return len(self.volume) >= 12 and float(np.median(self.volume[-4:])) > max(0.01, self.NEARER * float(np.percentile(self.volume[:-4], 90)))
 
     def feed(self, block, now, talking="", asleep=False):
         """`now` in seconds; `talking` is what the app itself is saying at this moment. Returns the clips that are ready."""

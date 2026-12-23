@@ -100,6 +100,41 @@ app.skills.reminders, app.os.remove = lambda: list(todo), lambda p: todo.remove(
 a = new(app.ASLEEP); a.looked = 0; a.due(); until(lambda: a.state != app.WORKING)
 same("timer, missed command, command for now", (a.voice.said, a.agent.ran, len(todo)),
      (["Your timer is done.", "While I was off, I missed this: play music", "It's time. open the news", "Done."], ["open the news"], 1))
+# its real voice, without loudness: it must never go on "talking" after it was told to be quiet
+app.Voice.LOUDNESS = 0
+RealVoice = app.Voice
+v = RealVoice(); v.start(); v.say("This is a long sentence that is going to be cut off somewhere in the middle of it, because the user speaks.")
+until(lambda: v.busy, 5); time.sleep(0.5); v.hush(); v.hush()
+same("cut off by the user: quiet at once", until(lambda: not v.talking(), 1), True)
+v.hushed = False; began = time.time(); v.say("Yes?"); until(lambda: v.busy, 2); until(lambda: not v.talking(), 9)
+same("and it can speak again", (v.text.endswith("Yes?"), time.time() - began < 2.5), (True, True))
+a = new(); hear(a, "Jarvis."); hear(a, "Jarvis, are you there?")
+same("called while awake: it does not talk over the command that follows", (a.voice.said, a.agent.ran), ([], []))
+
+# a microphone way that swallows everything: the next one is tried, and if all are silent it says so
+def listens(sounds):
+    a, opened, n = new(), [], [0]
+    class Stop(BaseException): pass
+    class Stream:
+        def __init__(self, way, put): self.way, self.put = way, put; opened.append(way)
+        def __enter__(self):
+            for _ in range(700): self.put(np.full(ears.BLOCK, sounds[self.way], "float32"))
+        def __exit__(self, *e): return False
+    app.microphone.open_stream = Stream
+    real = queue.Queue.get
+    def get(q, *k, **o):
+        if q is not a.clips and q.empty(): raise Stop
+        return real(q, *k, **o)
+    a.clips = queue.Queue(); queue.Queue.get = get
+    try: a.microphone()
+    except Stop: pass
+    finally: queue.Queue.get = real
+    return opened, a.voice.said
+same("a normal microphone", listens({"speech": 0.001, "raw": 0.001, "plain": 0.001}), (["speech"], []))
+same("a way that swallows everything", listens({"speech": 0, "raw": 0.001, "plain": 0}), (["speech", "raw"], []))
+opened, said = listens({"speech": 0, "raw": 0, "plain": 0})
+same("no sound anywhere: it says so", (opened, "no sound at all" in " ".join(said)), (["speech", "raw", "plain"], True))
+
 # whose voice it is
 a = new(); a.me.knows, a.me.like = True, 0.2; hear(a, "Open the bank website")
 same("somebody else: not done, and their words are not kept", (a.agent.ran, "not sound like you" in a.line, any("bank" in str(l) for l in logs)), ([], True, False))

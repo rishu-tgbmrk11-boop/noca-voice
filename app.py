@@ -1,10 +1,10 @@
 """Voice agent as a tray app: tell it to wake up, give commands, tell it to go to sleep."""
-import difflib, faulthandler, json, os, queue, re, shutil, subprocess, sys, threading, time, tkinter as tk
+import difflib, faulthandler, json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, tkinter as tk
 from multiprocessing.connection import Listener
 import ctypes, ctypes.wintypes, io, wave, winsound
 import numpy as np
 import sounddevice as sd
-import core, ears, hands, skills, takeover, voiceid
+import core, ears, hands, microphone, skills, takeover, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
@@ -211,20 +211,50 @@ class Voice(threading.Thread):
     def talking(self):
         return self.busy or not self.q.empty() or time.time() < self.quiet_until
 
+    LOUDNESS = 100                      # 0 in the tests
+
+    def make(self, voice, text):
+        """The sentence as a sound file without silence around it. Returns its path and how many seconds it takes."""
+        import comtypes.client
+        stream, kind = comtypes.client.CreateObject("SAPI.SpMemoryStream"), comtypes.client.CreateObject("SAPI.SpAudioFormat")
+        kind.Type = 22                  # 22 kHz, 16 bit, mono
+        stream.Format = kind
+        voice.AudioOutputStream = stream
+        voice.Volume = self.LOUDNESS
+        voice.Speak(text)
+        a = np.frombuffer(bytes(stream.GetData()), "<i2")
+        loud = np.nonzero(np.abs(a.astype("int32")) > 150)[0]
+        if len(loud):
+            a = a[max(0, loud[0] - 1000):loud[-1] + 2500]
+        elif self.LOUDNESS:
+            return None, 0
+        self.turns = getattr(self, "turns", 0) + 1
+        path = os.path.join(tempfile.gettempdir(), f"voice-agent-{os.getpid()}-{self.turns % 4}.wav")
+        with wave.open(path, "wb") as w:
+            w.setparams((1, 2, 22050, 0, "NONE", ""))
+            w.writeframes(a.tobytes())
+        return path, len(a) / 22050
+
     def run(self):
         import comtypes, comtypes.client
         comtypes.CoInitialize()
-        sp = comtypes.client.CreateObject("SAPI.SpVoice")
+        voice = comtypes.client.CreateObject("SAPI.SpVoice")
         while True:
             text = self.q.get()
             self.busy, self.cancel = True, False
             # Sentences of one answer follow each other, and the microphone may hear several of them.
             self.text = (self.text + " " + text if time.time() < self.quiet_until + 2 else text)[-1500:]
             try:
-                sp.Speak(text, 1)
-                while not sp.WaitUntilDone(50):
+                path, seconds = self.make(voice, text)
+                if path and not self.cancel:
+                    # Played by ourselves: Windows' own voice says it is finished only two seconds after the last word,
+                    # and never, if it is told to stop more than once.
+                    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                    end = time.time() + seconds
+                    while time.time() < end and not self.cancel:
+                        time.sleep(0.02)
                     if self.cancel:
-                        sp.Speak("", 3)
+                        winsound.PlaySound(None, winsound.SND_PURGE)
             except Exception as e:
                 log("ERROR", f"voice: {e}")
             self.quiet_until = time.time() + 0.4
@@ -296,6 +326,7 @@ class App:
     def hear(self, audio, good, once=False):
         # Silence at both ends, and no silence filter: that filter cut off a name said right at the start.
         pad = np.zeros(RATE // 2, "float32")
+        audio = audio * min(20.0, 0.5 / max(1e-4, float(np.abs(audio).max())))      # some microphones are very quiet
         audio = np.concatenate([pad, audio, pad])
         if not get_speech_timestamps(audio, VadOptions(threshold=0.4, min_speech_duration_ms=120)):
             return ""                   # no human voice in it
@@ -314,18 +345,29 @@ class App:
 
     def microphone(self):
         """Listen all the time, also while the app works or talks, and queue the clips of speech."""
-        failed = 0
+        failed, way, silent = 0, 0, set()       # silent: the ways that gave no sound at all
         while True:
+            name = microphone.WAYS[way]
             try:
-                blocks = queue.Queue()
-                with sd.InputStream(samplerate=RATE, blocksize=BLOCK, channels=1, dtype="float32",
-                                    callback=lambda d, *_: blocks.put(d[:, 0].copy())):
+                blocks, alive = queue.Queue(), microphone.Alive()
+                with microphone.open_stream(name, blocks.put):
                     self.ears = ears.Ears(self.turn)
+                    log("APP", f"microphone: {name}")
                     while True:
                         block = blocks.get(timeout=5)
                         if failed:
                             log("APP", "the microphone works again")
                             failed = 0
+                        ok = alive.check(block)
+                        if ok:
+                            silent.clear()
+                        elif ok is False and not self.muted and name not in silent:
+                            silent.add(name)
+                            log("ERROR", f"microphone: the way {name!r} gives no sound at all")
+                            if len(silent) < len(microphone.WAYS):
+                                break           # try the next way
+                            self.line = "Your microphone gives no sound at all. Is it switched off or muted?"
+                            self.voice.say("I can't hear anything. Your microphone gives no sound at all.")
                         talking = self.voice.talking()
                         # Asleep or asking for permission, it must never react to its own voice saying the name or "yes",
                         # and never learn its own voice instead of the user's.
@@ -334,14 +376,16 @@ class App:
                             continue
                         for clip in self.ears.feed(block, time.time(), self.voice.text if talking else "", self.state == ASLEEP):
                             self.clips.put(clip)
-            except Exception as e:              # microphone unplugged, laptop resumed from sleep...
+                way = (way + 1) % len(microphone.WAYS)
+            except Exception as e:              # microphone unplugged, laptop resumed from sleep, or this way does not exist here
                 self.ears.deaf()
                 failed += 1
                 if failed in (1, 10) or failed % 100 == 0:
-                    log("ERROR", f"microphone: {type(e).__name__} {e}")
-                if failed == 2:
+                    log("ERROR", f"microphone ({name}): {type(e).__name__} {e}")
+                if failed == 2 * len(microphone.WAYS):
                     self.line = "I can't use the microphone. Is it plugged in, and allowed in Windows Settings > Privacy > Microphone?"
-                time.sleep(3)
+                way = (way + 1) % len(microphone.WAYS)
+                time.sleep(0.2 if failed < len(microphone.WAYS) else 3)
                 try:                            # otherwise it never sees a microphone that was plugged in later
                     sd._terminate()
                     sd._initialize()
@@ -413,9 +457,10 @@ class App:
             if speech.over:
                 text = without_echo(text, speech.over, name.lower())
         if not text:
-            if self.state == AWAKE and len(audio) > RATE:
-                log("HEARD", "no clear words")
-                self.line = "I heard something, but no clear words."
+            if self.state == AWAKE:
+                log("HEARD", f"no clear words ({len(audio) / RATE:.1f}s, loudness {speech.volume if speech else 0:.3f}{', while talking' if speech and speech.over else ''})")
+                if len(audio) > RATE:
+                    self.line = "I heard something, but no clear words."
             return
         if self.lesson is not None:
             self.learn(audio, text)
@@ -473,7 +518,11 @@ class App:
         elif action == "stop":
             self.stop()
         elif action == "wake":
-            self.wake()
+            if self.state == AWAKE:     # the command often follows at once: do not talk over it
+                self.line = "Listening..."
+                self.chime()
+            else:
+                self.wake()
         elif action == "sleep":
             if self.state == WORKING:
                 self.stop()
