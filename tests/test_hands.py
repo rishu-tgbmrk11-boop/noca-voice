@@ -1,5 +1,5 @@
 """Fake keyboard and windows: nothing touches the real screen."""
-import os, struct, sys
+import os, struct, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hands as h
 class R:
@@ -23,6 +23,7 @@ class U:
     def WindowFromPoint(s,p):return front[0]
     def GetAncestor(s,h,n):return h
 h.api,h.u32,h.owner,h.clipboard,h.settled,h.grab=Api(),U(),lambda w:owners[w],lambda n=None:None,lambda *a:h.ImageGrab.Image.new('RGB',(1920,1080)),lambda:h.ImageGrab.Image.new('RGB',(1920,1080))
+h.skills.under=lambda *a:None;h.skills.typing_into=lambda *a:None
 h.mmap=None;h.signals=bytearray(32+320*180*3);h.items_now=lambda:(1,None);h.time.sleep=lambda s:None
 def cmd(f,run=1,stops=0,new=0,c=[0]):c[0]+=1;h.signals[:20]=struct.pack('5i',run,stops,new,c[0],f);h.state=None
 bad=0
@@ -112,4 +113,31 @@ t('a path of names',lambda:h.click_on(['File','Save as']),True,2)
 cmd(111);t('it stops at the first missing name',lambda:h.click_on(['File','Export','Delete all']),False,1)
 h.window_items=lambda:[('Button','Delete','',10,10),('Button','Delete','',50,10)]
 cmd(111);t('two with one name: none is clicked',lambda:h.click_on(['Delete']),False,0)
+# what sends, deletes, pays or installs needs a yes each time, whatever Claude thinks
+front[0]=111;asked=[];answer=['User said YES to exactly this.'];h.ask_user=lambda a:(asked.append(a),answer[0])[1];h.title_of=lambda w:'Mail'
+h.skills.under=lambda *a:('Button','Send');cmd(111);t('Send without a yes',lambda:h.click(5,5),False,0)
+h.ask_permission('Send the mail to Asha');t('after a yes',lambda:h.click(5,5),True,1);t('one yes is for one message',lambda:h.click(6,6),False,0)
+h.ask_permission('Send both mails',2);t('two at once: first',lambda:h.click(5,5),True,1);t('second',lambda:h.click(6,6),True,1);t('third',lambda:h.click(7,7),False,0)
+h.ask_permission('Send it');cmd(111);t('a yes does not reach the next command',lambda:h.click(5,5),False,0)
+answer[0]='User said NO. Do not do it.';h.ask_permission('Send it');t('after a no',lambda:h.click(5,5),False,0);t('also with the keyboard',lambda:(setattr(h.skills,'typing_into',lambda *a:('Input','Type a message',False)),h.press_keys(['enter']))[1],False,0)
+answer[0]='User said YES to exactly this.';cmd(111);h.skills.typing_into=lambda *a:None;h.skills.under=lambda *a:('Button','Delete');h.ask_permission('Delete the photo');t('delete after a yes',lambda:h.click(5,5),True,1)
+h.skills.under=lambda *a:('Button','Yes');h.window_items=lambda:[('Text','Delete it? This cannot be undone.','',1,1)];t('and its "Are you sure?" belongs to it',lambda:h.click(5,6),True,1);t('but not a second one',lambda:h.click(5,7),False,0)
+h.skills.under=lambda *a:('Button','Save');t('other buttons need nothing',lambda:h.click(5,8),True,1)
+h.skills.typing_into=lambda *a:('Input','Email',False);t('typing into a normal field',lambda:h.type_text('a'),True,1)
+h.skills.typing_into=lambda *a:('Input','Password',True);t('never into a password field',lambda:h.type_text('a'),False,0);h.skills.typing_into=lambda *a:('Input','Card number',False);t('nor a card number',lambda:h.type_text('b'),False,0)
+h.skills.typing_into=lambda *a:None;h.skills.under=lambda *a:None
+# the same thing again and again
+cmd(111);h.click(5,5);h.click(9,9);h.click(9,9);h.look();t('twice without effect is enough',lambda:h.click(9,9),False,0);t('another place is fine',lambda:h.click(8,9),True,1)
+# hidden windows
+h.skills.private=lambda w,a=None:w==111;cmd(111);t('a hidden app is not used',lambda:h.press_keys(['a']),False,0);h.skills.private=lambda *a:False
+# doing it again without the AI
+h.skills.ROUTINES=os.path.join(tempfile.mkdtemp(),'r.json');h.skills.SHORTCUTS=h.skills.ROUTINES+'s';named=[('Button','Liked Songs','',50,60),('Button','Play','',70,80)];h.window_items=lambda:named
+cmd(111);h.click_on(['Liked Songs']);h.do_steps([{"do":"click_on","name":"Play"},{"do":"keys","keys":["space"]}]);did=list(sent);cmd(111)
+same('saved',h.save_routine('Morning music','play my liked songs'),'Saved with 3 steps. It never presses send, delete, pay or install buttons without asking again.')
+steps=h.skills.routines()['morning music']['steps'];same('by name, not by place',steps,[{"do":"click_on","name":"Liked Songs"},{"do":"click_on","name":"Play"},{"do":"keys","keys":["space"]}])
+cmd(111);sent.clear();same('done again',(h.replay(steps),[a for _,a in sent]),(None,['click','click','key_press']))
+named.pop();cmd(111);sent.clear();wrong=h.replay(steps);same('a button that is gone: says where it stopped',(len(wrong[1]),"'Play'" in wrong[0],len(sent)),(1,True,1))
+named[:]=[('Button','Send','',5,5)];cmd(111);sent.clear();same('it never sends by itself',('needs the user' in h.replay([{"do":"click_on","name":"Send"}])[0],sent),(True,[]))
+cmd(111);h.drag(1,2,3,4);cmd(111);same('drawing cannot be repeated blindly',h.save_routine('my drawing','draw it')[:32],'Saved, but as a normal command t')
+h.shortcut('morning music');same('forgotten',h.skills.routines(),{})
 print('FAILED' if bad else 'all pass',flush=True);os._exit(bad>0)

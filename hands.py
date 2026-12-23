@@ -1,5 +1,5 @@
 """MCP tools that let Claude see and use this desktop through NOCA's computer controller."""
-import ctypes, difflib, functools, io, json, mmap, os, re, ssl, struct, subprocess, threading, time
+import ctypes, difflib, functools, inspect, io, json, mmap, os, re, ssl, struct, subprocess, threading, time
 from ctypes import wintypes
 from urllib.parse import quote
 from multiprocessing.connection import Client
@@ -7,7 +7,7 @@ import httpx
 from mcp.server.fastmcp import FastMCP, Image
 import numpy as np
 from PIL import ImageChops, ImageDraw, ImageFont, ImageGrab
-import skills
+import behind, browser, gate, skills
 
 ctypes.windll.user32.SetProcessDPIAware()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,7 +21,8 @@ scale = ctypes.windll.user32.GetSystemMetrics(0) / WIDTH
 lock = threading.Lock()           # one action at a time; also freezes input while a popup is open
 BLOCKED = {"claude.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe",
            "cmd.exe", "powershell.exe", "pwsh.exe", "wsl.exe", "regedit.exe",
-           "python.exe", "pythonw.exe"}      # the last two: its own permission window
+           "python.exe", "pythonw.exe",      # these two: its own permission window
+           *skills.VAULTS}                   # password managers
 u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
 u32.WindowFromPoint.argtypes = [wintypes.POINT]
 u32.WindowFromPoint.restype = u32.GetForegroundWindow.restype = u32.GetAncestor.restype = wintypes.HWND
@@ -45,18 +46,44 @@ def signal():
 
 
 turn = [0, 0]                     # Claude's message being carried out, and how many of its actions were started
+SAME = "Done. The screen looks exactly the same as before."
+again = {"what": None, "same": 0, "failed": 0}      # the same action over and over, without any effect
+trail = {}                        # what was done for the last commands, step by step, to be able to do it again: {command: steps}
+KEEP = {"open_app", "open_website", "open_file", "laptop", "work_behind"}      # these are kept as they are, all others as their single steps
 
 
 def tool(f):
     """An action Claude can use. Counts them, to know whether more of the same message are waiting."""
     @functools.wraps(f)
     def counted(*a, **k):
-        message = struct.unpack("2i", signals[20:28])[0]
-        if f.__name__ not in skills.WITH_PICTURE:
-            return f(*a, **k)
-        turn[:] = message, turn[1] + 1 if turn[0] == message else 1
-        return f(*a, **k)
+        message, command = struct.unpack("2i", signals[20:28])[0], signal()[3]
+        if f.__name__ in skills.WITH_PICTURE:
+            turn[:] = message, turn[1] + 1 if turn[0] == message else 1
+        if f.__name__ not in skills.WITH_PICTURE - {"look", "wait"}:
+            again["failed"] = 0         # after another look it may work
+            return keep(f, command, f(*a, **k), a, k)
+        what = command, f.__name__, json.dumps([a, k], sort_keys=True, default=str)
+        if again["what"] != what:
+            again.update(what=what, same=0, failed=0)
+        if again["same"] >= 2 or again["failed"] >= 3:
+            raise ValueError("You did exactly this several times, and it changed nothing. Do not do it again: try another way, or tell the user what is in the way.")
+        again["failed"] += 1
+        answer = f(*a, **k)
+        again.update(failed=0, same=again["same"] + 1 if answer == SAME else 0)
+        return keep(f, command, answer, a, k)
     return mcp.tool()(counted)
+
+
+def keep(f, command, answer, a, k):
+    if f.__name__ in KEEP and not (f.__name__ == "laptop" and (a or list(k.values()) or [""])[0] in ("restart", "shut down", "sleep", "lock")):
+        note(command, {"tool": f.__name__, "with": {**dict(zip(inspect.signature(f).parameters, a)), **k}})
+    return answer
+
+
+def note(command, what):
+    trail.setdefault(command, []).append(what)
+    while len(trail) > 6:
+        trail.pop(next(iter(trail)))
 
 
 def more_waiting():
@@ -85,6 +112,8 @@ def owner(hwnd):
 
 def guard(hwnd):
     name = owner(hwnd)
+    if skills.private(hwnd):
+        raise ValueError("Blocked: this window is hidden from you (a password manager, or an app the user has hidden). Leave it alone.")
     if name == "claude.exe":
         raise ValueError("Blocked: you cannot click or type in the Claude app. " + CLAUDE_WEB)
     if name in BLOCKED:
@@ -92,7 +121,7 @@ def guard(hwnd):
 
 
 def grab():
-    return ImageGrab.grab(include_layered_windows=True)
+    return skills.cover(ImageGrab.grab(include_layered_windows=True))
 
 
 shown = [None, 0]                 # the screen as Claude knows it, and during which command
@@ -114,7 +143,7 @@ def apart(a, b):
 def items_now():
     """What the window in front says about itself, or None if that is slow or nothing."""
     front = u32.GetForegroundWindow() or 0
-    if silent.get(front, 0) >= 2:
+    if silent.get(front, 0) >= 2 or skills.private(front):
         return front, None
     began = time.time()
     try:
@@ -176,6 +205,8 @@ def in_words(im, front, items):
 def picture(im, must=False):
     """What Claude gets back. Each picture makes its answer over a second slower, so only send one that tells it something."""
     seen[:] = signal()[3], u32.GetForegroundWindow() or 0
+    if replaying[0]:
+        return "Done."
     if more_waiting():
         return "Done. The result comes with the last action of this message."
     im = im.resize((WIDTH, round(im.height / scale)))
@@ -184,7 +215,7 @@ def picture(im, must=False):
         # Strict on purpose: even a small tick box counts as a change.
         if (apart(shown[0].convert("RGB"), im.convert("RGB")) > 24).sum() <= 12:
             if not must or sent[0] is shown[0]:
-                return "Done. The screen looks exactly the same as before."
+                return SAME
     front, items = items_now()
     words = None if must else in_words(im, front, items)
     shown[:] = im, signal()[3]
@@ -215,6 +246,148 @@ def settled(least=0.25, most=2.5):
             return im
         last = small
         time.sleep(0.15)
+
+
+# ---- working behind what the user sees ----
+place = [None, 0]                 # None: on the screen. Else a window (behind.py) or browser (browser.py), and during which command
+own_browser = browser.Browser()
+last_view = [None, ""]            # the last picture from there, and the page or window it shows
+
+
+def away():
+    """The window or browser this command works in, if it is not the screen the user sees."""
+    if place[1] != signal()[3]:
+        place[0] = None                 # each command starts on the screen again
+    return place[0]
+
+
+def view(must=False):
+    """What Claude gets back from there: words if the page tells what changed, else a picture."""
+    if replaying[0]:
+        away().loaded()
+        time.sleep(0.05)
+        return "Done."
+    if more_waiting():
+        return "Done. The result comes with the last action of this message."
+    there, before = away(), known_there[0]
+    there.loaded()
+    if there.web and there.question:
+        last_view[1] = ""
+        return f"In the background: {there.title()}. Answer with click_on: " + " or ".join(i[1] for i in there.elements()[1:])
+    end, im, title = time.time() + 2, there.photo(), there.title()
+    while im and time.time() < end:     # until it stops moving
+        time.sleep(0.12)
+        then, im = im, there.photo()
+        if im and then.size == im.size and (apart(small(then), small(im)) > 20).sum() < 30:
+            break
+    if not im:
+        known_there[0], last_view[:] = there.elements(), (None, title)
+        return f"In the background: {title}\nThere is no picture now, so here is its text:\n" + "\n".join(f'{i[0]} "{i[1][:200]}"' + (f" = {i[2][:120]}" if i[2] else "") for i in known_there[0])[:8000]
+    im = im.resize((round(im.width / zoom(im)), round(im.height / zoom(im))))
+    try:
+        items = there.elements()
+    except ValueError:
+        items = None
+    known_there[0] = items
+    was, last_view[:] = list(last_view), (im, title)
+    if not must and was[1] == title and was[0] is not None and was[0].size == im.size:
+        if (apart(was[0], im) > 24).sum() <= 12:
+            return SAME
+        if there.web and items and before:
+            line = lambda i: f'{i[0]} "{i[1][:120]}"' + (f" = {i[2][:120]}" if i[2] else "")
+            old, new = {line(i) for i in before}, {line(i) for i in items}
+            tell = [f"+ {line(i)}" for i in items if line(i) not in old] + [f"- {line(i)}" for i in before if line(i) not in new]
+            if 0 < len(tell) <= 30:
+                return "Done. This changed on the page (+ new, - gone). Use look if you want a picture.\n" + "\n".join(tell)
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=70)
+    return [f"In the background: {title}", Image(data=out.getvalue(), format="jpeg")]
+
+
+known_there = [None]              # what the page or window there said about itself the last time
+zoom = lambda im: max(1, im.width / WIDTH)
+
+
+def after(*wait):
+    """The result of an action, wherever it was done."""
+    return view() if away() else picture(settled(*wait))
+
+
+def step_there(there, kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5, name=None):
+    k = zoom(there.photo()) if x is not None and not there.web else 1
+    if kind == "click_on":
+        item, items = find_named(there, name)
+        ask_first(gate.click(item[0], item[1], words_around(item, items), there.title()), item[1])
+        there.press(item)
+    elif kind == "click":
+        items = there.elements()
+        here = [i for i in items if i[0] in skills.CLICKABLE and i[3][0] <= x * k < i[3][2] and i[3][1] <= y * k < i[3][3]]
+        item = min(here, key=lambda i: (i[3][2] - i[3][0]) * (i[3][3] - i[3][1])) if here else None
+        ask_first(gate.click(item[0], item[1], words_around(item, items), there.title()) if item else None, item and item[1])
+        there.click(x * k, y * k, button, count)
+    elif kind == "type":
+        if gate.secret(there.focus()):
+            raise ValueError(LEAVE_SECRETS)
+        there.type(text)
+    elif kind == "keys":
+        ask_first(gate.keys(keys, there.focus(), "", there.title()), "+".join(keys))
+        there.keys(keys)
+    elif kind == "scroll":
+        there.scroll(x * k, y * k, direction, amount)
+    elif kind == "drag":
+        there.drag(x * k, y * k, x2 * k, y2 * k)
+    done_with_yes()
+    remember_step(kind, item[1] if kind in ("click", "click_on") and item and item[1] else None, x, y, text, keys, button, count, direction, amount)
+
+
+def words_around(item, items):
+    """The text of a small question box, to judge what its OK means."""
+    return " ".join(i[1] for i in items if i[0] in ("Text", "Heading")) if len(items) < 25 and gate.YES.fullmatch(gate.bare(item[1])) else ""
+
+
+def find_named(there, name):
+    end = time.time() + patience + 1
+    while True:
+        items, want = there.elements(), " ".join(name.lower().split())
+        pools = [items, there.elements(True)] if there.web else [items]     # what can be seen, then also what is further down and in lists
+        exactly = lambda pool: [i for i in pool if i[1].lower() == want and i[0] in skills.CLICKABLE]
+        hits = next((h for h in [exactly(p) for p in pools] + [skills.matching(p, name) for p in pools] if h), [])
+        if len({h[3] for h in hits}) == 1:
+            return hits[0], items
+        if hits or time.time() > end:
+            break
+        time.sleep(0.15)
+    if hits:
+        raise ValueError(f"Several are called {name!r}, so click one by x,y: " + "; ".join(f'{h[0]} "{h[1][:60]}" {(h[3][0] + h[3][2]) // 2},{(h[3][1] + h[3][3]) // 2}' for h in hits[:12]))
+    raise ValueError(f"Nothing there is called {name!r}. It has: " + "; ".join(f'{i[0]} "{i[1][:40]}"' for i in items if i[0] != "Text" and i[1])[:1500])
+
+
+# ---- what needs the user's yes, checked here and not left to Claude ----
+LEAVE_SECRETS = "Nothing was typed: this field is for a password, a code or a card number. Only the user types those. Point at it with show_where and tell them."
+yes = {"command": None, "left": 0, "no": False, "last": (None, 0.0), "using": None}
+
+
+def ask_first(why, what):
+    """Stops an action that sends, deletes, pays or installs, unless the user has just said yes to it."""
+    yes["using"] = None
+    if yes["command"] != signal()[3]:
+        yes.update(command=signal()[3], left=0, no=False, last=(None, 0.0))
+    if not why:
+        return
+    # "Delete", and then "Yes, delete" in the question of the app: that is one decision.
+    if why != "send" and yes["last"][0] == why and time.time() - yes["last"][1] < 30:
+        yes["last"] = (None, 0.0)
+        return
+    if yes["no"]:
+        raise ValueError("Nothing was done: the user said no to this. Do not try it in another way.")
+    if not yes["left"]:
+        raise ValueError(f"Nothing was done: {what!r} {gate.SAY[why]}, which needs the user's yes each time. Call ask_permission with the exact details, and after a yes do it again.")
+    yes["using"] = why
+
+
+def done_with_yes():
+    if yes["using"]:
+        yes.update(left=yes["left"] - 1, last=(yes["using"], time.time()), using=None)
 
 
 state = None                      # NOCA wants to know which screen state an action follows; it returns the next one
@@ -363,15 +536,15 @@ def tidy(one):
     return kind, one
 
 
-def click_named(name, seconds=2):
+def click_named(name):
     """Click what has this name. A page or menu that is just opening gets a moment to show it."""
-    end = time.time() + seconds
+    end = time.time() + patience
     while True:
         items = window_items()
         hits = skills.matching(items, name)
         places = list(dict.fromkeys((x, y) for *_, x, y in hits))
         if len(places) == 1:
-            return step("click", *places[0])
+            return step("click", *places[0], known=hits[0][:2])
         if hits or time.time() > end:
             break
         time.sleep(0.2)
@@ -380,18 +553,29 @@ def click_named(name, seconds=2):
     raise ValueError(f"Nothing in this window is called {name!r}. " + ("It has: " + "; ".join(f'{k} "{n[:40]}" {x},{y}' for k, n, _, x, y in items if k != "Text" and n)[:1500] if items else "Use the picture."))
 
 
-def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5, name=None):
+def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5, name=None, known=None):
+    if away():
+        return step_there(away(), kind, x, y, x2, y2, text, keys, button, count, direction, amount, name)
     begin_command()
+    title, what = title_of(u32.GetForegroundWindow()), None
     if kind == "click":
+        what = known or skills.under(x * scale, y * scale)
+        around = " ".join(i[1] for i in window_items() if i[0] in ("Text", "Heading")) if what and gate.YES.fullmatch(gate.bare(what[1])) else ""
+        ask_first(gate.click(*what, around, title) if what and button == "left" else None, what and what[1])
         do({"action": "click", "target": at(x, y), "button": button, "count": count}, front_window(False))
     elif kind == "click_on":
         click_named(name)
     elif kind == "type":
-        paste(text, front_window())
+        front = front_window()
+        if gate.secret(skills.typing_into()):
+            raise ValueError(LEAVE_SECRETS)
+        paste(text, front)
     elif kind == "keys":
         k = [i.lower() for i in keys]
         # The Windows key and window switching must work even when a blocked app is in front.
         front = None if k in (["win"], ["alt", "tab"], ["win", "d"]) else front_window()
+        if front and k in (["enter"], ["space"], ["delete"], ["shift", "delete"], ["ctrl", "enter"]):
+            ask_first(gate.keys(k, skills.typing_into(), owner(front), title), "+".join(k))
         do({"action": "key_press", "target": FOCUS, "key": k[0]} if len(k) == 1 else {"action": "hotkey", "target": FOCUS, "keys": k}, front)
     elif kind == "scroll":
         if amount < 0:                  # "down -5" means up 5
@@ -402,12 +586,26 @@ def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="l
         do({"action": "drag", "from": at(x, y), "to": at(x2, y2)}, front_window(False))
     else:
         raise ValueError("Unknown step: " + str(kind))
+    done_with_yes()
+    if kind != "click_on":              # that one ends in a click, which is noted with its name
+        remember_step(kind, what and what[1], x, y, text, keys, button, count, direction, amount)
+
+
+def pause(*wait):
+    """Between two steps."""
+    if away():
+        away().loaded()
+        return time.sleep(0.05)
+    settled(*wait)
+    seen[1] = u32.GetForegroundWindow() or 0        # a step may open a window of its own
 
 
 @tool
 def look():
     """Take a screenshot. All x,y values in other tools are pixels in this 1280-wide image."""
     with lock:
+        if away():
+            return view(True)
         end, answer = time.time() + 2, picture(grab(), True)
         while isinstance(answer, str) and not more_waiting() and time.time() < end:
             time.sleep(0.2)             # nothing new yet: something may be loading
@@ -420,6 +618,9 @@ def wait(seconds: float = 5):
     """Wait for something slow, such as an app or page that is loading. Ends early once the screen changes and settles."""
     began = signal()
     with lock:
+        if away():
+            time.sleep(max(0.5, min(seconds, 10)))
+            return view()
         end, first = time.time() + max(1, min(seconds, 20)), grab().convert("L").resize((320, 180))
         while time.time() < end:
             check(began)
@@ -431,6 +632,21 @@ def wait(seconds: float = 5):
         return picture(settled(0.3, max(0.5, min(4, end - time.time()))))
 
 
+def remember_step(kind, name, x, y, text, keys, button, count, direction, amount):
+    """For save_routine. A click on something without a name cannot be found again: "blind"."""
+    if kind in ("click", "click_on") and name and button == "left" and count == 1:
+        one = {"do": "click_on", "name": name}
+    elif kind == "type":
+        one = {"do": "type", "text": text}
+    elif kind == "keys":
+        one = {"do": "keys", "keys": list(keys)}
+    elif kind == "scroll":
+        one = {"do": "scroll", "x": x, "y": y, "direction": direction, "amount": amount}
+    else:
+        one = {"do": kind, "blind": True}
+    note(signal()[3], one)
+
+
 @tool
 def click(x: float, y: float, button: str = "left", count: int = 1):
     """Click at x,y (button left/right/middle, count 2 = double, 3 = triple click). Returns the new screen."""
@@ -438,7 +654,7 @@ def click(x: float, y: float, button: str = "left", count: int = 1):
     with lock:
         check(began)
         step("click", x, y, button=button, count=count)
-        return picture(settled())
+        return after()
 
 
 @tool
@@ -448,7 +664,7 @@ def type_text(text: str):
     with lock:
         check(began)
         step("type", text=text)
-        return picture(settled(0.1))
+        return after(0.1)
 
 
 @tool
@@ -458,7 +674,7 @@ def press_keys(keys: list[str]):
     with lock:
         check(began)
         step("keys", keys=keys)
-        return picture(settled())
+        return after()
 
 
 @tool
@@ -468,7 +684,7 @@ def scroll(x: float, y: float, direction: str, amount: int = 5):
     with lock:
         check(began)
         step("scroll", x, y, direction=direction, amount=amount)
-        return picture(settled())
+        return after()
 
 
 @tool
@@ -478,12 +694,17 @@ def drag(x1: float, y1: float, x2: float, y2: float):
     with lock:
         check(began)
         step("drag", x1, y1, x2, y2)
-        return picture(settled())
+        return after()
 
 
 def window_items():
     """What the window in front says about itself, with places as in the pictures."""
+    if away():
+        k = zoom(away().photo()) if not away().web else 1
+        return [(kind, name, value, round((b[0] + b[2]) / 2 / k), round((b[1] + b[3]) / 2 / k)) for kind, name, value, b in away().elements(away().web) if kind != "Choice"]
     hwnd = front_window(False)
+    if skills.private(hwnd):
+        raise ValueError("This window is hidden from you.")
     items = []
     for kind, name, value, (l, t, r, b) in skills.elements(hwnd):
         x, y = round((l + r) / 2 / scale), round((t + b) / 2 / scale)
@@ -508,7 +729,7 @@ def read_window(contains: str = "") -> str:
 
 @tool
 def click_on(names: list[str]):
-    """Click buttons, links, tabs, menu items or inputs by name, one after the other. More exact than x,y.
+    """Click buttons, links, tabs, menu items, inputs or the choices of a list by name, one after the other. More exact than x,y.
     Give the whole way at once, also names that appear only after an earlier click: ["File", "Save as"] or
     ["Settings", "Display", "Night light"]. It waits for each name, and stops at the first one that is missing."""
     began = signal()
@@ -519,15 +740,42 @@ def click_on(names: list[str]):
             check(began)
             if signal()[2] != began[2]:
                 raise ValueError(f"Paused before {name!r}: the user just said something new. Read it, then carry on.")
-            begin_command()
+            if not away():
+                begin_command()
             try:
-                click_named(name)
+                step("click_on", name=name)
             except ValueError as e:
                 raise ValueError((f"Clicked {', '.join(names[:n - 1])}. Then stopped: " if n > 1 else "") + str(e))
             if n < len(names):
-                settled(0.1, 1.0)
-                seen[1] = u32.GetForegroundWindow() or 0    # a click may open a window of its own
-        return picture(settled())
+                pause(0.1, 1.0)
+        return after()
+
+
+@tool
+def work_behind(where: str = "browser"):
+    """Do the rest of this command in the background, so that the user can use the laptop meanwhile: for "in the background", "while I work",
+    "don't disturb me". where: "browser" for a browser window of your own (then open_website; it is signed in nowhere, so for the user's own
+    accounts it needs them to sign in there once), or the name of an app window that is already open, or "" to come back to the screen.
+    All other tools then work there. Names (click_on, read_window) work best. The next command starts on the screen again."""
+    began = signal()
+    with lock:
+        check(began)
+        last_view[:], known_there[0] = (None, ""), None
+        if not where:
+            place[:] = None, 0
+            return picture(settled())
+        if where.lower() in ("browser", "your browser", "own browser", "chrome", "edge", "a browser", "the browser"):
+            place[:] = own_browser, signal()[3]
+            if own_browser.alive() and own_browser.tabs:
+                return view(True)
+            return "Now open_website opens pages in your own browser, behind the user's windows."
+        found = [h for h in windows_called(where) if owner(h) not in BLOCKED]
+        if not found:
+            raise ValueError(f"No open window is called {where!r}. Open it on the screen first, or use your own browser.")
+        if owner(found[0]) in ("chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe"):
+            raise ValueError("The user's own browser falls asleep behind other windows, so it cannot be used from there. Use work_behind(\"browser\") and open the page there, or stay on the screen.")
+        place[:] = behind.Window(found[0]), signal()[3]
+        return view(True)
 
 
 @tool
@@ -535,6 +783,8 @@ def show_where(label: str, name: str = "", x: float | None = None, y: float | No
     """Point at something on the screen for the user, with a ring and a short label, and do not click it. For "where is ...",
     "show me how ..." and when the user has to do a step alone, such as a password. name as in click_on, or else x,y."""
     began = signal()
+    if away():
+        raise ValueError("The user does not see this window now. Come back to the screen with work_behind(\"\") first.")
     with lock:
         check(began)
         if name:
@@ -558,10 +808,13 @@ def close_up(x: float, y: float):
     began = signal()
     with lock:
         check(began)
-        im = grab()
+        im = away().photo() if away() else grab()
+        if not im:
+            raise ValueError("There is no picture now. Use read_window.")
+    k = zoom(im) if away() else scale
     w, h = 400, 225                     # of the usual picture; the screen itself has more detail than that
-    left, top = max(0, min(WIDTH - w, round(x - w / 2))), max(0, min(round(im.height / scale) - h, round(y - h / 2)))
-    part = im.crop((round(left * scale), round(top * scale), round((left + w) * scale), round((top + h) * scale))).resize((w * 3, h * 3))
+    left, top = max(0, min(round(im.width / k) - w, round(x - w / 2))), max(0, min(round(im.height / k) - h, round(y - h / 2)))
+    part = im.crop((round(left * k), round(top * k), round((left + w) * k), round((top + h) * k))).resize((w * 3, h * 3))
     d, font = ImageDraw.Draw(part), ImageFont.load_default(16)
     for v in range(-(-left // 50) * 50, left + w, 50):
         d.line(((v - left) * 3, 0, (v - left) * 3, 10), fill="red", width=2)
@@ -579,9 +832,61 @@ def shortcut(say: str = "", do: str = "") -> str:
     """The user's own voice commands: from now on, when they say exactly `say`, the command `do` is carried out, such as
     say="good morning", do="open Gmail and read me the new subjects". Empty do forgets it. Both empty lists them. Only when the user asks."""
     if not say:
-        return "\n".join(f'"{k}": {v}' for k, v in skills.shortcuts().items()) or "None yet."
+        return "\n".join([f'"{k}": {v}' for k, v in skills.shortcuts().items()] + [f'"{k}": {v["do"]} (done step by step, without you)' for k, v in skills.routines().items()]) or "None yet."
+    if not do and skills.save_routine(say):
+        return "Forgotten."
     skills.save_shortcut(say, do)
     return "Saved." if do else "Forgotten."
+
+
+@tool
+def save_routine(say: str, do: str, commands: int = 1) -> str:
+    """The user wants to be able to repeat what was just done: "save this as morning music", "remember how you did that". From then on, when they say
+    exactly `say`, the same steps are done at once without you, much faster. do: the whole task in words, for the day a step no longer fits.
+    commands: how many of the user's last commands belong to it, not counting this one."""
+    before = [c for c in trail if c < signal()[3]][-max(1, min(int(commands), 5)):]
+    steps = [s for c in before for s in trail[c]]
+    if not steps or any(s.get("blind") for s in steps) or len(steps) > 80:
+        skills.save_shortcut(say, do)
+        return "Saved, but as a normal command that you carry out each time: " + ("some clicks had no name, so the steps cannot be repeated blindly." if steps else "there were no steps on the screen to repeat.")
+    skills.save_routine(say, do, steps)
+    return f"Saved with {len(steps)} steps. It never presses send, delete, pay or install buttons without asking again."
+
+
+def replay(steps):
+    """Do saved steps again. Returns None, or what went wrong and what was done before it."""
+    global patience
+    done, patience, replaying[0] = [], 8, True      # apps and pages need a moment to open
+    try:
+        while steps:
+            if "tool" in steps[0]:
+                one, *steps = steps
+                if one["tool"] in KEEP:
+                    globals()[one["tool"]](**one["with"])
+                done.append(f"{one['tool']} {json.dumps(one['with'], ensure_ascii=False)}")
+                continue
+            n = next((i for i, s in enumerate(steps) if "tool" in s), len(steps))
+            part, steps = steps[:min(n, MOST_STEPS)], steps[min(n, MOST_STEPS):]
+            for s in part:              # one after the other, to know how far it came
+                do_steps([s])
+                done.append(json.dumps(s, ensure_ascii=False))
+    except Exception as e:
+        return f"{e}", done
+    finally:
+        patience, replaying[0] = 2, False
+    return None
+
+
+patience = 2                      # seconds to wait for a name to appear
+replaying = [False]               # then nobody looks at the results
+
+
+@tool
+def hide_app(app: str, hide: bool = True) -> str:
+    """The user does not want you to see an app any more ("never look at my WhatsApp"): it is painted black in every picture, and you can neither read nor
+    use it. hide=False shows it again, only when the user asks for that. Password managers are always hidden."""
+    skills.hide(app, hide)
+    return f"{app} is {'hidden from you now' if hide else 'visible to you again'}."
 
 
 MOST_STEPS = 60
@@ -615,11 +920,10 @@ def do_steps(steps: list[dict]):
                 else:
                     step(kind, **one)
                     if n < len(steps):
-                        settled(0.1, 0.5 if kind == "drag" else 1.0)
-                        seen[1] = u32.GetForegroundWindow() or 0    # a step may open a window of its own
+                        pause(0.1, 0.5 if kind == "drag" else 1.0)
             except Exception as e:
                 raise ValueError(f"Step {n} ({kind}) failed, later steps were not done: {e}")
-        return picture(settled())
+        return after()
 
 
 def start_menu():
@@ -658,10 +962,14 @@ def off_limits(name):
     return any(w in name.lower() for w in ("cmd", "command prompt", "powershell", "terminal", "regedit", "registry", "claude"))
 
 
-def titled(hwnd, name):
+def title_of(hwnd):
     buf = ctypes.create_unicode_buffer(512)
     u32.GetWindowTextW(hwnd, buf, 512)
-    return re.search(r"\b" + re.escape(name.lower()) + r"\b", buf.value.lower()) is not None
+    return buf.value
+
+
+def titled(hwnd, name):
+    return re.search(r"\b" + re.escape(name.lower()) + r"\b", title_of(hwnd).lower()) is not None
 
 
 def in_front(name):
@@ -672,8 +980,8 @@ def in_front(name):
 WINDOWS = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
 
-def bring_forward(app):
-    """Windows only flashes the taskbar when an app is already open behind others, so bring its window to the front."""
+def windows_called(app):
+    """The open windows with this name, the topmost first."""
     found = []
 
     @WINDOWS
@@ -684,9 +992,18 @@ def bring_forward(app):
             found.append(h)
         return True
     u32.EnumWindows(each, 0)
-    if not found:
-        return
-    h, me = found[0], k32.GetCurrentThreadId()          # the topmost match
+    return found
+
+
+def bring_forward(app):
+    """Windows only flashes the taskbar when an app is already open behind others, so bring its window to the front."""
+    found = windows_called(app)
+    if found:
+        bring(found[0])
+
+
+def bring(h):
+    me = k32.GetCurrentThreadId()
     front = u32.GetWindowThreadProcessId(u32.GetForegroundWindow(), None)
     if u32.IsIconic(wintypes.HWND(h)):
         u32.ShowWindow(wintypes.HWND(h), 9)
@@ -739,6 +1056,8 @@ def open_app(name: str):
         raise ValueError("Blocked: you cannot control the Claude app. " + CLAUDE_WEB)
     if off_limits(name):
         raise ValueError("Blocked: that app is off limits.")
+    if away():
+        raise ValueError("That would open it in front of the user. You are working behind: call work_behind with the name of a window that is open, or work_behind(\"\") to come back to the screen.")
     began = signal()
     with lock:
         check(began)
@@ -824,6 +1143,13 @@ def open_website(url: str):
     began = signal()
     with lock:
         check(began)
+        if away():
+            if not away().web:
+                raise ValueError("You are working behind in an app. For a website call work_behind(\"browser\") first.")
+            if not away().alive():
+                behind.keep_front(None, 6)
+            away().open(url)
+            return view(True)
         skills.launch(url)
         browsers = {"chrome.exe": "google chrome", "msedge.exe": "edge", "firefox.exe": "firefox", "brave.exe": "brave"}
         end = time.time() + 3
@@ -833,6 +1159,27 @@ def open_website(url: str):
                 if owner(u32.GetForegroundWindow()) not in browsers:
                     bring_forward(title)
         return picture(settled(1.5, 4))
+
+
+@tool
+def show_browser():
+    """Bring your own browser from the background to the front, so that the user can see it or sign in there. Then you work on the screen again."""
+    began = signal()
+    with lock:
+        check(began)
+        found = []
+
+        @WINDOWS
+        def each(h, _):
+            if u32.IsWindowVisible(h) and behind.process(h) == browser.own() and title_of(h):
+                found.append(h)
+            return True
+        u32.EnumWindows(each, 0)
+        if not own_browser.alive() or not found:
+            raise ValueError("Your own browser is not open.")
+        place[:] = None, 0
+        bring(found[0])
+        return picture(settled())
 
 
 # ---- without the mouse ----
@@ -942,9 +1289,15 @@ def laptop(action: str, percent: int = 50) -> str:
 
 
 @tool
-def ask_permission(action: str) -> str:
-    """Show the user a Yes/No popup. Required before anything risky or hard to undo."""
-    return ask_user(action)
+def ask_permission(action: str, times: int = 1) -> str:
+    """Ask the user yes or no. Required before anything that sends, posts, deletes, buys, installs or is hard to undo: such buttons refuse to be
+    pressed without it. Say exactly what will happen, with names and amounts. One yes is for one such button. For several of the same kind
+    ("Delete these 4 photos"), say how many in `action` and in `times`."""
+    times = max(1, min(int(times), 20))
+    answer = ask_user(action + (f" ({times} times)" if times > 1 and str(times) not in action else ""))
+    ok = answer.startswith("User said YES")
+    yes.update(command=signal()[3], left=times if ok else 0, no=not ok, last=(None, 0.0))
+    return answer
 
 
 def ask_user(action):
@@ -964,4 +1317,7 @@ def ask_user(action):
 
 if __name__ == "__main__":
     loading.start()
-    mcp.run()
+    try:
+        mcp.run()
+    finally:
+        own_browser.close()

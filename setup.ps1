@@ -47,7 +47,7 @@ if (-not $SkipModels) {
     }
 }
 if (-not $SkipModels) { Invoke-Step 'Downloading the voice model (26 MB)' { & $py -c "import voiceid; voiceid.model_path()" } }
-Invoke-Step 'Checking that it works' { foreach ($t in 'decide', 'hands', 'skills', 'instant', 'app') { if ($LASTEXITCODE -eq 0) { & $py "tests\test_$t.py" | Select-Object -Last 1 } } }
+Invoke-Step 'Checking that it works' { foreach ($t in 'decide', 'gate', 'hands', 'skills', 'instant', 'app') { if ($LASTEXITCODE -eq 0) { & $py "tests\test_$t.py" | Select-Object -Last 1 } } }
 if ($DesktopIcon) { Invoke-Step 'Adding the Desktop icon' { & $py app.py --shortcut "$([Environment]::GetFolderPath('Desktop'))\Voice Agent.lnk" } }
 Invoke-Step 'Making it start with Windows' { & $py app.py --shortcut "$([Environment]::GetFolderPath('Startup'))\Voice Agent.lnk" }
 Write-Host "`nFrom now on it starts by itself whenever you sign in to Windows. It starts asleep and listens for its name. Its icon near the clock shows that it is on."

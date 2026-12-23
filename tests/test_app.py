@@ -47,6 +47,7 @@ class Agent:
     def __init__(self): self.ran, self.added, self.meter = [], [], usage.Meter()
     def warm(self): pass
     def cool(self): pass
+    def signal(self, **k): self.signals = getattr(self, "signals", []) + [k]
     def stop(self): pass
     def run(self, c): self.ran.append(c); return self.answer
     def actions(self): return 0
@@ -78,6 +79,22 @@ def hear(a, text, volume=0.15, around=0.0):
 
 a = new(app.ASLEEP); hear(a, "Jarvis, wake up and open YouTube")
 same("wake up and a command in one breath", (a.agent.ran, a.voice.said), (["open YouTube"], ["Done."]))
+# a saved task is done again without Claude, and handed over if a step no longer fits
+app.skills.routines = lambda: {"morning music": {"do": "open Spotify and play my liked songs", "steps": [{"tool": "open_app", "with": {"name": "Spotify"}}, {"do": "click_on", "name": "Liked Songs"}]}}
+app.hands.replay = lambda steps: None
+a = new(); hear(a, "Jarvis, morning music.")
+same("a saved task needs no Claude", (a.agent.ran, a.voice.said, a.agent.signals[-1], a.agent.meter.last), ([], ["Done."], {"running": 0}, "Nothing. I did that without Claude."))
+app.hands.replay = lambda steps: ("Nothing in this window is called 'Liked Songs'.", ['open_app {"name": "Spotify"}'])
+a = new(); a.agent.told = []; hear(a, "morning music")
+same("if a step does not fit, Claude goes on from there", (a.agent.ran, "open_app" in a.agent.told[-1], "do not repeat" in a.agent.told[-1]), (["open Spotify and play my liked songs"], True, True))
+app.skills.routines = lambda: {}
+same("no long wait after stop and scroll down", [app.pause_needed(t) for t in ("Stop.", "Scroll down.", "scroll down until you find the price", "Open Paint.", "and")], [0.4, 0.4, 0.6, 0.6, 1.1])
+import doctor
+same("the self-check in words", (doctor.in_words([("a", "ok", "", "")]), doctor.in_words([("a", "ok", "", ""), ("Claude", "problem", "Claude Code is not signed in", "Open a terminal, type claude, and sign in.")])),
+     ("Everything works.", "Claude Code is not signed in. Open a terminal, type claude, and sign in."))
+doctor.CHECKS = [("Claude", lambda: None), ("Disk space", lambda: 1 / 0), ("Microphone", lambda: ("not asked", ""))]
+a = new(); hear(a, "Jarvis, check yourself")
+same("asked for it: a check that breaks is a problem too, and Claude is not needed", (a.agent.ran, a.voice.said[0], "ZeroDivisionError" in a.voice.said[1]), ([], "One moment.", True))
 a = new(app.ASLEEP); hear(a, "Jarvis"); hear(a, "Jarvis")
 same("its name while asleep: explained once a minute", (a.state, a.voice.said), (app.ASLEEP, ["I'm asleep. Say Jarvis, wake up."]))
 a = new(); hear(a, "Open Paint.")
@@ -243,7 +260,7 @@ class Claude(core.Agent):
                 time.sleep(wait)
                 q.put(json.dumps(m, separators=(",", ":")))     # as compact as Claude Code writes it
         threading.Thread(target=play, daemon=True).start()
-    def cool(self): self.proc = None
+    def cool(self, at_once=False): self.proc = None
     def send(self, content): self.sent = getattr(self, "sent", []) + [content[-1]["text"]]
 
 

@@ -15,3 +15,8 @@ voice.npz
 task.json
 shortcuts.json
 show.json
+
+# its own browser, routines and hidden apps
+browser/
+routines.json
+hidden.txt

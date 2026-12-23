@@ -1,0 +1,9 @@
+<!doctype html><meta charset=utf-8><title>Test shop</title><body style="font:16px sans-serif;margin:20px"><h2>Order form</h2>
+<form onsubmit="say('searched '+q.value);return false"><label>Search <input id=q></label></form>
+<p><label><input type=checkbox id=w>Weekly</label> <label>Size <select id=s><option>Small<option>Medium<option>Large</select></label> <label>Password <input id=p type=password></label></p>
+<p><label>Notes <textarea id=t></textarea></label> <span id=e contenteditable role=textbox aria-label="Message" style="border:1px solid;padding:4px;display:inline-block;width:200px"></span></p>
+<p><button onclick="say('saved: '+t.value+' / '+w.checked+' / '+s.value)">Save</button> <button onclick="say('sent: '+e.textContent)">Send</button>
+<button onclick="if(confirm('Delete the order? This cannot be undone.'))say('deleted')">Delete</button> <a href="shop.html?page=2" target=_blank>Details</a> <button onclick="">Nothing</button></p>
+<p id=out>nothing yet</p><div id=box></div><div style="height:2500px;background:linear-gradient(#fff,#8cf)"></div><button onclick="say('found the end')">Far down</button>
+<script>const say = x => { out.textContent = x; fetch('/said?' + encodeURIComponent(x)) }; if (location.search) { document.title = 'Details'; out.textContent = 'page two' }
+box.attachShadow({mode: 'open'}).innerHTML = '<button onclick="say(\'shadow pressed\')">In the shadow</button>'</script>

@@ -165,9 +165,14 @@ VERBS = set("open close play pause search save undo go scroll type click start s
 UNFINISHED = set("and or to the a an of for with in on at then but my is are so because if that into from by about like also i it's".split())
 
 
+AT_ONCE = re.compile(r"^(?:scroll (?:up|down)|again|next tab|previous tab|go back|undo|pause|louder|quieter)$")
+
+
 def pause_needed(text):
     """Seconds of silence that mean the sentence is over: longer when it stops in the middle."""
     w = words(text)
+    if STOP.match(" ".join(w)) or AT_ONCE.match(" ".join(w)):
+        return 0.4                      # nobody says more after these, and they should feel immediate
     return 1.1 if not w or w[-1] in UNFINISHED or text.rstrip().endswith(("...", "…", ",", "-")) else 0.6
 
 
@@ -823,14 +828,16 @@ class App:
 
     def work(self, command):
         self.wordless = False           # the action itself is the answer
-        mine = skills.shortcuts().get(skills.plain(split_name(command, self.cfg["name"])[1]))
+        said = skills.plain(split_name(command, self.cfg["name"])[1])
+        mine, saved = skills.shortcuts().get(said), skills.routines().get(said)
         if mine:
             log("APP", f"shortcut: {command} -> {mine}")
             command = mine
         self.agent.told_user = ""
         try:
-            reply = self.quick(command)
+            reply = self.replay(command, saved) if saved else self.quick(command)
             if not reply:
+                command = saved["do"] if saved else command
                 self.ensure_controller()
                 reply = "Stopped." if self.halt else self.agent.run(command)
         except (Exception, SystemExit) as e:
@@ -862,10 +869,51 @@ class App:
         if not self.wordless:
             self.voice.say(left, part=left != "Okay." and not self.taken)
 
+    def check_all(self, command):
+        """"Check yourself". Its own microphone and hands are open already, so those are judged by how they do now."""
+        import doctor
+        log("YOU", command)
+        found = doctor.check([c for c in doctor.CHECKS if c[0] not in ("Microphone", "Understanding speech", "Clicking and typing")])
+        try:
+            self.ensure_controller()
+        except SystemExit:
+            found.append(("Clicking and typing", "problem", "The part that clicks and types does not start", "Run setup.ps1 again."))
+        for r in found:
+            log("CHECK", f"{r[0]}: {r[1]}" + (f" ({' -> '.join(x for x in r[2:] if x)})" if r[3] else ""))
+        said = doctor.in_words(found)
+        log("AGENT", said + "\n")
+        return said
+
+    def replay(self, command, saved):
+        """Do a saved task again step by step, without the AI. Returns what to say, or None if Claude has to take over from there."""
+        self.ensure_controller()
+        began = time.time()
+        log("YOU", command)
+        self.line = "Doing it the way it was saved..."
+        self.agent.signal(running=1, front=ctypes.windll.user32.GetForegroundWindow() or 0)
+        try:
+            wrong = hands.replay(saved["steps"])
+        finally:
+            self.agent.signal(running=0)
+        if self.halt:
+            return "Stopped."
+        if not wrong:
+            log("AGENT", f"Done.  ({len(saved['steps'])} saved steps, without the AI)")
+            log("TIME", f"{time.time() - began:.1f}s\n")
+            self.agent.told.append(f"{command} -> {saved['do']}")
+            self.agent.meter.without_claude()
+            return "Done."
+        log("APP", f"saved step {len(wrong[1]) + 1} of {len(saved['steps'])} does not fit any more: {wrong[0][:300]}")
+        self.agent.told.append("These steps of the task that follows: " + ("; ".join(wrong[1])[-1500:] or "none") + f". The next one did not work: {wrong[0][:300]}. Go on from there, and do not repeat what is done.")
+        return None
+
     def quick(self, command):
         """Plain "open <app>" is done at once without the AI. Returns what to say, or None."""
         began, start = time.time(), split_name(command, self.cfg["name"])[1]
         try:
+            if re.fullmatch(r"(?:run a |do a )?(?:self ?check|check yourself|check (?:that|if) everything (?:works|is working|is ok(?:ay)?)|are you (?:okay|ok|working properly))", skills.plain(start)):
+                self.voice.say("One moment.")
+                return self.check_all(command)
             asked = self.agent.meter.asked(start)
             did = None if asked else instant.do(start)
             if asked:

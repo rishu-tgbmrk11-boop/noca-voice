@@ -4,9 +4,9 @@ import ctypes, datetime, difflib, html, json, os, re, subprocess, threading, tim
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REMINDERS, MEMORY, PLAN = os.path.join(HERE, "reminders"), os.path.join(HERE, "memory.txt"), os.path.join(HERE, "task.json")
-SHORTCUTS, SHOW = os.path.join(HERE, "shortcuts.json"), os.path.join(HERE, "show.json")
+SHORTCUTS, SHOW, ROUTINES = os.path.join(HERE, "shortcuts.json"), os.path.join(HERE, "show.json"), os.path.join(HERE, "routines.json")
 # The actions that answer with a picture. If a message holds several, only the last one of these sends it.
-WITH_PICTURE = {"look", "wait", "click", "type_text", "press_keys", "scroll", "drag", "click_on", "do_steps", "open_app", "open_file", "open_website"}
+WITH_PICTURE = {"look", "wait", "click", "type_text", "press_keys", "scroll", "drag", "click_on", "do_steps", "open_app", "open_file", "open_website", "work_behind"}
 HIDE = subprocess.CREATE_NO_WINDOW
 
 
@@ -223,6 +223,87 @@ def plan_text(newer_than):
         return ""
 
 
+# ---- what Claude never gets to see ----
+VAULTS = {"1password.exe", "bitwarden.exe", "keepass.exe", "keepassxc.exe", "dashlane.exe", "lastpass.exe", "protonpass.exe", "nordpass.exe", "enpass.exe", "roboform.exe",
+          "credentialuibroker.exe"}     # password managers, and the box in which Windows itself asks for a password
+HIDDEN = os.path.join(HERE, "hidden.txt")       # further apps the user does not want to be seen, one per line
+programs = {}                           # process id: name of the program
+
+
+def program(hwnd):
+    k32, pid = ctypes.windll.kernel32, ctypes.c_ulong()
+    ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+    if pid.value not in programs:
+        if len(programs) > 500:         # numbers are used again
+            programs.clear()
+        buf, n = ctypes.create_unicode_buffer(1024), ctypes.c_ulong(1024)
+        opening = k32.OpenProcess
+        opening.restype = ctypes.c_void_p
+        h = ctypes.c_void_p(opening(0x1000, False, pid.value))
+        if h.value:
+            k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n))
+            k32.CloseHandle(h)
+        programs[pid.value] = os.path.basename(buf.value).lower()
+    return programs[pid.value]
+
+
+def hidden():
+    try:
+        with open(HIDDEN, encoding="utf-8") as f:
+            return [l.strip().lower() for l in f if l.strip()]
+    except OSError:
+        return []
+
+
+def hide(app, on=True):
+    app = " ".join(app.lower().split())
+    if len(app) < 3:
+        raise ValueError("Give the name of the app.")
+    apps = [a for a in hidden() if a != app] + ([app] if on else [])
+    with open(HIDDEN, "w", encoding="utf-8") as f:
+        f.write("".join(a + "\n" for a in apps))
+
+
+def private(hwnd, apps=None):
+    """Is this a window that Claude must not see, read or use?"""
+    exe, apps = program(hwnd), hidden() if apps is None else apps
+    if exe in VAULTS:
+        return True
+    if not apps:
+        return False
+    title = ctypes.create_unicode_buffer(300)
+    ctypes.windll.user32.GetWindowTextW(ctypes.c_void_p(hwnd), title, 300)
+    return any(a.replace(" ", "") in exe.removesuffix(".exe").replace(" ", "") or re.search(rf"\b{re.escape(a)}\b", title.value.lower()) for a in apps)
+
+
+def cover(im):
+    """Paint the visible parts of those windows black, before the picture goes anywhere."""
+    from ctypes import wintypes
+    u32, apps, windows = ctypes.windll.user32, hidden(), []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def each(h, _):
+        if u32.IsWindowVisible(ctypes.c_void_p(h)) and not u32.IsIconic(ctypes.c_void_p(h)):
+            gone, r = ctypes.c_ulong(), wintypes.RECT()
+            ctypes.windll.dwmapi.DwmGetWindowAttribute(ctypes.c_void_p(h), 14, ctypes.byref(gone), 4)
+            # the real edge, without the shadow around it
+            if not gone.value and ctypes.windll.dwmapi.DwmGetWindowAttribute(ctypes.c_void_p(h), 9, ctypes.byref(r), 16) == 0 and r.right > r.left:
+                windows.append((private(h, apps), (r.left, r.top, r.right, r.bottom), u32.GetWindowLongW(ctypes.c_void_p(h), -20) & 0x80020))
+        return True
+    u32.EnumWindows(each, 0)
+    if not any(w[0] for w in windows):
+        return im
+    from PIL import Image, ImageDraw
+    mask = Image.new("L", im.size)
+    draw = ImageDraw.Draw(mask)
+    for secret, box, glass in reversed(windows):        # from the back to the front
+        if secret or not glass:         # one can often see through the others
+            draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=255 if secret else 0)
+    im = im.convert("RGB")
+    im.paste((0, 0, 0), (0, 0, *im.size), mask)
+    return im
+
+
 # ---- the user's own commands: "when I say good morning, open my mail" ----
 def plain(text):
     return " ".join(re.findall(r"[^\W_]+(?:'[^\W_]+)?", text.lower()))
@@ -251,6 +332,29 @@ def save_shortcut(say, do=""):
         raise ValueError("There is no such shortcut. These exist: " + "; ".join(all_))
     with open(SHORTCUTS, "w", encoding="utf-8") as f:
         json.dump(all_, f, ensure_ascii=False, indent=1)
+
+
+# ---- tasks that are done again step by step, without the AI ----
+def routines():
+    try:
+        with open(ROUTINES, encoding="utf-8") as f:
+            return {str(k): v for k, v in json.load(f).items() if isinstance(v, dict) and isinstance(v.get("steps"), list) and v.get("do")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_routine(say, do="", steps=()):
+    """Without steps it is forgotten."""
+    key, all_ = plain(say), routines()
+    if steps:
+        if not key or len(key) > 80 or key in ("stop", "cancel", "yes", "no", "sleep", "go to sleep", "wake up", "listen", "jarvis"):
+            raise ValueError("Give another short phrase.")
+        all_[key] = {"do": do[:500], "steps": list(steps)}
+    elif all_.pop(key, None) is None:
+        return False
+    with open(ROUTINES, "w", encoding="utf-8") as f:
+        json.dump(all_, f, ensure_ascii=False, indent=1)
+    return True
 
 
 # ---- pointing at something on the screen: the app draws it ----
@@ -365,8 +469,8 @@ def wake_pages(hwnd):
 awake = set()
 
 
-def elements(hwnd, seconds=5):
-    """[(kind, name, value, (left, top, right, bottom))] of what is visible in the window, in screen pixels."""
+def ask_windows(job, seconds):
+    """Run job(uia, U, out) in a thread of its own, because some apps never answer. Returns out, errors, and whether it still waits."""
     out, error = [], []
 
     def work():
@@ -375,39 +479,89 @@ def elements(hwnd, seconds=5):
             comtypes.CoInitializeEx(0)
             comtypes.client.GetModule("UIAutomationCore.dll")
             from comtypes.gen import UIAutomationClient as U
-            uia = comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=U.IUIAutomation)
-            ask = uia.CreateCacheRequest()
-            if wake_pages(hwnd):
-                time.sleep(min(0.4, seconds / 3))
-            for p in (30001, 30003, 30005, 30019, 30045, 30010, 30086, 30079):  # place, kind, name, password, value, enabled, ticked, chosen
-                ask.AddProperty(p)
-            visible = uia.CreateAndCondition(uia.CreatePropertyCondition(30022, False), uia.CreatePropertyCondition(30016, True))
-            found = uia.ElementFromHandle(hwnd).FindAllBuildCache(4, visible, ask)
-            for i in range(min(found.Length, 3000)):
-                e = found.GetElement(i)
-                kind, r = KINDS.get(e.CachedControlType), e.CachedBoundingRectangle
-                if not kind or r.right - r.left < 3 or r.bottom - r.top < 3:
-                    continue
-                name = " ".join((e.CachedName or "").split())
-                value = "" if e.GetCachedPropertyValue(30019) else " ".join(str(e.GetCachedPropertyValue(30045) or "").split())
-                if kind in ("Checkbox", "Button") and e.GetCachedPropertyValue(30086) in (0, 1) and (kind == "Checkbox" or e.GetCachedPropertyValue(30086)):
-                    value = "ticked" if e.GetCachedPropertyValue(30086) else "not ticked"
-                if kind in ("Option", "Tab", "Item") and e.GetCachedPropertyValue(30079) is True:
-                    value = "selected"
-                if not e.GetCachedPropertyValue(30010) and kind not in ("Text", "Image"):
-                    value = (value + " disabled").strip()
-                if kind in ("Link", "Document"):
-                    value = ""          # a long web address
-                if name or value:
-                    out.append((kind, name, value if value != name else "", (r.left, r.top, r.right, r.bottom)))
+            job(comtypes.client.CreateObject("{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=U.IUIAutomation), U, out)
         except Exception as e:
             error.append(e)
-    t = threading.Thread(target=work, daemon=True)      # some apps never answer
+    t = threading.Thread(target=work, daemon=True)
     t.start()
     t.join(seconds)
-    if t.is_alive() or (error and not out):
+    return out, error, t.is_alive()
+
+
+FACTS = (30001, 30003, 30005, 30019, 30045, 30010, 30086, 30079)    # place, kind, name, password, value, enabled, ticked, chosen
+
+
+def describe(e):
+    """(kind, name, value, (left, top, right, bottom)) of one element, or None if it is nothing to read or use."""
+    kind, r = KINDS.get(e.CachedControlType), e.CachedBoundingRectangle
+    if not kind or r.right - r.left < 3 or r.bottom - r.top < 3:
+        return None
+    name = " ".join((e.CachedName or "").split())
+    value = "" if e.GetCachedPropertyValue(30019) else " ".join(str(e.GetCachedPropertyValue(30045) or "").split())
+    if kind in ("Checkbox", "Button") and e.GetCachedPropertyValue(30086) in (0, 1) and (kind == "Checkbox" or e.GetCachedPropertyValue(30086)):
+        value = "ticked" if e.GetCachedPropertyValue(30086) else "not ticked"
+    if kind in ("Option", "Tab", "Item") and e.GetCachedPropertyValue(30079) is True:
+        value = "selected"
+    if not e.GetCachedPropertyValue(30010) and kind not in ("Text", "Image"):
+        value = (value + " disabled").strip()
+    if kind in ("Link", "Document"):
+        value = ""                      # a long web address
+    return (kind, name, value if value != name else "", (r.left, r.top, r.right, r.bottom)) if name or value else None
+
+
+def facts(uia):
+    ask = uia.CreateCacheRequest()
+    for p in FACTS:
+        ask.AddProperty(p)
+    return ask
+
+
+def named(uia, U, hwnd, seconds):
+    """(live element, kind, name, value, box) of what is visible in the window."""
+    if wake_pages(hwnd):
+        time.sleep(min(0.4, seconds / 3))
+    visible = uia.CreateAndCondition(uia.CreatePropertyCondition(30022, False), uia.CreatePropertyCondition(30016, True))
+    found = uia.ElementFromHandle(hwnd).FindAllBuildCache(4, visible, facts(uia))
+    for i in range(min(found.Length, 3000)):
+        e = found.GetElement(i)
+        what = describe(e)
+        if what:
+            yield (e, *what)
+
+
+def elements(hwnd, seconds=5):
+    """[(kind, name, value, (left, top, right, bottom))] of what is visible in the window, in screen pixels."""
+    out, error, busy = ask_windows(lambda uia, U, out: out.extend(i[1:] for i in named(uia, U, hwnd, seconds)), seconds)
+    if busy or (error and not out):
         raise ValueError("This window does not give its text. Use the picture instead.")
     return list(dict.fromkeys(out))
+
+
+CLICKABLE = {"Choice", "Button", "Checkbox", "Dropdown", "Input", "Link", "Item", "Menu item", "Option", "Tab", "Tree item", "Split button"}
+
+
+def under(x, y, seconds=0.5):
+    """What can be clicked at this place of the screen, as (kind, name), or None."""
+    def work(uia, U, out):
+        ask, walk = facts(uia), uia.ControlViewWalker
+        e = uia.ElementFromPointBuildCache(U.tagPOINT(int(x), int(y)), ask)
+        for _ in range(4):              # often it is the text or picture on a button
+            what = describe(e) if e else None
+            if what and what[0] in CLICKABLE:
+                out.append(what[:2])
+                return
+            e = walk.GetParentElementBuildCache(e, ask) if e else None
+    out, _, _ = ask_windows(work, seconds)
+    return out[0] if out else None
+
+
+def typing_into(seconds=0.5):
+    """(kind, name, is it for a password) of the field with the cursor, or None."""
+    def work(uia, U, out):
+        e = uia.GetFocusedElementBuildCache(facts(uia))
+        out.append((KINDS.get(e.CachedControlType, ""), " ".join((e.CachedName or "").split()), bool(e.GetCachedPropertyValue(30019))))
+    out, _, _ = ask_windows(work, seconds)
+    return out[0] if out else None
 
 
 def matching(items, name):

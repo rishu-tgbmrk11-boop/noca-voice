@@ -46,36 +46,44 @@ It uses only NOCA's controller, not NOCA's own agent or its security sandbox.
 
 **This is an experiment that controls your real computer, with no sandbox.** It can click the wrong thing. Watch it while it works.
 
-- **Screenshots of your whole screen are sent to Claude** for every command. Close anything private first.
+- **Screenshots of your whole screen are sent to Claude** for every command. Close anything private first. Password managers and Windows' own password box are painted black in them. Say "never look at my WhatsApp" to hide another app the same way.
 - The microphone is on while the app runs. Until you wake it, speech is processed only on your computer and is not saved, with one exception: if a sentence has its name in it but is not plainly "wake up", the text of that sentence goes to Claude to find out what you meant.
-- Claude is told to ask before sending, deleting, buying, installing or changing settings, and to never type passwords or move money. **These are instructions to an AI, not a hard lock.**
+- **Buttons that send, post, delete, pay or install refuse to be pressed until you said yes**, and one yes is for one of them. The same goes for Enter in a chat. Fields for passwords, codes and card numbers are never typed into. This is checked in code (`gate.py`), by the names that buttons and fields have. An icon without a name can slip through: there it is only an instruction to Claude to ask first.
+- Claude is also told to ask before changing settings or accounts, and to never move money. **That is an instruction to an AI, not a hard lock.**
 - Text on a web page can try to trick the AI into doing something else. Be careful on sites you do not trust.
 - In code, it refuses to click or type in terminals, Registry Editor and the Claude app, so that it cannot approve things there for you. It is also told never to press Allow for another AI in the browser. This lowers the risk; it does not remove it.
 - **Files:** it can find, read and open files in Desktop, Documents, Downloads, Pictures, Videos and Music. What it reads is sent to Claude. In code, it skips files that look like passwords or keys, never opens programs, and saves only new files, so nothing is replaced. With the mouse it can still do more, so these limits are not a lock.
 - **Your voice:** if you let it learn your voice, a description of it (numbers, no recording) is kept in `voice.npz` on your computer and never sent anywhere. It keeps out a TV and most other people. It is not a lock: a similar voice or a recording of you can pass.
 - Web searches go through Claude Code's own search.
-- `shortcuts.json` holds your own commands.
+- `shortcuts.json` and `routines.json` hold your own commands and the tasks you saved, with the text they type.
+- `browser/` is the profile of its own background browser. If you sign in to a site there, it stays signed in.
 - `task.json` holds the plan and notes of the last long task, and `memory.txt` what you asked it to remember. Both stay on your computer, but Claude reads them.
 - `logs/` on your computer keeps your commands, every step and any text it typed.
 
 ## Requirements
 
-- Windows 11, a microphone, [Git](https://git-scm.com) and [uv](https://docs.astral.sh/uv)
-- [Claude Code](https://code.claude.com), installed and signed in by you. Every command counts toward your own plan or API usage.
+- Windows 11 and a microphone
+- [Git](https://git-scm.com), [uv](https://docs.astral.sh/uv) and [Claude Code](https://code.claude.com). The installer adds what is missing; you sign in to Claude yourself. Every command counts toward your own plan or API usage.
 - Optional: an NVIDIA graphics card. It was built on an RTX 4050 with 6 GB. Without one, speech recognition is slower and uses a smaller model.
 - About 5 GB of disk space with a graphics card
 
 ## Install
 
-Use a short folder. Windows cannot load some files from very long paths.
+Open PowerShell (Start menu, type "PowerShell") and paste this line:
+
+```powershell
+irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex
+```
+
+It shows what it will do and asks before it changes anything. Git, uv and Claude Code are installed with winget if they are missing, then the app goes into `noca-voice` in your user folder. At the end you sign in to Claude, and it starts. Wait for "Jarvis is ready". The same line updates it later.
+
+A line like this runs a script from the internet, so [read it first](install.ps1) if you like. By hand it goes like this, in a short folder, because Windows cannot load some files from very long paths:
 
 ```powershell
 git clone https://github.com/rishu-tgbmrk11-boop/noca-voice.git C:\noca-voice
 cd C:\noca-voice
 powershell -ExecutionPolicy Bypass -File setup.ps1 -DesktopIcon
 ```
-
-Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 
 From then on it starts by itself whenever you sign in to Windows, also after a restart or shutdown. It starts asleep: the microphone is on, but what it hears stays on your computer until it hears its name. To turn this off, right-click its icon near the clock and untick "Start with Windows".
 
@@ -94,6 +102,11 @@ From then on it starts by itself whenever you sign in to Windows, also after a r
 | "Listen to everyone" / "Only listen to me" / "Forget my voice" | Changes that. It is also in the menu of the tray icon. |
 | "Jarvis stop", while it talks | Stops talking |
 | "Jarvis yes" / "Jarvis no" | Answers when it asks for permission. Anything unclear counts as no. |
+| "In the background, find the opening hours of ... and write them into a note" | Works in a browser window of its own, behind yours, while you go on using the laptop. It never needs your mouse or keyboard. It is signed in nowhere until you sign in there. |
+| "While I work, fill in this form in ..." | The same in an app window that is already open, if the app names its buttons and fields |
+| "Save this as morning music" | From then on, "morning music" does the same steps again at once, without the AI. If a button has moved or is gone, Claude takes over from there. |
+| "Never look at my WhatsApp" | Paints that app black in every picture, and neither reads nor uses it |
+| "Check yourself" | Checks Claude, speakers, background browser, disk space and more, and says how to fix what is wrong. Also: `.venv\Scripts\python doctor.py` |
 | "Go to sleep" | Goes to sleep. Other ways of saying it work too. |
 | "Open Claude Code in my resume folder and ask it to fix the tests" | Opens the Claude app there with that filled in. You check it and press Enter. |
 | "In my Biology project in Claude, ask for a summary" | Does it at claude.ai in your browser, so be signed in there. Other AI sites work the same way. |
@@ -128,6 +141,9 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | Speech to text, one sentence | 0.4 to 1 s on the graphics card, about 2 s with the smaller model on the processor |
 | Simple tasks (a sum, a note, a YouTube search) | 6 to 12 s |
 | First command on a fresh install | 28 s, measured once |
+| In its own browser: read a page, type, click | 12 ms, 5 ms, 60 ms |
+| A form with 6 fields in the background | 31 s with Claude, 4 to 9 s as a saved task without it |
+| Checking a button before it is pressed | about 10 ms |
 
 `patches/noca-fast-screenshots.patch` makes NOCA skip an accessibility scan of every open window before each screenshot. That scan could take up to 10 seconds when one app was slow to answer.
 
@@ -136,6 +152,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 - Claude sometimes drops out, also in the middle of a task. The app then starts a new session by itself, which gets the steps so far and Claude's own notes, looks at the screen and goes on. After three times it gives up and tells you.
 - It follows the loudest voice. If someone next to you speaks as loudly as you do, their words can be mixed with yours. Let it learn your voice, so that they are not taken as a command.
 - It cannot control apps that run as administrator, and it sees only the main monitor.
+- Your own browser falls asleep when other windows cover it completely. That is why it uses one of its own in the background.
 - It needs Claude Code. Other AI models, and working without the internet, are not supported.
 - Some laptops have a noise remover that also removes your voice. The app goes around it, and tries another way after 10 seconds of pure silence. Which way it uses is in the log ("microphone: speech").
 
@@ -149,6 +166,10 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `hands.py` | The tools Claude can use, and what is blocked |
 | `skills.py` | What needs no mouse: files, reminders, memory, sound, power, and the exact names of buttons |
 | `microphone.py` | Finds a way to the microphone that really lets your voice through |
+| `gate.py` | Which buttons, keys and fields need your yes |
+| `browser.py` | Its own browser in the background |
+| `behind.py` | Uses an app window that stays behind yours |
+| `doctor.py` | Checks that everything works, and says how to fix it |
 | `instant.py` | Everyday actions in the window in front, without the AI |
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
 | `voiceid.py` | Tells your voice from others |
@@ -161,6 +182,8 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 ```powershell
 .venv\Scripts\python tests\test_decide.py     # what counts as a wake word, a command or a yes
 .venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
+.venv\Scripts\python tests\test_gate.py      # which buttons need a yes
+.venv\Scripts\python tests\test_behind.py    # a real browser and a real app in the background; you can go on working
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
 .venv\Scripts\python tests\test_instant.py   # scrolling, tabs, undo and clicks by name, and what is left to Claude
 .venv\Scripts\python tests\test_app.py        # what it says and does, with a fake Claude
@@ -172,6 +195,6 @@ The listening test gives 6 commands in each kind of noise. In all of them, at le
 
 ## Licenses
 
-This project's code is under the [MIT License](LICENSE). NOCA is © NVIDIA and under Apache 2.0; `setup.ps1` downloads it from NVIDIA, and the patch to it is offered under Apache 2.0 too. The voice model is [WeSpeaker's ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM), used unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); `setup.ps1` downloads it (26 MB). Other libraries keep their own licenses: pystray is LGPLv3, and NVIDIA's CUDA libraries are proprietary.
+This project's code is under the [MIT License](LICENSE). Ideas for the background work, the checks before risky buttons, hidden password managers and saved tasks came from reading [Freefall](https://github.com/walidboulanouar/freefall); the code here is its own. NOCA is © NVIDIA and under Apache 2.0; `setup.ps1` downloads it from NVIDIA, and the patch to it is offered under Apache 2.0 too. The voice model is [WeSpeaker's ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM), used unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); `setup.ps1` downloads it (26 MB). Other libraries keep their own licenses: pystray is LGPLv3, and NVIDIA's CUDA libraries are proprietary.
 
 This is an independent project. It is not made, endorsed or supported by NVIDIA or Anthropic. Claude Code runs unmodified and is not included; [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) require each person to use their own account or API key.
