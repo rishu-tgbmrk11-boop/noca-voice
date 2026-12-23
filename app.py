@@ -272,9 +272,10 @@ class App:
         self.told_stranger, self.taken = 0, False
         self.mouse = takeover.TakeOver()
         self.looked = 0                 # when it last looked for reminders
+        self.progress = ""              # where a long task is, from Claude's own plan
         self.near = 0.0                 # how loud the user speaks
         self.quiet_since, self.patience = time.time(), 20
-        self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part, self.restart_controller), Voice()
+        self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part, self.restart_controller, self.trouble), Voice()
         self.clips, self.turn = queue.Queue(), threading.Lock()
         self.ears = ears.Ears(self.turn)
         self.voice.start()
@@ -689,8 +690,12 @@ class App:
     def start(self, command):
         self.taken, self.first_action, self.quiet_id = False, (self.agent.actions() + 1) // 2 * 2, time.time()
         self.state, self.line, self.halt = WORKING, "You: " + command, False
-        self.quiet_since, self.patience = time.time(), 20
+        self.quiet_since, self.patience, self.progress = time.time(), 20, ""
         threading.Thread(target=self.work, args=(command,), daemon=True).start()
+
+    def trouble(self):
+        """Claude dropped out in the middle of a task, and a new session goes on with it."""
+        self.line = "Claude dropped out. I'm picking the task up where it stopped..."
 
     def reassure(self):
         """During a long task, say now and then that it is still going on."""
@@ -698,7 +703,7 @@ class App:
             self.quiet_since = time.time()
         elif self.state == WORKING and time.time() - self.quiet_since > self.patience:
             self.patience, self.quiet_since = 60, time.time()
-            self.voice.say("Still working on it.")
+            self.voice.say(f"Still working. {self.progress}." if self.progress else "Still working on it.")
 
     def stop(self):
         self.halt = True
@@ -714,7 +719,12 @@ class App:
 
     def show_step(self, name, given):
         """Show what it is doing in the box on screen, instead of talking about it."""
-        if name == "do_steps":
+        if name == "plan":
+            parts, done = given.get("parts") or [], given.get("done") or 0
+            if isinstance(parts, list) and isinstance(done, int) and 0 <= done < len(parts):
+                self.progress = f"Step {done + 1} of {len(parts)}: {parts[done]}"
+                self.line = self.progress
+        elif name == "do_steps":
             self.line = f"Doing {len(given.get('steps') or [])} steps..."
         elif name in ("open_app", "open_website"):
             self.line = f"Opening {given.get('name') or given.get('url')}..."

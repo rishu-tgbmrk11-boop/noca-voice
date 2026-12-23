@@ -12,3 +12,4 @@ tests/sounds/
 reminders/
 memory.txt
 voice.npz
+task.json

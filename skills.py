@@ -3,7 +3,9 @@ Faster and more exact than clicking. hands.py offers these to Claude; app.py use
 import ctypes, datetime, difflib, html, json, os, re, subprocess, threading, time, uuid, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REMINDERS, MEMORY = os.path.join(HERE, "reminders"), os.path.join(HERE, "memory.txt")
+REMINDERS, MEMORY, PLAN = os.path.join(HERE, "reminders"), os.path.join(HERE, "memory.txt"), os.path.join(HERE, "task.json")
+# The actions that answer with a picture. If a message holds several, only the last one of these sends it.
+WITH_PICTURE = {"look", "wait", "click", "type_text", "press_keys", "scroll", "drag", "click_on", "do_steps", "open_app", "open_file", "open_website"}
 HIDE = subprocess.CREATE_NO_WINDOW
 
 
@@ -172,6 +174,32 @@ def cancel(words=""):
     for p, _ in gone:
         os.remove(p)
     return [r["text"] for _, r in gone]
+
+
+# ---- the plan of a long task, so that it survives an interruption ----
+def save_plan(parts, done, remember=""):
+    parts = [" ".join(str(p).split())[:120] for p in parts][:20]
+    if not parts:
+        raise ValueError("Give the parts of the task.")
+    p = {"time": time.time(), "parts": parts, "done": max(0, min(int(done), len(parts))), "remember": str(remember)[:2000]}
+    with open(PLAN + ".new", "w", encoding="utf-8") as f:
+        json.dump(p, f, ensure_ascii=False)
+    os.replace(PLAN + ".new", PLAN)
+    return p
+
+
+def plan_text(newer_than):
+    """The plan as Claude should read it, if it was written in the last so many seconds."""
+    try:
+        with open(PLAN, encoding="utf-8") as f:
+            p = json.load(f)
+        if time.time() - p["time"] > newer_than:
+            return ""
+        return (f"Your own plan from {time.strftime('%H:%M', time.localtime(p['time']))}, if it belongs to this task:\n"
+                + "".join(f"{'[done]' if i < p['done'] else '[open]'} {part}\n" for i, part in enumerate(p["parts"]))
+                + (f"Your notes: {p['remember']}\n" if p["remember"] else ""))
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
 
 
 # ---- memory: only what the user asked it to remember ----

@@ -1,5 +1,5 @@
 """The app without a microphone, a voice or Claude: what it says, shows and does. Run: .venv\\Scripts\\python tests\\test_app.py"""
-import faulthandler, json, os, queue, sys, threading, time
+import faulthandler, json, os, queue, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8")
 import numpy as np
@@ -61,7 +61,7 @@ def new(state=app.AWAKE, near=0.15):
     a = app.App.__new__(app.App)
     a.cfg, a.state, a.line, a.voice, a.agent = dict(app.DEFAULTS, sounds=False), state, "", Voice(), Agent()
     a.last, a.pending, a.near, a.told_asleep, a.ignored, a.halt, a.chiming, a.muted = 0, None, near, 0, 0, False, 0.0, False
-    a.looked = time.time() + 999
+    a.looked, a.progress = time.time() + 999, ""
     a.me, a.lesson, a.told_stranger, a.taken, a.mouse = Me(), None, 0, False, takeover.TakeOver()
     a.save = lambda k, v: a.cfg.update({k: v})
     a.quiet_since, a.patience, a.starting, a.server, a.turn = time.time(), 20, threading.Lock(), None, threading.Lock()
@@ -171,6 +171,8 @@ m.begin(0); m.look(0, (0, 0), 2)
 same("clicking Yes in its question is not taking over", (m.look(1, (500, 500), 2, True), m.look(2, (900, 0), 2), m.look(3.5, (900, 0), 2), m.look(4, (900, 0), 2)), (False,) * 4)
 a = new(app.WORKING); a.agent.stop = lambda: None; a.agent.answer = "Stopped."; a.take_over("test"); a.work("draw")
 same("then it says so", a.voice.said, ["You have the mouse. Say carry on when I should continue."])
+a = new(app.WORKING); a.show_step("plan", {"parts": ["find a video", "download it"], "done": 1}); a.quiet_since = time.time() - 21; a.reassure()
+same("a long task: says where it is", a.voice.said, ["Still working. Step 2 of 2: download it."])
 a = new(app.WORKING); a.quiet_since = time.time() - 21; a.reassure(); a.reassure()
 same("a long task: says once that it goes on", a.voice.said, ["Still working on it."])
 a = new(app.ASLEEP); app.core.asks_to_wake = lambda t, n: time.sleep(0.4) or False
@@ -195,7 +197,7 @@ class Claude(core.Agent):
                 q.put(json.dumps(m))
         threading.Thread(target=play, daemon=True).start()
     def cool(self): self.proc = None
-    def send(self, content): pass
+    def send(self, content): self.sent = getattr(self, "sent", []) + [content[-1]["text"]]
 
 
 from PIL import Image, ImageGrab
@@ -210,16 +212,39 @@ did = lambda t="ok", e=False: [(0, {"type": "user", "message": {"content": [{"ty
 end = lambda t: [(0, {"type": "result", "result": t, "num_turns": 1})]
 
 
-def claude(*scripts, broken=None):
+think = lambda seconds: [(0.2, {"type": "system", "subtype": "thinking_tokens"})] * int(seconds / 0.2)
+core.time.sleep = (lambda real: lambda s: real(min(s, 0.3)))(time.sleep)
+core.skills.PLAN = os.path.join(tempfile.mkdtemp(), "task.json")
+
+
+def claude(*scripts, broken=None, during=None, **limits):
     c = Claude("x", on_text=(heard := []).append, on_broken=broken)
-    c.SILENT, c.SILENT_HALFWAY, c.scripts = 0.6, 0.6, list(scripts)
-    return c.run("test"), heard
+    c.SILENT, c.SILENT_HALFWAY, c.SILENT_ACTING, c.SLOWEST, c.scripts = 0.6, 0.6, 5, 5, list(scripts)
+    vars(c).update(limits)
+    if during:
+        threading.Timer(0.2, during, (c,)).start()
+    return c.run("send the report"), heard, c
 
 
 same("a silent Claude is asked again", claude([(0, {"type": "system", "subtype": "init"})], text("Done.") + end("Done."))[0], "Done.")
 same("silent twice: it says so", "not responding" in claude([], [])[0], True)
-same("silent halfway: nothing is done twice", "halfway" in claude(act + did())[0], True)
+same("thinking for long is not silence", claude(think(1.6) + act + did() + think(1.6) + end("Done."))[0], "Done.")
+same("but not forever", "not responding" in claude(think(3), think(3), SLOWEST=1.2)[0], True)
 same("a slow action is not silence", claude(act + [(1.5, did()[0][1])] + end("Done."))[0], "Done.")
+core.skills.save_plan(["find the link", "download it"], 1, "the link is example.org/a")
+reply, _, c = claude(act + did(), text("Done.") + end("Done."), during=lambda c: c.add("make it blue"))
+same("a stall halfway: it goes on by itself", (reply, len(c.sent)), ("Done.", 3))
+told = c.sent[-1]
+same("and the new session knows the command, the steps, the notes and what you added",
+     [w in told for w in ("send the report", "- click {}", "[done] find the link", "[open] download it", "example.org/a", "make it blue", "Do not repeat")], [True] * 7)
+reply, _, c = claude(act + did("Not found", True) + [(0, {"type": "result", "result": "API Error: 529 overloaded"})], end("Done."))
+same("overloaded servers: the same", (reply, "(failed: Not found)" in c.sent[-1]), ("Done.", True))
+reply, _, c = claude(*[act + did()] * 4)
+same("it gives up after four sessions", ("Say carry on" in reply, len(c.sent)), (True, 4))
+reply, _, c = claude(act + did(), end("Done."), during=lambda c: c.stop(), SILENT_HALFWAY=1.5)
+same("stop also stops the going on", (reply, len(c.sent)), ("Stopped.", 1))
+c.scripts = [end("Fine.")]; c.cool(); c.run("carry on")
+same("later commands know what was done", [w in c.sent[-1] for w in ("Earlier command: send the report", "- click {}", "Spoken command now: carry on")], [True] * 3)
 same("a question during a task is answered at once", claude(text("I'm drawing the roof") + act + did() + text("Done.") + end("Done."))[1], ["I'm drawing the roof", "Done."])
 calls = []
 claude(act + did("Nothing was done: it had stopped and is being started again.", True) + end("Done."), broken=lambda: calls.append(1))

@@ -54,6 +54,7 @@ It uses only NOCA's controller, not NOCA's own agent or its security sandbox.
 - **Files:** it can find, read and open files in Desktop, Documents, Downloads, Pictures, Videos and Music. What it reads is sent to Claude. In code, it skips files that look like passwords or keys, never opens programs, and saves only new files, so nothing is replaced. With the mouse it can still do more, so these limits are not a lock.
 - **Your voice:** if you let it learn your voice, a description of it (numbers, no recording) is kept in `voice.npz` on your computer and never sent anywhere. It keeps out a TV and most other people. It is not a lock: a similar voice or a recording of you can pass.
 - Web searches go through Claude Code's own search.
+- `task.json` holds the plan and notes of the last long task, and `memory.txt` what you asked it to remember. Both stay on your computer, but Claude reads them.
 - `logs/` on your computer keeps your commands, every step and any text it typed.
 
 ## Requirements
@@ -82,6 +83,7 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "Jarvis, wake up" | Wakes up. So do "Jarvis, listen" and "Jarvis, can you hear me?". Its name alone does not: it then tells you that it is asleep. |
 | "Jarvis, wake up and open YouTube" | Wakes up and does it |
 | "Open YouTube", once it is awake | Plays a soft sound when it understood you, then does it |
+| "Find a video about robots, get its link and download it" | Makes a short plan, shows which step it is at, and tries other ways if one fails |
 | "What are you doing?", while it works | Tells you, and goes on |
 | "Make it blue instead", while it works | Changes the running task without starting over |
 | "Stop" | Stops the current task. F10, Esc twice, or simply moving the mouse while it works does the same. Say "carry on" to let it continue. |
@@ -123,7 +125,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 
 ## Known problems
 
-- Claude sometimes gives no answer at all. After 12 seconds the app tries once more, then tells you. The cause is not known yet.
+- Claude sometimes drops out, also in the middle of a task. The app then starts a new session by itself, which gets the steps so far and Claude's own notes, looks at the screen and goes on. After three times it gives up and tells you.
 - It follows the loudest voice. If someone next to you speaks as loudly as you do, their words can be mixed with yours. Let it learn your voice, so that they are not taken as a command.
 - It cannot control apps that run as administrator.
 - Some laptops have a noise remover that also removes your voice. The app goes around it, and tries another way after 10 seconds of pure silence. Which way it uses is in the log ("microphone: speech").

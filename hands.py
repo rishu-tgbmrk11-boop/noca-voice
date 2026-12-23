@@ -52,6 +52,8 @@ def tool(f):
     @functools.wraps(f)
     def counted(*a, **k):
         message = struct.unpack("2i", signals[20:28])[0]
+        if f.__name__ not in skills.WITH_PICTURE:
+            return f(*a, **k)
         turn[:] = message, turn[1] + 1 if turn[0] == message else 1
         return f(*a, **k)
     return mcp.tool()(counted)
@@ -802,6 +804,15 @@ def reminders(cancel: str = "") -> str:
         gone = skills.cancel("" if cancel.strip().lower() == "all" else cancel)
         return "Removed: " + "; ".join(gone) if gone else "None contained that."
     return "\n".join(f"{time.strftime('%a %d %b %H:%M', time.localtime(r['time']))} {'do' if r['do'] else 'say'}: {r['text']}" for _, r in skills.reminders()) or "None."
+
+
+@tool
+def plan(parts: list[str], done: int = 0, remember: str = "") -> str:
+    """Your notes for a task with several parts; the user sees the progress. parts: short, in order. done: how many are finished.
+    remember: everything you would need to go on after an interruption, such as links, names, file paths and choices you made.
+    Each call replaces the last one. Send it together with your next action, never alone."""
+    skills.save_plan(parts, done, remember)
+    return "Noted."
 
 
 @tool
