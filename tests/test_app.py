@@ -1,10 +1,11 @@
 """The app without a microphone, a voice or Claude: what it says, shows and does. Run: .venv\\Scripts\\python tests\\test_app.py"""
-import json, os, queue, sys, threading, time
+import faulthandler, json, os, queue, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8")
 import numpy as np
 import app, core, ears, takeover
 
+faulthandler.dump_traceback_later(60, exit=True)      # never hang
 bad, logs = 0, []
 app.log = core.log = lambda *a: logs.append(a)
 
@@ -24,6 +25,8 @@ def until(true, seconds=3):
 
 class Voice:
     text, hushed = "", False
+    class speaker:
+        close = staticmethod(lambda: None)
     def __init__(self): self.said = []
     def say(self, t, part=False): self.said.append(t.strip()) if t.strip() else None
     def hush(self): pass
@@ -57,7 +60,7 @@ app.core.controller_ready = lambda: True
 def new(state=app.AWAKE, near=0.15):
     a = app.App.__new__(app.App)
     a.cfg, a.state, a.line, a.voice, a.agent = dict(app.DEFAULTS, sounds=False), state, "", Voice(), Agent()
-    a.last, a.pending, a.near, a.told_asleep, a.ignored, a.halt = 0, None, near, 0, 0, False
+    a.last, a.pending, a.near, a.told_asleep, a.ignored, a.halt, a.chiming, a.muted = 0, None, near, 0, 0, False, 0.0, False
     a.looked = time.time() + 999
     a.me, a.lesson, a.told_stranger, a.taken, a.mouse = Me(), None, 0, False, takeover.TakeOver()
     a.save = lambda k, v: a.cfg.update({k: v})
@@ -125,15 +128,21 @@ def listens(sounds):
     def get(q, *k, **o):
         if q is not a.clips and q.empty(): raise Stop
         return real(q, *k, **o)
-    a.clips = queue.Queue(); queue.Queue.get = get
+    a.clips = queue.Queue(); queue.Queue.get = get; app.speaker.default_devices = lambda: ("s", "m")
     try: a.microphone()
     except Stop: pass
+    except RuntimeError: pass
     finally: queue.Queue.get = real
     return opened, a.voice.said
 same("a normal microphone", listens({"speech": 0.001, "raw": 0.001, "plain": 0.001}), (["speech"], []))
 same("a way that swallows everything", listens({"speech": 0, "raw": 0.001, "plain": 0}), (["speech", "raw"], []))
 opened, said = listens({"speech": 0, "raw": 0, "plain": 0})
 same("no sound anywhere: it says so", (opened, "no sound at all" in " ".join(said)), (["speech", "raw", "plain"], True))
+
+a = new(app.WORKING); stopped = []; a.agent.stop = lambda: stopped.append(1); hear(a, "Jarvis.")
+same("its name alone never stops a task", (stopped, a.state), ([], app.WORKING))
+a = new(); a.agent.answer = "Stopped."; hear(a, "Close this.")
+same('"stopped" is not said aloud, it would come back as "stop"', a.voice.said, ["Okay."])
 
 # whose voice it is
 a = new(); a.me.knows, a.me.like = True, 0.2; hear(a, "Open the bank website")

@@ -1,10 +1,10 @@
 """Voice agent as a tray app: tell it to wake up, give commands, tell it to go to sleep."""
-import difflib, faulthandler, json, os, queue, re, shutil, subprocess, sys, tempfile, threading, time, tkinter as tk
+import difflib, faulthandler, json, os, queue, re, shutil, subprocess, sys, threading, time, tkinter as tk
 from multiprocessing.connection import Listener
-import ctypes, ctypes.wintypes, io, wave, winsound
+import ctypes, ctypes.wintypes
 import numpy as np
 import sounddevice as sd
-import core, ears, hands, microphone, skills, takeover, voiceid
+import core, ears, hands, microphone, skills, speaker, takeover, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
@@ -120,8 +120,10 @@ def decide(state, text, name, asking=False):
         # Anything else said to it by name means no: "no" is easily misheard as "know"
         return ("no", "") if (named and rest) or STOP.match(rest) else ("ignore", "")
     if state == WORKING:
-        if STOP.match(rest) or (named and not rest):
+        if STOP.match(rest):
             return "stop", ""
+        if named and not without_name(text, name):      # only its name, perhaps misheard: never a reason to stop
+            return "wake", ""
         if wants_rest(rest):
             return "sleep", ""
         # Anything else joins the running task: a correction, an addition or a question
@@ -137,6 +139,8 @@ def decide(state, text, name, asking=False):
         return ("maybe wake", text.strip()) if named and rest and not wants_rest(rest) else ("ignore", "")
     if wants_rest(rest):
         return "sleep", ""
+    if STOP.match(rest):                # nothing is running
+        return "ignore", ""
     if named and (not rest or says_wake(text, name) or (starts_with_name(text, name) and is_calling(text, name))):  # already awake: it just answers
         return "wake", ""
     m = RENAME.match(rest)
@@ -191,6 +195,7 @@ class Voice(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.q, self.busy, self.cancel, self.quiet_until, self.text = queue.Queue(), False, False, 0, ""
+        self.speaker = speaker.Speaker()
         self.hushed = False             # told to be quiet: the rest of this answer is not spoken either
 
     def say(self, text, part=False):
@@ -214,26 +219,16 @@ class Voice(threading.Thread):
     LOUDNESS = 100                      # 0 in the tests
 
     def make(self, voice, text):
-        """The sentence as a sound file without silence around it. Returns its path and how many seconds it takes."""
+        """The sentence as sound, without silence around it."""
         import comtypes.client
         stream, kind = comtypes.client.CreateObject("SAPI.SpMemoryStream"), comtypes.client.CreateObject("SAPI.SpAudioFormat")
         kind.Type = 22                  # 22 kHz, 16 bit, mono
         stream.Format = kind
         voice.AudioOutputStream = stream
-        voice.Volume = self.LOUDNESS
         voice.Speak(text)
-        a = np.frombuffer(bytes(stream.GetData()), "<i2")
-        loud = np.nonzero(np.abs(a.astype("int32")) > 150)[0]
-        if len(loud):
-            a = a[max(0, loud[0] - 1000):loud[-1] + 2500]
-        elif self.LOUDNESS:
-            return None, 0
-        self.turns = getattr(self, "turns", 0) + 1
-        path = os.path.join(tempfile.gettempdir(), f"voice-agent-{os.getpid()}-{self.turns % 4}.wav")
-        with wave.open(path, "wb") as w:
-            w.setparams((1, 2, 22050, 0, "NONE", ""))
-            w.writeframes(a.tobytes())
-        return path, len(a) / 22050
+        a = np.frombuffer(bytes(stream.GetData()), "<i2").astype("float32") / 32768
+        loud = np.nonzero(np.abs(a) > 0.005)[0]
+        return a[max(0, loud[0] - 1000):loud[-1] + 2500] * self.LOUDNESS / 100 if len(loud) else a[:0]
 
     def run(self):
         import comtypes, comtypes.client
@@ -245,18 +240,18 @@ class Voice(threading.Thread):
             # Sentences of one answer follow each other, and the microphone may hear several of them.
             self.text = (self.text + " " + text if time.time() < self.quiet_until + 2 else text)[-1500:]
             try:
-                path, seconds = self.make(voice, text)
-                if path and not self.cancel:
+                sound = self.make(voice, text)
+                if not self.cancel:
                     # Played by ourselves: Windows' own voice says it is finished only two seconds after the last word,
                     # and never, if it is told to stop more than once.
-                    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-                    end = time.time() + seconds
-                    while time.time() < end and not self.cancel:
+                    self.speaker.play(sound)
+                    end = time.time() + len(sound) / speaker.RATE + 3       # never wait forever
+                    while self.speaker.sounding() and time.time() < end and not self.cancel:
                         time.sleep(0.02)
-                    if self.cancel:
-                        winsound.PlaySound(None, winsound.SND_PURGE)
+                    self.speaker.stop()
             except Exception as e:
-                log("ERROR", f"voice: {e}")
+                log("ERROR", f"voice: {type(e).__name__} {e}")
+                self.speaker.close()
             self.quiet_until = time.time() + 0.4
             self.busy = False
 
@@ -269,6 +264,7 @@ class App:
                 self.cfg.update(json.load(f))
         self.state, self.line, self.muted = ASLEEP, "Starting...", False
         self.told_asleep = 0
+        self.chiming = 0.0              # until when the microphone hears our own soft sound
         self.ignored = 0                # how often it heard words while asleep that were not for it
         self.last, self.server, self.pending = time.time(), None, None
         self.starting = threading.Lock()
@@ -313,20 +309,26 @@ class App:
 
     def chime(self):
         """A soft sound the moment a command was understood, so you know it heard you before it answers."""
-        if not self.cfg["sounds"]:
+        if not self.cfg["sounds"] or self.voice.talking():
             return
-        t = np.arange(int(RATE * 0.12)) / RATE
+        t = np.arange(int(speaker.RATE * 0.12)) / speaker.RATE
         tone = 0.12 * np.sin(2 * np.pi * np.where(t < 0.05, 660, 990) * t) * np.minimum(1, np.minimum(t, t[::-1]) / 0.01)
-        f = io.BytesIO()
-        with wave.open(f, "wb") as w:
-            w.setparams((1, 2, RATE, 0, "NONE", ""))
-            w.writeframes((tone * 32767).astype("<i2").tobytes())
-        threading.Thread(target=winsound.PlaySound, args=(f.getvalue(), winsound.SND_MEMORY), daemon=True).start()
+
+        def play():
+            self.chiming = time.time() + 2      # opening the line may take a moment
+            try:
+                self.voice.speaker.play(tone)
+                while self.voice.speaker.sounding():
+                    time.sleep(0.01)
+            except Exception as e:
+                log("ERROR", f"sound: {e}")
+            self.chiming = time.time() + 0.25
+        threading.Thread(target=play, daemon=True).start()
 
     def hear(self, audio, good, once=False):
         # Silence at both ends, and no silence filter: that filter cut off a name said right at the start.
         pad = np.zeros(RATE // 2, "float32")
-        audio = audio * min(20.0, 0.5 / max(1e-4, float(np.abs(audio).max())))      # some microphones are very quiet
+        audio = audio * min(6.0, max(1.0, 0.3 / max(1e-4, float(np.abs(audio).max()))))     # some microphones are quiet; more would turn hiss into words
         audio = np.concatenate([pad, audio, pad])
         if not get_speech_timestamps(audio, VadOptions(threshold=0.4, min_speech_duration_ms=120)):
             return ""                   # no human voice in it
@@ -345,11 +347,16 @@ class App:
 
     def microphone(self):
         """Listen all the time, also while the app works or talks, and queue the clips of speech."""
-        failed, way, silent = 0, 0, set()       # silent: the ways that gave no sound at all
+        failed, way, silent, devices = 0, 0, set(), ()       # silent: the ways that gave no sound at all
         while True:
             name = microphone.WAYS[way]
             try:
-                blocks, alive = queue.Queue(), microphone.Alive()
+                blocks, alive, looked = queue.Queue(), microphone.Alive(), 0
+                if devices is None:             # only this makes the sound system see what is connected now
+                    self.voice.speaker.close()
+                    sd._terminate()
+                    sd._initialize()
+                devices = speaker.default_devices()
                 with microphone.open_stream(name, blocks.put):
                     self.ears = ears.Ears(self.turn)
                     log("APP", f"microphone: {name}")
@@ -368,6 +375,14 @@ class App:
                                 break           # try the next way
                             self.line = "Your microphone gives no sound at all. Is it switched off or muted?"
                             self.voice.say("I can't hear anything. Your microphone gives no sound at all.")
+                        looked += 1
+                        if looked % 150 == 0 and speaker.default_devices() != devices:      # about every 5 seconds
+                            log("APP", "another microphone or speaker was connected")
+                            devices, way = None, -1
+                            silent.clear()
+                            break
+                        if time.time() < self.chiming:      # our own soft sound must not count as somebody speaking
+                            block = np.zeros_like(block)
                         talking = self.voice.talking()
                         # Asleep or asking for permission, it must never react to its own voice saying the name or "yes",
                         # and never learn its own voice instead of the user's.
@@ -386,11 +401,7 @@ class App:
                     self.line = "I can't use the microphone. Is it plugged in, and allowed in Windows Settings > Privacy > Microphone?"
                 way = (way + 1) % len(microphone.WAYS)
                 time.sleep(0.2 if failed < len(microphone.WAYS) else 3)
-                try:                            # otherwise it never sees a microphone that was plugged in later
-                    sd._terminate()
-                    sd._initialize()
-                except Exception as e:
-                    log("ERROR", f"sound system: {e}")
+                devices = None                  # otherwise it never sees a microphone that was plugged in later
 
     # ---- deciding ----
     def brain(self):
@@ -420,6 +431,7 @@ class App:
         while True:
             self.reassure()
             self.due()
+            self.keep_line_open()
             try:
                 speech = self.clips.get(timeout=1)
             except queue.Empty:
@@ -518,7 +530,7 @@ class App:
         elif action == "stop":
             self.stop()
         elif action == "wake":
-            if self.state == AWAKE:     # the command often follows at once: do not talk over it
+            if self.state != ASLEEP:    # the command often follows at once: do not talk over it
                 self.line = "Listening..."
                 self.chime()
             else:
@@ -719,6 +731,17 @@ class App:
             self.voice.say("Yes?")
         threading.Thread(target=self.agent.warm, daemon=True).start()
 
+    def keep_line_open(self):
+        """Answers start almost a second sooner when the line to the speakers is already open."""
+        try:
+            if self.state != ASLEEP:
+                self.voice.speaker.open()
+            elif self.voice.speaker.stream is not None and not self.voice.talking() and time.time() - self.last > 20:
+                self.voice.speaker.close()
+        except Exception as e:
+            log("ERROR", f"speakers: {e}")
+            time.sleep(1)
+
     def sleep(self, quiet=False):
         threading.Thread(target=self.agent.cool, daemon=True).start()
         self.lesson = None
@@ -768,7 +791,9 @@ class App:
                 self.line = f'I heard "{command[:120]}", but it did not sound like a command.'
             return
         self.state, self.line, self.last = AWAKE, reply, time.time() + min(len(reply), 500) / 14
-        self.voice.say(left, part=reply != "Stopped." and not self.taken)
+        if left == "Stopped.":
+            left = "Okay."              # "stopped" comes back through the microphone as a new "stop"
+        self.voice.say(left, part=left != "Okay." and not self.taken)
 
     def quick(self, command):
         """Plain "open <app>" is done at once without the AI. Returns what to say, or None."""

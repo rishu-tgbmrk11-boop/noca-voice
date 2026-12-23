@@ -138,6 +138,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `hands.py` | The tools Claude can use, and what is blocked |
 | `skills.py` | What needs no mouse: files, reminders, memory, sound, power, and the exact names of buttons |
 | `microphone.py` | Finds a way to the microphone that really lets your voice through |
+| `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
 | `voiceid.py` | Tells your voice from others |
 | `takeover.py` | Notices that you took the mouse |
 | `credentials.py` | Makes a private certificate and token for the controller, which listens only on `127.0.0.1` |

@@ -25,7 +25,7 @@ CASES = [
     (AWAKE, "Okay, go and sleep.", "sleep"), (AWAKE, "You sleep, you sleep. I will tell you when to wake up.", "sleep"),
     (AWAKE, "so jao", "sleep"), (AWAKE, "Jarvis, go to sleep, it's sleeping time", "sleep"), (AWAKE, "don't go to sleep", "run"), (AWAKE, "Put the laptop to sleep", "run"), (AWAKE, "how do I sleep better", "run"),
     (AWAKE, "go back", "run"), (AWAKE, "Open Notepad", "run"), (AWAKE, "Thank you so much. Thank you.", "ignore"),
-    (AWAKE, "Change your name to Nova", "rename"), (WORKING, "stop", "stop"), (WORKING, "Jarvis stop", "stop"),
+    (AWAKE, "Change your name to Nova", "rename"), (WORKING, "stop", "stop"), (WORKING, "Jarvis stop", "stop"), (WORKING, "Jarvis.", "wake"), (WORKING, "Jarvis, Jarvis,", "wake"), (AWAKE, "Stop.", "ignore"),
     (WORKING, "make it red instead", "add"), (WORKING, "Jarvis, also add a door", "add"),
     (WORKING, "thank you", "ignore"), (WORKING, "okay go to sleep", "sleep"), (WORKING, "you can sleep now", "sleep"),
 ]
