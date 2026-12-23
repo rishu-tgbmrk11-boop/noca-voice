@@ -3,7 +3,7 @@ import faulthandler, json, os, queue, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8")
 import numpy as np
-import app, core, ears, takeover
+import app, core, ears, takeover, usage
 
 faulthandler.dump_traceback_later(60, exit=True)      # never hang
 bad, logs = 0, []
@@ -44,7 +44,7 @@ class Me:
 
 class Agent:
     told_user, told, answer = "", [], "Done."
-    def __init__(self): self.ran, self.added = [], []
+    def __init__(self): self.ran, self.added, self.meter = [], [], usage.Meter()
     def warm(self): pass
     def cool(self): pass
     def stop(self): pass
@@ -237,6 +237,7 @@ class Claude(core.Agent):
             stdin, pid = open(os.devnull, "w"), 0
             def poll(self): return None
         self.proc = P()
+        self.meter.connected()
         def play(q=self.lines):
             for wait, m in script:
                 time.sleep(wait)
@@ -295,6 +296,47 @@ same("a question during a task is answered at once", claude(text("I'm drawing th
 calls = []
 claude(act + did("Nothing was done: it had stopped and is being started again.", True) + end("Done."), broken=lambda: calls.append(1))
 same("a stopped controller is started again", calls, [1])
+# how much a command used: only from what Claude Code reports anyway
+def limit(five, week=52, again=9e9):
+    return [(0, {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"five_hour": {"utilization": five / 100, "resetsAt": again}, "seven_day": {"utilization": week / 100, "resetsAt": 9e9}}}})]
+paid = lambda t, dollars: [(0, {"type": "result", "result": t, "num_turns": 1, "total_cost_usd": dollars})]
+_, _, c = claude(text("a") + act + limit(20) + did() + text("b") + act + limit(23) + did() + text("Done.") + limit(27) + paid("Done.", 1.5))
+same("what a command used", (c.meter.asked("How much did that use?"), round(c.meter.cost, 2)), ("About 7 percent of your 5-hour limit. 27 percent of it is used now.", 1.5))
+def more(*script):
+    for wait, m in script: c.lines.put(json.dumps(m, separators=(",", ":")))
+    return c.run("next")
+more(*text("a") + act + did() + text("b") + act + limit(28) + did() + text("Done.") + paid("Done.", 1.9))
+same("the next one in the same session counts from there", (c.meter.last, round(c.meter.cost, 2)), ("About 1 percent of your 5-hour limit. 28 percent of it is used now.", 0.4))
+more(*text("Hi.") + limit(40) + paid("Hi.", 1.91))
+same("what other chats used meanwhile is not counted", c.meter.last, "Less than 1 percent of your 5-hour limit. 40 percent of it is used now.")
+more(*text("IGNORE") + paid("IGNORE", 1.92))
+same("words that were no command do not replace it", c.meter.last, "Less than 1 percent of your 5-hour limit. 40 percent of it is used now.")
+more(*text("a") + act + did() + text("b") + limit(2, again=9.1e9) + paid("Done.", 1.93))
+same("the limit started again during a command", c.meter.last, "I can't tell exactly. 2 percent of it is used now.")
+c.scripts = [text("a") + act + limit(5) + did() + text("b") + limit(6) + paid("Done.", 0.25)]; c.cool(); c.run("next")
+same("a new session", (c.meter.last, round(c.meter.cost, 2)), ("About 1 percent of your 5-hour limit. 6 percent of it is used now.", 0.25))
+_, _, c = claude(text("Done.") + paid("Done.", 0.123))
+same("without a plan: what it cost", c.meter.last, "That was worth about 12 cents.")
+for odd in (None, {}, [], {"unifiedWindows": 3}, {"unifiedWindows": {"five_hour": None}}, {"unifiedWindows": {"five_hour": {"utilization": "x"}}}, {"rateLimitType": "five_hour"}):
+    same(f"a report that looks different does no harm: {odd}", usage.read(odd), {})
+same("nor does an answer without numbers", claude(text("Done.") + [(0, {"type": "rate_limit_event"})] + end("Done."))[0], "Done.")
+m = usage.Meter()
+same("asked too early", m.asked("how much did that use"), "I have not done anything with Claude yet.")
+m.last, m.limits = "LAST", {"five_hour": (29, 9e9), "seven_day": (52, 9e9)}
+for t in ("How much did that use?", "how much percentage did my last command use", "How much credits did my last command use?", "how much % my last command used", "how many tokens did that take", "bro how much did you use"):
+    same(t, m.asked(t), "LAST")
+for t in ("how much limit is left", "what's my usage", "How much of my 5-hour limit is left?"):
+    same(t, "29 percent" in (m.asked(t) or ""), True)
+for t in ("how much does it cost", "how much battery is left", "how much storage is used", "what is the limit", "what is 20 percent of 50", "open the task"):
+    same(t + ": not about this", m.asked(t), None)
+same("asked in other words, Claude knows it", ("LAST" in m.note("mera kitna limit gaya"), m.note("open Paint")), (True, ""))
+m.limits = {"five_hour": (29, 5), "seven_day": (52, 9e9)}
+same("an old report is not read out as if it were new", m.now(), "Your 5-hour limit has started again since my last command. For the week it is 52 percent.")
+a = new(); a.agent.meter.last = "LAST"; hear(a, "Jarvis, how much did that use?"); hear(a, "How much did that use?")
+same("answered at once, without Claude, also twice", (a.agent.ran, a.voice.said), ([], ["LAST", "LAST"]))
+app.instant.do = lambda c: ("Scrolled", True); hear(a, "scroll down"); app.instant.do = lambda c: None; hear(a, "How much did that use?")
+same("a command without Claude used nothing", a.voice.said[-1], "Nothing. I did that without Claude.")
+
 # An action that hangs. Claude Code goes on reporting every now and then that it is "still running".
 hang = [(0, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "1", "name": "mcp__hands__open_app", "input": {"name": "Unity Hub"}}]}})]
 running = [(0.2, {"type": "tool_progress", "tool_use_id": "1"})] * 40

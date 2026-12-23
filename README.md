@@ -103,6 +103,7 @@ Then open **Voice Agent** on your Desktop and wait for "Jarvis is ready".
 | "Remind me at 5 to call Dad", "Play lofi music in 10 minutes" | Says it, or does it, at that time. The laptop and the app must be on. |
 | "Remember that my sister's name is Anita" / "Forget that" | Keeps it for later sessions in `memory.txt` |
 | "Set a timer for 10 minutes", "Volume to 40", "Pause", "How much battery is left?" | Done at once, without the AI |
+| "How much did that use?", "How much limit is left?" | Tells you what the last command took of your 5-hour Claude limit. Other Claude chats running at the same time count too |
 | "Make the screen darker", "Lock the laptop", "Restart" | Does it. It always asks before a restart or shutdown. |
 | "Change your name to Nova" | Renames itself |
 
@@ -150,6 +151,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
 | `voiceid.py` | Tells your voice from others |
 | `takeover.py` | Notices that you took the mouse |
+| `usage.py` | Counts how much of your Claude limit a command used |
 | `credentials.py` | Makes a private certificate and token for the controller, which listens only on `127.0.0.1` |
 
 ## Tests

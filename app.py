@@ -866,19 +866,24 @@ class App:
         """Plain "open <app>" is done at once without the AI. Returns what to say, or None."""
         began, start = time.time(), split_name(command, self.cfg["name"])[1]
         try:
-            did = instant.do(start)
-            if did:
+            asked = self.agent.meter.asked(start)
+            did = None if asked else instant.do(start)
+            if asked:
+                said = asked
+            elif did:
                 said, self.wordless = did[0], not did[1]
             else:
                 said = skills.quick(start) or hands.quick_open(start)
         except Exception as e:          # then Claude does it
             log("ERROR", f"without the AI: {type(e).__name__} {e}")
-            said = None
+            said = asked = None
         if said:
             log("YOU", command)
             log("AGENT", said + "  (without the AI)")
             log("TIME", f"{time.time() - began:.1f}s\n")
             self.agent.told.append(f"{command} -> {said}")
+            if not asked:
+                self.agent.meter.without_claude()
         return said
 
     def restart_controller(self):

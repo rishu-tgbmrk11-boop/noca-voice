@@ -1,7 +1,7 @@
 """Starts NOCA's computer controller and runs commands with Claude Code. Used by app.py."""
 import argparse, base64, ctypes, io, json, mmap, os, queue, re, ssl, struct, subprocess, sys, threading, time, uuid
 import httpx
-import skills
+import skills, usage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CTRL = os.path.join(HERE, "noca", "controllers")
@@ -121,6 +121,7 @@ class Agent:
         self.proc, self.lines, self.pictures, self.told = None, None, 0, []
         self.busy, self.stopped, self.waiting = False, False, set()
         self.lock = threading.RLock()
+        self.meter = usage.Meter()
         self.signals = mmap.mmap(-1, 32 + 320 * 180 * 3, tagname="noca-voice-hands-5")      # read by hands.py
 
     def signal(self, running=None, stop=0, new=0, front=None):
@@ -160,6 +161,7 @@ class Agent:
             self.proc = subprocess.Popen(args, cwd=HERE, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", creationflags=HIDE)
             self.lines, self.pictures, self.fresh = queue.Queue(), 0, True
+            self.meter.connected()
 
             def read(p=self.proc, q=self.lines):
                 for line in p.stdout:
@@ -223,6 +225,7 @@ class Agent:
         """Carry out a command. If Claude drops out on the way, a new session goes on where the old one stopped."""
         log("YOU", command)
         self.began, self.turns = time.time(), 0
+        self.meter.begin()
         with self.lock:
             self.busy, self.stopped = True, False
             self.steps, self.said = [], []      # what Claude did, and what the user said meanwhile
@@ -249,7 +252,8 @@ class Agent:
             reply = "Please sign in to Claude Code first: open a terminal, type claude, and follow the steps."
         self.seconds = time.time() - self.began
         log("AGENT", reply)
-        log("TIME", f"{self.seconds:.1f}s, {self.turns} turns\n")
+        used = self.meter.finish(reply.strip(" .") not in ("IGNORE", "SLEEP"))
+        log("TIME", f"{self.seconds:.1f}s, {self.turns} turns{', ' + used if used else ''}\n")
         if reply.strip(" .") != "IGNORE":
             self.history.append((command, reply, self.done_so_far(1200)))
         return reply
@@ -278,7 +282,7 @@ class Agent:
                 past += f"Earlier command: {c}\nOutcome: {r}\n" + (f"What you did for it:\n{did}" if did and (c, r, did) == self.history[-1] else "")
             past += skills.plan_text(3600) if past else ""
         already = "".join(f"Already done without you: {t}\n" for t in self.told)
-        return past + already + now + "Spoken command now: " + command + "".join(f"\nThe user also said: {w}" for w in self.said)
+        return past + already + self.meter.note(command) + now + "Spoken command now: " + command + "".join(f"\nThe user also said: {w}" for w in self.said)
 
     def attempt(self, command, attempt):
         """One session's work on the command. Returns (reply, what went wrong or None)."""
@@ -351,6 +355,7 @@ class Agent:
                 self.count_actions(e)
                 if e.get("type") == "message_start":
                     writing, self.told_user = "", ""
+                    self.meter.replying()
                 elif e.get("type") == "content_block_delta" and e["delta"].get("type") == "text_delta":
                     writing += e["delta"]["text"]
                 if e.get("type") in ("content_block_delta", "content_block_stop") and writing and not writing.startswith("API Error"):
@@ -389,8 +394,11 @@ class Agent:
                                 self.steps[place] += f" (failed: {str(err)[:120]})"
                             if "is being started again" in str(err):
                                 self.on_broken()
+            elif kind == "rate_limit_event":
+                self.meter.report(m.get("rate_limit_info"))
             elif kind == "result":
                 answered = True
+                self.meter.result(m)
                 acting.clear()
                 reply = m.get("result") or "It ended without an answer: " + str(m.get("subtype"))
                 self.turns += m.get("num_turns") or 0
