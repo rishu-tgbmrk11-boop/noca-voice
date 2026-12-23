@@ -1,5 +1,5 @@
 """MCP tools that let Claude see and use this desktop through NOCA's computer controller."""
-import ctypes, difflib, io, json, mmap, os, re, ssl, struct, subprocess, threading, time
+import ctypes, difflib, functools, io, json, mmap, os, re, ssl, struct, subprocess, threading, time
 from ctypes import wintypes
 from urllib.parse import quote
 from multiprocessing.connection import Client
@@ -32,11 +32,30 @@ mcp = FastMCP("hands")
 
 # Shared with core.py: [is a command running, how often "stop" was said, how often new words came in,
 #                       how many commands so far, the window in front when this command's picture was taken]
-signals = mmap.mmap(-1, 20, tagname="noca-voice-hands")
+#                     and then: [which message of Claude this is, how many actions it holds]
+signals = mmap.mmap(-1, 28, tagname="noca-voice-hands-2")
 
 
 def signal():
     return struct.unpack("5i", signals[:20])
+
+
+turn = [0, 0]                     # Claude's message being carried out, and how many of its actions were started
+
+
+def tool(f):
+    """An action Claude can use. Counts them, to know whether more of the same message are waiting."""
+    @functools.wraps(f)
+    def counted(*a, **k):
+        message = struct.unpack("2i", signals[20:28])[0]
+        turn[:] = message, turn[1] + 1 if turn[0] == message else 1
+        return f(*a, **k)
+    return mcp.tool()(counted)
+
+
+def more_waiting():
+    message, actions = struct.unpack("2i", signals[20:28])
+    return turn[0] == message and actions > turn[1]
 
 
 def check(began):
@@ -70,9 +89,21 @@ def grab():
     return ImageGrab.grab(include_layered_windows=True)
 
 
+shown = [None, 0]                 # the last picture sent from here, and during which command
+
+
 def picture(im):
+    """What Claude gets back. Each picture makes its answer over a second slower, so only send one that tells it something."""
     seen[:] = signal()[3], u32.GetForegroundWindow() or 0
+    if more_waiting():
+        return "Done. The picture comes with the last action of this message."
     im = im.resize((WIDTH, round(im.height / scale)))
+    # A new command brings its own picture of the screen, so an older one no longer counts.
+    if shown[0] is not None and shown[1] == signal()[3] and shown[0].size == im.size:
+        # Strict on purpose: even a small tick box counts as a change.
+        if sum(ImageChops.difference(shown[0].convert("L"), im.convert("L")).histogram()[25:]) <= 12:
+            return "Done. The screen looks exactly the same as in the last picture."
+    shown[:] = im, signal()[3]
     out = io.BytesIO()
     im.save(out, "JPEG", quality=70)
     return Image(data=out.getvalue(), format="jpeg")
@@ -217,15 +248,33 @@ def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="l
         raise ValueError("Unknown step: " + str(kind))
 
 
-@mcp.tool()
-def look() -> Image:
+@tool
+def look():
     """Take a screenshot. All x,y values in other tools are pixels in this 1280-wide image."""
     with lock:
-        return picture(grab())
+        end, answer = time.time() + 2, picture(grab())
+        while isinstance(answer, str) and not more_waiting() and time.time() < end:
+            time.sleep(0.2)             # nothing new yet: something may be loading
+            answer = picture(grab())
+        return answer
 
 
-@mcp.tool()
-def click(x: float, y: float, button: str = "left", count: int = 1) -> Image:
+@tool
+def wait(seconds: float = 5):
+    """Wait for something slow, such as an app or page that is loading. Ends early once the screen changes and settles."""
+    began = signal()
+    with lock:
+        end, first = time.time() + max(1, min(seconds, 20)), grab().convert("L").resize((320, 180))
+        while time.time() < end:
+            check(began)
+            time.sleep(0.3)
+            if sum(ImageChops.difference(first, grab().convert("L").resize((320, 180))).histogram()[12:]) > 1200:
+                break
+        return picture(settled(0.3, max(0.5, min(4, end - time.time()))))
+
+
+@tool
+def click(x: float, y: float, button: str = "left", count: int = 1):
     """Click at x,y (button left/right/middle, count 2 = double, 3 = triple click). Returns the new screen."""
     began = signal()
     with lock:
@@ -234,8 +283,8 @@ def click(x: float, y: float, button: str = "left", count: int = 1) -> Image:
         return picture(settled())
 
 
-@mcp.tool()
-def type_text(text: str) -> Image:
+@tool
+def type_text(text: str):
     """Enter text of any length, including new lines, at the cursor. It is pasted in one go."""
     began = signal()
     with lock:
@@ -244,8 +293,8 @@ def type_text(text: str) -> Image:
         return picture(settled(0.1))
 
 
-@mcp.tool()
-def press_keys(keys: list[str]) -> Image:
+@tool
+def press_keys(keys: list[str]):
     """Press one key or a shortcut, e.g. ["enter"] or ["ctrl","s"]."""
     began = signal()
     with lock:
@@ -254,8 +303,8 @@ def press_keys(keys: list[str]) -> Image:
         return picture(settled())
 
 
-@mcp.tool()
-def scroll(x: float, y: float, direction: str, amount: int = 5) -> Image:
+@tool
+def scroll(x: float, y: float, direction: str, amount: int = 5):
     """Scroll up/down/left/right with the pointer at x,y."""
     began = signal()
     with lock:
@@ -264,8 +313,8 @@ def scroll(x: float, y: float, direction: str, amount: int = 5) -> Image:
         return picture(settled())
 
 
-@mcp.tool()
-def drag(x1: float, y1: float, x2: float, y2: float) -> Image:
+@tool
+def drag(x1: float, y1: float, x2: float, y2: float):
     """Drag from x1,y1 to x2,y2."""
     began = signal()
     with lock:
@@ -274,8 +323,8 @@ def drag(x1: float, y1: float, x2: float, y2: float) -> Image:
         return picture(settled())
 
 
-@mcp.tool()
-def do_steps(steps: list[dict]) -> Image:
+@tool
+def do_steps(steps: list[dict]):
     """Do up to 30 steps in a row and get one screenshot at the end. Much faster than separate calls.
     Use it when every step can already be decided from the current screen, e.g. click a field, type, press enter,
     or draw a whole shape with many drags.
@@ -394,8 +443,8 @@ def quick_open(command):
     return None
 
 
-@mcp.tool()
-def open_app(name: str) -> Image:
+@tool
+def open_app(name: str):
     """Open an installed app by its Start menu name, or bring it to the front if it is already open.
     Check the screenshot to see what opened."""
     if "claude" in name.lower():
@@ -462,7 +511,7 @@ def find_folder(name, among=None):
 CLAUDE_WEB = "For Claude's chats and projects, use claude.ai in the browser. For a folder on this laptop, use open_claude_code."
 
 
-@mcp.tool()
+@tool
 def open_claude_code(folder: str, command: str = "") -> str:
     """Open Claude Code on a folder of this laptop (a name or full path) with the command filled in.
     Not for Projects in Claude's chat section: those are at https://claude.ai/projects in the browser.
@@ -476,8 +525,8 @@ def open_claude_code(folder: str, command: str = "") -> str:
     return f"Asked the Claude app to open in {path}. Tell the user to check the folder and command, then press Enter."
 
 
-@mcp.tool()
-def open_website(url: str) -> Image:
+@tool
+def open_website(url: str):
     """Open an http(s) address in the default browser."""
     if not url.lower().startswith(("https://", "http://")):
         raise ValueError("Only http(s) addresses are allowed.")
@@ -495,7 +544,7 @@ def open_website(url: str) -> Image:
         return picture(settled(1.5, 4))
 
 
-@mcp.tool()
+@tool
 def ask_permission(action: str) -> str:
     """Show the user a Yes/No popup. Required before anything risky or hard to undo."""
     began = signal()

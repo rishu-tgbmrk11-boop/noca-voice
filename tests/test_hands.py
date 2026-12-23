@@ -23,7 +23,7 @@ class U:
     def WindowFromPoint(s,p):return front[0]
     def GetAncestor(s,h,n):return h
 h.api,h.u32,h.owner,h.clipboard,h.settled,h.grab=Api(),U(),lambda w:owners[w],lambda n=None:None,lambda *a:h.ImageGrab.Image.new('RGB',(1920,1080)),lambda:h.ImageGrab.Image.new('RGB',(1920,1080))
-h.mmap=None;h.signals=bytearray(20);h.time.sleep=lambda s:None
+h.mmap=None;h.signals=bytearray(28);h.time.sleep=lambda s:None
 def cmd(f,run=1,stops=0,new=0,c=[0]):c[0]+=1;h.signals[:20]=struct.pack('5i',run,stops,new,c[0],f);h.state=None
 bad=0
 def t(name,f,ok,n):
@@ -65,4 +65,13 @@ same('Claude link',opened,['claude://code/new?q=submit%20one%20alpha%20%26%20sto
 opened.clear();cmd(111,run=0);t('stopped: Claude is not opened',lambda:h.open_claude_code('noca voice','x'),False,0)
 cmd(111);t('the Claude app itself stays blocked',lambda:h.open_app('Claude'),False,0);same('nothing else opened',opened,[])
 owners[444]='claude.exe';front[0]=444;cmd(444);t('clicking in Claude stays blocked',lambda:h.click(5,5),False,0);t('typing in Claude stays blocked',lambda:h.type_text('a'),False,0)
+front[0]=111;screen=[h.ImageGrab.Image.new('RGB',(1920,1080),'white')];h.settled=lambda *a:screen[0];h.grab=lambda:screen[0]
+def message(n,c=[50]):c[0]+=1;h.signals[20:28]=struct.pack('2i',c[0],n)
+def kind(x):return 'picture' if not isinstance(x,str) else 'same' if 'same' in x else 'later'
+cmd(111);message(3);h.shown[0]=None
+same('three clicks, one picture',[kind(h.click(5,5)) for _ in range(3)],['later','later','picture'])
+message(1);same('nothing changed',kind(h.click(5,5)),'same')
+d=screen[0]=screen[0].copy();d.paste('black',(300,300,318,318));message(1);same('a small tick box is a change',kind(h.click(5,5)),'picture')
+cmd(111);message(1);same('new command: never compared with an older picture',kind(h.click(5,5)),'picture')
+message(0);d=screen[0]=d.copy();d.paste('red',(0,0,99,99));same('count unknown: send a picture',kind(h.click(5,5)),'picture')
 print('FAILED' if bad else 'all pass');os._exit(bad)

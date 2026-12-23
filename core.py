@@ -10,6 +10,7 @@ PROMPT = """You operate the user's Windows 11 laptop from spoken commands, using
 - Speech recognition makes mistakes: infer the obvious meaning. If it is truly unclear, do nothing and ask.
 - A screenshot of the current screen comes with each new command; coordinates are pixels in it. Every action returns a fresh one.
 - Be quick: when you can already see everything the next steps need, do them together with do_steps. When a step's result decides what comes next (a page or app opening, search results, a menu), do it alone and check the new screenshot first.
+- Use only the tools you have: a double or triple click is click with count 2 or 3, a right click is click with button right. For something that is loading, use wait instead of looking again and again.
 - Prefer the keyboard where it is reliable, for example type a whole sum such as 12*7= into Calculator instead of clicking its buttons.
 - Before you report success, check it in the last screenshot. Something that was already on the screen before you started does not count: do it again when asked.
 - Before sending or posting anything, deleting, buying, installing, submitting forms, closing unsaved work, or changing settings or accounts, call ask_permission with the exact details, and stop on NO. If the command itself is only opening, reading, navigating or typing a draft, no permission is needed.
@@ -102,13 +103,21 @@ class Agent:
         self.proc, self.lines, self.pictures, self.told = None, None, 0, []
         self.busy, self.stopped, self.waiting = False, False, set()
         self.lock = threading.RLock()
-        self.signals = mmap.mmap(-1, 20, tagname="noca-voice-hands")        # read by hands.py
+        self.signals = mmap.mmap(-1, 28, tagname="noca-voice-hands-2")      # read by hands.py
 
     def signal(self, running=None, stop=0, new=0, front=None):
         r, s, n, c, f = struct.unpack("5i", self.signals[:20])
         if front is not None:
             c, f = c + 1, front
         self.signals[:20] = struct.pack("5i", r if running is None else running, s + stop, n + new, c, f)
+
+    def count_actions(self, event):
+        """Tell the hands how many actions this message holds, so that only the last one sends a picture."""
+        message, actions = struct.unpack("2i", self.signals[20:28])
+        if event.get("type") == "message_start":
+            self.signals[20:28] = struct.pack("2i", message + 1, 0)
+        elif event.get("type") == "content_block_start" and event["content_block"].get("name", "").startswith("mcp__hands__"):
+            self.signals[20:28] = struct.pack("2i", message, actions + 1)
 
     # ---- the connection ----
     def alive(self):
@@ -231,6 +240,7 @@ class Agent:
                 seen.append({k: v for k, v in m.items() if k in ("subtype", "error", "error_status", "attempt", "retry_delay_ms", "status")})
             elif kind == "stream_event":        # the answer while it is being written
                 sent, e = time.time(), m["event"]
+                self.count_actions(e)
                 if e.get("type") == "message_start":
                     writing, self.told_user = "", ""
                 elif e.get("type") == "content_block_delta" and e["delta"].get("type") == "text_delta":
