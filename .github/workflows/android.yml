@@ -39,9 +39,15 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          # one place for both programs: they look in different folders on GitHub's machines
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" && mkdir -p "$ANDROID_AVD_HOME" && echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n noca -k "system-images;android-36;default;x86_64" -d pixel_6
           nohup "$ANDROID_HOME/emulator/emulator" -avd noca -no-window -no-audio -no-boot-anim -no-metrics -no-snapshot -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
+          sleep 10; kill -0 $! || { cat emulator.log; exit 1; }
           timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; sleep 20; locksettings set-disabled true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'
+      - name: What the virtual phone said
+        if: failure()
+        run: tail -60 emulator.log
       - name: The app, from setting it up to its safety rules
         env:
           NOCA_VOICE_PHONE: emulator-5554
