@@ -122,9 +122,21 @@ Know this first:
 
 ### Your Android phone, too
 
-Say "connect my phone". The first time, it offers to download Google's connection program (adb, 8 MB), and the phone needs one setting: **USB debugging**. To get there, open Settings, About phone, and tap "Build number" seven times (on Xiaomi phones: the MIUI or OS version). Then switch on USB debugging in the developer options, plug in the cable, and tap Allow on the phone.
+Say "connect my phone". The first time, it offers to download Google's connection program (adb, 8 MB). Then:
 
-From then on, put "on my phone" into a command. Say "use my phone without the cable" to go on over your Wi-Fi, until the phone restarts.
+1. On the phone, open the developer options once: Settings, About phone, tap "Build number" seven times (on Xiaomi phones: the MIUI or OS version).
+2. **Android 11 or newer, no cable:** in the developer options switch on **Wireless debugging**, tap these words, choose "Pair device with QR code", and scan the code on the laptop. Both must be in the same Wi-Fi.
+   **Older phones, or no Wi-Fi:** switch on **USB debugging**, plug in the cable, and tap Allow on the phone.
+
+From then on, put "on my phone" into a command.
+
+- **Your phone stays free.** For things where you only want the result, Jarvis works on a second screen of the phone that nobody sees (Android 11 or newer). If you say "open" or "play ... on my phone", it does it where you see it. An app that you have open yourself is left alone.
+- **"Any messages on my phone?"** reads what the phone has to say. Codes for logging in are left out.
+- **"Show my phone"** opens it live in a window: click, scroll and type in it. That window is only for you; the AI never sees it.
+- **"Where is my phone?"** lets it ring, also when it is silent.
+- What you copied on one can be pasted on the other: "copy this to my phone", "paste what I copied on my phone".
+
+What you should know:
 
 - Nothing is installed on the phone. A small helper ([its code](android/hand/Hand.java), 29 KB) runs there while it is connected.
 - **USB debugging lets a computer that you allowed do nearly everything on the phone.** Allow only your own, and switch it off when you stop using this.
@@ -164,6 +176,7 @@ From then on, put "on my phone" into a command. Say "use my phone without the ca
 | Ctrl+Alt+J, then type | The same as speaking, for quiet places. It works while it sleeps, too. |
 | "On my phone, switch on battery saver" / "Text Dad from my phone that I'll be late" | Does it on your [Android phone](#your-android-phone-too). Your laptop stays free meanwhile. |
 | "Copy my last 3 photos from my phone" | Puts them into Downloads, "From phone" |
+| "Any messages on my phone?" / "Show my phone" / "Where is my phone?" | Reads its notifications / shows it live in a window / lets it ring |
 | "Remind me at 5 to call Dad", "Play lofi music in 10 minutes" | Says it, or does it, at that time. The laptop and the app must be on. |
 | "Remember that my sister's name is Anita" / "Forget that" | Keeps it for later sessions in `memory.txt` |
 | "Set a timer for 10 minutes", "Volume to 40", "Pause", "How much battery is left?" | Done at once, without the AI |
@@ -225,6 +238,7 @@ Say "check yourself" first: it finds most problems and says how to fix them. If 
 | `browser.py` | Its own browser in the background |
 | `behind.py` | Uses an app window that stays behind yours |
 | `phone.py`, `hand.jar` | Your Android phone, over a cable or Wi-Fi. `hand.jar` is built from `android/hand` |
+| `mirror.py`, `qr.py` | The phone live in a window, and the code that links it |
 | `doctor.py` | Checks that everything works, and says how to fix it |
 | `instant.py` | Everyday actions in the window in front, without the AI |
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |

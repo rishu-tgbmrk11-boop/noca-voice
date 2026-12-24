@@ -381,20 +381,30 @@ class Phone:
         for _ in range(2):
             self.shell("cmd", "activity", "start-activity", "--display", str(self.behind), *words)
             self.words = None
-            calm, end = 0, time.time() + 4
+            calm, end, moved = 0, time.time() + 4, False
             while calm < 4 and time.time() < end:       # some hand over to another page of theirs, and that one goes where it likes: bring it back at once
                 tasks = self.tasks()
                 lost = [number for number, screen, app, visible in tasks if screen == 0 and visible and number not in before]
                 if lost:
                     self.move(lost[0])
+                    moved = True
                 calm = 0 if lost else calm + there(tasks)
                 time.sleep(0.12)
-            if there(self.tasks()):
+            if there(self.tasks()) and (not moved or self.tells()):
                 return
             for number, screen, app, visible in self.tasks():       # it went to sleep behind the user's screen: once more, from here
                 if app == package and screen == 0 and not visible:
                     self.move(number)
         raise ValueError("This app does not want to open on the second screen. Call use_phone with behind=False and open it there, if the user agrees.")
+
+    def tells(self):
+        """After a move, Android sometimes no longer says what is on the page. Then it has to be opened once more, from there."""
+        end = time.time() + 1.5
+        while time.time() < end:
+            if self.ask("read")["items"]:
+                return True
+            time.sleep(0.15)
+        return False
 
     def move(self, number):
         self.adb("shell", f"cmd activity display move-stack {number} {self.behind}")
