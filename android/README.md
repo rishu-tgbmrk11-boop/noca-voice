@@ -2,7 +2,7 @@
 
 Say it, and your phone does it: this app opens apps, taps, types and scrolls for you. No laptop needed.
 
-**It is new and an experiment.** It passes its tests on a virtual phone with Android 16, and its first commands worked on a real one with Android 14. If you try it, please [say how it went](https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose).
+**It is new, and it can make mistakes.** It passes its tests on a virtual phone with Android 16, and it works on the first real phones. If you try it, please [say how it went](https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose).
 
 ## What it does
 
@@ -34,9 +34,9 @@ With a **free** Google Gemini key, Google may use what is sent to improve its pr
 
 ## Install
 
-Android 9 or newer. There is a **test version** for people who like to try things early, under [Releases](https://github.com/rishu-tgbmrk11-boop/noca-voice/releases):
+Android 9 or newer. Get it from the [website](https://rishu-tgbmrk11-boop.github.io/noca-voice/#phone), or here under [Releases](https://github.com/rishu-tgbmrk11-boop/noca-voice/releases):
 
-1. Open that page on the phone, download `noca-voice.apk`, open it, and allow the install. From then on, new versions come with the Update button in the app. In some countries, such as India, Google Play Protect may block apps from a browser that need the accessibility service. Do not switch it off for this: install with `adb install noca-voice.apk` from a computer instead, or wait for a finished version.
+1. Open that page on the phone, download `noca-voice.apk`, open it, and allow the install. From then on, new versions come with the Update button in the app. In some countries, such as India, Google Play Protect may block apps from a browser that need the accessibility service. Do not switch it off for this: install with `adb install noca-voice.apk` from a computer instead.
 2. In the app: choose an AI and paste its key, allow the microphone, and switch on noca-voice in the accessibility settings.
 3. If Android says "Restricted setting": open the app info, tap the three dots, choose "Allow restricted settings", and switch it on again. Android does this with every app that is not from the Play Store.
 

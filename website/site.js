@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s), body = document.body, lap = $('#lap'),
 const REPO = 'https://github.com/rishu-tgbmrk11-boop/noca-voice';
 const LINE = 'irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex';
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches, android = /Android/i.test(navigator.userAgent), onPhone = android || /iPhone|iPad/i.test(navigator.userAgent);
-const APK = REPO + '/releases/download/phone-v0.4/noca-voice.apk';       // phone.json knows the newest one, see below
+const APK = REPO + '/releases/download/phone-v0.5/noca-voice.apk';       // phone.json knows the newest one, see below
 
 const TOLD = `<a class="btn" href="${REPO}">Follow it on GitHub</a>`;
 const MODES = {
@@ -12,9 +12,9 @@ const MODES = {
     : `<div class="line"><code id="line">${LINE}</code><button id="copy">Copy</button></div><ol><li>Open <kbd>PowerShell</kbd> from the Start menu.</li><li>Paste the line and press <kbd>Enter</kbd>. It shows what it will do and asks first.</li><li>When it is ready, say "Jarvis, wake up".</li></ol>` },
   both: { title: 'Tell your laptop, and your phone does it.', offer: `<p>Being built now. It will arrive as an update to the laptop version, for Android phones connected by cable or Wi-Fi.</p>${TOLD}` },
   phone: { title: 'Say it, and your phone does it.', offer: android
-    ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Open the file and allow the install.</li><li>Choose an AI and paste its key. A free one is enough to start.</li><li>Switch noca-voice on, as the app shows you. Then tap its button and speak.</li></ol><p class="note">Test version <span data-version>0.4</span>, for Android 9 or newer. <a href="#blocked">Is the install blocked?</a></p>`
+    ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Open the file and allow the install.</li><li>Choose an AI and paste its key. A free one is enough to start.</li><li>Switch noca-voice on, as the app shows you. Then tap its button and speak.</li></ol><p class="note">Version <span data-version>0.5</span>, for Android 9 or newer. <a href="#blocked">Is the install blocked?</a></p>`
     : onPhone ? `<p>This app needs an Android phone. Apple does not let one app use other apps.</p>`
-    : `<div class="scan"><img src="qr.svg" alt="QR code that opens this page on a phone" width="164" height="164"><div><p><b>Point your Android phone's camera here.</b> This page opens on the phone, and you install the app there.</p><p class="note">Test version <span data-version>0.4</span>, for Android 9 or newer. <a data-apk href="${APK}">Or get the file here</a>.</p></div></div>` },
+    : `<div class="scan"><img src="qr.svg" alt="QR code that opens this page on a phone" width="164" height="164"><div><p><b>Point your Android phone's camera here.</b> This page opens on the phone, and you install the app there.</p><p class="note">Version <span data-version>0.5</span>, for Android 9 or newer. <a data-apk href="${APK}">Or get the file here</a>.</p></div></div>` },
 };
 const SAY = [
   ['"Answer Meera\'s mail: Friday works"', 'Writes the reply, reads it to you, and sends it after your yes.'],

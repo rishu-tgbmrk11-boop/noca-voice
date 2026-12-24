@@ -25,7 +25,7 @@ Control a Windows laptop with your voice. Say its name, tell it what to do, and 
 
 *70-second demo (click to play). It is a real recording; the commands are spoken by a computer voice, and waiting is shown at 3× speed.*
 
-It can also use [your Android phone](#your-android-phone-too) from the laptop. And there is [an app for the phone alone](android/README.md), as a [test version to download](https://rishu-tgbmrk11-boop.github.io/noca-voice/#phone).
+It can also use [your Android phone](#your-android-phone-too) from the laptop. And there is [an app for the phone alone](android/README.md), [to download here](https://rishu-tgbmrk11-boop.github.io/noca-voice/#phone).
 
 It is a small tray app that joins four things:
 
