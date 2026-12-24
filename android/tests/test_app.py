@@ -153,7 +153,7 @@ def start():
     """Installing, setting up, and a few commands."""
     out = P.adb("install", "-r", sys.argv[1], seconds=90)
     assert "Success" in out, out
-    P.adb("shell", f"settings put secure enabled_accessibility_services ''; pm clear {APP}")
+    P.adb("shell", f"settings put secure enabled_accessibility_services ''; pm clear {APP}; pm clear com.android.deskclock")      # alarms of the last run
     show()
     l = until("Let it use the phone")
     check("it says what it needs", all(w in l for w in ("Choose its brain", "Let it hear you", "Let it use the phone")), l)
@@ -187,6 +187,19 @@ def start():
     check("the alarm is really there", "06:30" in P.adb("shell", "dumpsys alarm | grep -i -A3 deskclock") or "Exam" in P.adb("shell", "dumpsys notification; dumpsys alarm"))
     check("its name is not part of the command", "Command: set an alarm" in first, first[:200])
 
+    asked_before = len(ai.asked)
+    for words, wanted in (("Turn the volume to 30 percent", "at 30 percent"), ("how full is the battery?", "battery is at"), ("Can you open Settings please", "Settings is open"), ("set a timer for ten minutes", "timer runs: ten minutes"),
+                          ("Set an alarm for 7:15 a.m.", "07:15"), ("wake me up at 9 pm", "21:00"), ("what time is it", "It is")):
+        command(words)
+        check(f"at once: {words}", wanted in answer(), answer())
+    check("all of that without the AI", len(ai.asked) == asked_before, len(ai.asked) - asked_before)
+    ai.steps = [text("That is two things.")]
+    command("open settings and turn on the flashlight")
+    check("two things at once are for the AI", len(ai.asked) == asked_before + 1 and "two things" in answer(), answer())
+    ai.steps = [use(("phone", {"do": "volume", "number": 50, "say": "Aadha volume kar diya."})), text("one question too many")]
+    command("volume half and that is all I need")
+    check("no second question to the AI when nothing is left to do", "Aadha volume" in answer(), answer())
+
     ai.steps = [use(("look", {})), text("I saw it.")]
     command("look at the screen")
     c = ai.asked[-1]["messages"][-1]["content"]
@@ -204,6 +217,29 @@ def start():
     ai.status = [(401, {"error": {"message": "bad key"}})]
     command("with a wrong key")
     check("a refused key is said in plain words", "does not accept your key" in answer(), answer())
+
+
+def pace():
+    """A slow model is left alone for a while, if there is another one."""
+    show()
+    tap("Settings")
+    tap("Change")
+    write("Name of the model", "slowpoke, quick")
+    tap("Test and save")
+    until("What should I do?")
+    used = lambda: ai.asked[-1]["model"]
+    ai.steps = [lambda m: (time.sleep(5.6), text("At last."))[1]]
+    command("say something")
+    first = used()
+    ai.steps = [text("Quick.")]
+    command("say something else")
+    check("a slow model makes room for the next one", first == "slowpoke" and used() == "quick", (first, used()))
+    show()
+    tap("Settings")
+    tap("Change")
+    write("Name of the model", "test")
+    tap("Test and save")
+    until("What should I do?")
 
 
 def rules():
@@ -286,11 +322,11 @@ def speech():
     check("the phone itself understands, if it can", "hello" in said(ai.asked[-1]["messages"]) and "error" not in log, log)
 
     ai.steps = [use(("phone", {"do": "battery"})), text("It is full. Anything else?")]
-    hears("!13", "Jarvis how full is the battery")         # 13: the phone lacks the language; then the usual service has to do it
+    hears("!13", "Jarvis will the battery last until the evening")         # 13: the phone lacks the language; then the usual service has to do it
     tap("Ask Jarvis")
     log = finished()
     first = said([m for m in ai.asked[-1]["messages"] if "Command:" in str(m.get("content"))])
-    check("a phone without its own language pack still understands", "error 13 on the phone itself" in log and "Command: how full is the battery" in first, (log, first[:200]))
+    check("a phone without its own language pack still understands", "error 13 on the phone itself" in log and "Command: will the battery last until the evening" in first, (log, first[:200]))
     l = until("I did not hear anything")
     check("after a question of its own it listens again", "I did not hear anything" in l, l)
 
@@ -326,12 +362,14 @@ if __name__ == "__main__":
     P.start()
     if not P.facts["model"].lower().startswith(("sdk", "android sdk")) and "--anyway" not in sys.argv:
         sys.exit("This is not an emulator. The test presses real buttons, so it does not run on somebody's phone.")
-    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "rules"] + ([] if "--release" in sys.argv else ["speech"])
+    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["speech"])
     ai = Server()
     began = time.time()
     own_ears = "speech" in parts and pretend_ears()
     if "start" in parts:
         start()
+    if "pace" in parts:
+        pace()
     if "rules" in parts:
         rules()
     if "speech" in parts:

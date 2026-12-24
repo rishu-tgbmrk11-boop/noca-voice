@@ -180,7 +180,7 @@ class MainActivity : Activity() {
                 val b = Store.brains.firstOrNull { it.kind == kind }
                 val same = kind == store.kind
                 val address = field("Address, such as http://192.168.1.5:11434/v1", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, if (same) store.address else "")
-                val model = field(if (b == null) "Name of the model" else "Model (empty: the best free ones)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, if (same) store.model else "")
+                val model = field(if (b == null) "Name of the model, or several with commas" else "Model (empty: the best free ones)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, if (same) store.model else "")
                 val key = field(if (b == null) "Key, if it needs one" else "Paste your key here", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
                 if (kind == "gemini") form.put(words("Google says that it may use what is sent with a free key to improve its products, and that people may read it. So keep private things off the screen, or use a paid key. Free keys are for adults, and not for the EU, the UK or Switzerland."), 20)
                 if (kind == "openrouter") form.put(words("One key for many AIs, also Claude. Without a model it uses the free ones. What is on your screen goes through OpenRouter to the company that runs the model."), 20)
@@ -196,7 +196,7 @@ class MainActivity : Activity() {
                     if (b != null && k.isEmpty()) { told.text = "Paste the key first."; return@button }
                     if (b == null && (a.isEmpty() || m.isEmpty())) { told.text = "It needs the address and the model."; return@button }
                     told.text = "Testing..."
-                    val use = b?.let { if (m.isEmpty()) it else it.copy(models = listOf(m)) } ?: Store.Brain("own", "Your own AI", a, "", listOf(m))
+                    val use = b?.let { if (m.isEmpty()) it else it.copy(models = Store.several(m)) } ?: Store.Brain("own", "Your own AI", a, "", Store.several(m))
                     Thread {
                         val wrong = try { Ai(use, k).ask(JSONArray().put(JSONObject().put("role", "user").put("content", "Answer with one word: ready")), null); null } catch (e: Exception) { e.message ?: "It did not work." }
                         runOnUiThread {

@@ -2,14 +2,15 @@
 
 Say it, and your phone does it: this app opens apps, taps, types and scrolls for you. No laptop needed.
 
-**It is new and an experiment.** It passes its tests on a virtual phone with Android 16, but nobody has tried it on a real phone yet. If you do, please [say how it went](https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose).
+**It is new and an experiment.** It passes its tests on a virtual phone with Android 16, and its first commands worked on a real one, a Redmi 13 5G with Android 14. If you try it, please [say how it went](https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose).
 
 ## What it does
 
 - Tap the small button at the edge of the screen, in any app, and speak. Or type the command in the app.
 - To call it by holding the power or home button, or the button of your earbuds, choose it as your phone's digital assistant (in its settings).
 - It reads the names on the screen, asks the AI you chose for the next step, does it, and looks again. Only if the names say too little does it take a picture.
-- Alarms, timers, the flashlight, the volume and the battery are done at once.
+- Everyday things are done at once, without the AI: the battery, the flashlight, the volume, alarms, timers, the time, opening an app, back, home, a screenshot, music.
+- Free AIs can be slow. It measures how long each model takes, and goes on with the next one when one is slow.
 
 ## Its rules, checked in the code
 
@@ -59,6 +60,7 @@ python tests/tasks.py haiku                  # everyday tasks with a real AI; us
 | `Screen.java` | What is on the screen, in words. Also used by the laptop version |
 | `Hands.kt` | Taps, types, scrolls and opens apps |
 | `Agent.kt` | One command: asks the AI, does what it says, shows it the new screen |
+| `Instant.kt` | What needs no AI |
 | `Gate.kt`, `Rules.java` | What needs a yes |
 | `Ai.kt` | Talks to the AI, with limits and errors |
 | `Bubble.kt`, `Speech.kt` | The floating button, the yes-or-no question, ears and voice |

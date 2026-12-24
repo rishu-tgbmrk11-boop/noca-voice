@@ -138,6 +138,12 @@ try:
 except ValueError as e:
     r = str(e)
 check("a phone that waits for the user", "Allow USB debugging" in r, r)
+s.adb = lambda *a, **k: "List of devices attached\nadb-1a2b-Xy (2)._adb-tls-connect._tcp\tdevice\n192.168.1.7:5555\tdevice\nABC\tdevice"
+s.find()
+check("a cable comes first", s.serial == "ABC", s.serial)
+s.adb = lambda *a, **k: "List of devices attached\nadb-1a2b-Xy (2)._adb-tls-connect._tcp\tdevice"
+s.find(); s.start = lambda: None
+check("a phone linked by Android's own wireless debugging", s.serial.startswith("adb-1a2b-Xy (2)") and "already works without" in s.without_cable(), s.serial)
 quoted = []
 s.adb = lambda *a, **k: quoted.append(a) or ""
 s.shell("am", "x'; reboot; '")

@@ -179,8 +179,9 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         put(command)
         Thread {
             val reply = try { Agent.run(hands, store, command, this) } catch (e: Exception) { android.util.Log.e("noca", "run", e); "Something went wrong: ${e.message}" }
-            store.add(command, reply)
+            store.add(command, reply.ifEmpty { "Done." })
             hands.main.post {
+                if (reply.isEmpty()) { card.visibility = View.GONE; return@post }
                 put(reply, stoppable = false)
                 val more = reply.trimEnd().endsWith("?") && speech.canHear      // it asked something back
                 if (store.speaks) speech.say(reply) { if (more) listen() else fade(2500) } else fade(6000)

@@ -15,10 +15,28 @@ class Refused(message: String) : Exception(message)
 class Stopped : Exception()
 
 /** Any AI with an OpenAI-like address and a key. The same rules for limits and errors as brain.py on the laptop. */
-class Ai(private val brain: Store.Brain, private val key: String) {
+class Ai(private val brain: Store.Brain, private val key: String, private val store: Store? = null) {
     companion object {
         private val resting = HashMap<String, Long>()          // models whose limit is used up, and until when
+        private const val SLOW = 5_000L                        // slower than this, and the next model gets its chance
+        private const val LONG = 15_000
     }
+
+    /** How long each model took lately, in ms, and when that was. Free models can be fast one hour and very slow the next. */
+    private val pace = HashMap<String, Pair<Long, Long>>().apply {
+        for (l in store?.pace.orEmpty().lines()) l.split("\t").let { if (it.size == 3) put(it[0], (it[1].toLongOrNull() ?: 0) to (it[2].toLongOrNull() ?: 0)) }
+    }
+
+    private fun took(model: String, ms: Long) {
+        val now = System.currentTimeMillis()
+        pace[model] = (pace[model]?.takeIf { now - it.second < 3_600_000 }?.let { (it.first + ms) / 2 } ?: ms) to now
+        store?.pace = pace.entries.joinToString("\n") { "${it.key}\t${it.value.first}\t${it.value.second}" }
+    }
+
+    private fun slow(model: String) = pace[model]?.let { it.first > SLOW && System.currentTimeMillis() - it.second < 3_600_000 } ?: false
+
+    /** The best one that is not slow just now, or else the fastest. */
+    private fun choose(now: Long) = brain.models.filter { (resting[it] ?: 0) < now }.let { can -> can.firstOrNull { !slow(it) } ?: can.minByOrNull { pace[it]?.first ?: 0 } }
 
     @Volatile private var line: HttpURLConnection? = null
     @Volatile var stopped = false
@@ -36,7 +54,7 @@ class Ai(private val brain: Store.Brain, private val key: String) {
         var broken = 0
         while (true) {
             val now = System.currentTimeMillis()
-            val next = brain.models.firstOrNull { (resting[it] ?: 0) < now }
+            val next = choose(now)
             if (next == null) {
                 val wait = brain.models.minOf { resting[it] ?: 0 } - now
                 if (wait > 45_000) throw Refused("The limit of your ${brain.name} key is used up for now. " + if (wait > 7_200_000) "Try again tomorrow." else "Try again in ${maxOf(1, wait / 60_000)} minutes.")
@@ -49,12 +67,22 @@ class Ai(private val brain: Store.Brain, private val key: String) {
             val q = JSONObject().put("model", next).put("messages", messages)
             if (tools != null) q.put("tools", tools)
             if (think) q.put("reasoning_effort", "low")
-            val (code, said, after) = try { send(q.toString()) } catch (e: IOException) {
+            val began = SystemClock.uptimeMillis()
+            val another = !slow(next) && brain.models.any { it != next && (resting[it] ?: 0) < now && !slow(it) }
+            val (code, said, after) = try { send(q.toString(), if (another) LONG else 90_000) } catch (e: IOException) {
                 if (stopped) throw Stopped()
+                if (e is java.net.SocketTimeoutException && another && SystemClock.uptimeMillis() - began >= LONG - 500) {      // it is there, but far too slow
+                    pace.remove(next)
+                    took(next, 2L * LONG)
+                    continue
+                }
                 if (++broken > 2) throw Refused("I can't reach ${brain.name}. Please check the internet.")
                 sleep(1000L * broken)
                 continue
             }
+            val ms = SystemClock.uptimeMillis() - began
+            android.util.Log.i("noca", "$next: $code after $ms ms")
+            if (code == 200) took(next, ms)
             if (code == 200) {
                 try {
                     val m = JSONObject(said).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
@@ -85,7 +113,7 @@ class Ai(private val brain: Store.Brain, private val key: String) {
 
     private data class Answer(val code: Int, val said: String, val after: String?)
 
-    private fun send(body: String): Answer {
+    private fun send(body: String, patience: Int): Answer {
         if (stopped) throw Stopped()
         val url = URL(brain.base.trimEnd('/') + "/chat/completions")
         if (url.protocol != "https" && !near(url.host)) throw Refused("Without https, only an AI in your own network can be used.")
@@ -93,7 +121,7 @@ class Ai(private val brain: Store.Brain, private val key: String) {
         line = c
         try {
             c.connectTimeout = 15_000
-            c.readTimeout = 90_000
+            c.readTimeout = patience
             c.instanceFollowRedirects = false                  // the key goes to this address and nowhere else
             c.requestMethod = "POST"
             c.doOutput = true

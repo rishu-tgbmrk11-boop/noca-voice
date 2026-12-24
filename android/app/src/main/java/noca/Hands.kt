@@ -211,6 +211,18 @@ class Hands : AccessibilityService() {
         if (!performGlobalAction(number)) throw Problem("The phone did not do it.")
     }
 
+    /** A screenshot for the user, without our own button on it. */
+    fun shoot() {
+        bubble.aside(true)
+        try {
+            SystemClock.sleep(80)
+            if (!performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)) throw Problem("The phone did not take a screenshot.")
+            SystemClock.sleep(900)
+        } finally {
+            bubble.aside(false)
+        }
+    }
+
     // ---- apps ----
     fun apps(): List<App> = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { App(it.loadLabel(packageManager).toString(), it.activityInfo.packageName, it.activityInfo.name) }.filter { it.id != packageName }
@@ -247,7 +259,8 @@ class Hands : AccessibilityService() {
                 val (h, m) = Regex("(\\d{1,2}):(\\d{2})").matchEntire(time.trim())?.destructured?.let { (h, m) -> h.toInt() to m.toInt() } ?: throw Problem("Give the time as 06:30.")
                 if (h > 23 || m > 59) throw Problem("There is no such time.")
                 clock(Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, h).putExtra(AlarmClock.EXTRA_MINUTES, m), label)
-                return "The alarm is set for %02d:%02d.".format(h, m)
+                val now = java.util.Calendar.getInstance().run { get(java.util.Calendar.HOUR_OF_DAY) * 60 + get(java.util.Calendar.MINUTE) }
+                return "The alarm is set for %02d:%02d %s.".format(h, m, if (h * 60 + m > now) "today" else "tomorrow")
             }
             "timer" -> {
                 if (number <= 0 || number > 1440) throw Problem("Give the minutes in number.")

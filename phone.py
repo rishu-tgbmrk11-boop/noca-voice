@@ -33,6 +33,11 @@ def adb_path():
     return next((p for p in places if p and os.path.exists(p)), None)
 
 
+def over_wifi(serial):
+    """Phones without a cable have an address as their name, or one like adb-1234-abc._adb-tls-connect._tcp (Android's "Wireless debugging")."""
+    return ":" in serial or "._adb-tls" in serial
+
+
 def get_adb():
     """Download it from Google (8 MB). Only after the user agreed."""
     with urllib.request.urlopen(ADB, timeout=60) as r:
@@ -84,7 +89,7 @@ class Phone:
         return (r.stdout + (r.stderr if r.returncode else b"")).decode("utf-8", "replace").strip()
 
     def devices(self):
-        return dict(re.findall(r"^(\S+)\s+(device|unauthorized|offline)\b", self.adb("devices"), re.M))
+        return dict(re.findall(r"^([^\t\n]+)\t(device|unauthorized|offline)\b", self.adb("devices"), re.M))
 
     def find(self):
         """The phone to use: a cable first, else the one known from the Wi-Fi."""
@@ -95,7 +100,7 @@ class Phone:
             if found.get(at) != "unauthorized":
                 self.adb("connect", at, seconds=6)
                 found = self.devices()
-        ready = sorted((s for s, state in found.items() if state == "device" and (not wanted or s == wanted)), key=lambda s: ":" in s)
+        ready = sorted((s for s, state in found.items() if state == "device" and (not wanted or s == wanted)), key=over_wifi)
         if not ready:
             raise ValueError(HELP["unauthorized" if "unauthorized" in found.values() else "offline" if found else "none"])
         self.serial = ready[0]
@@ -322,12 +327,12 @@ class Phone:
     def about(self):
         s = self.ask("state")
         f = self.facts
-        return f"{f['maker']} {f['model']}, Android {f['android']}, battery {s['battery']} percent, connected by {'Wi-Fi' if ':' in self.serial else 'cable'}"
+        return f"{f['maker']} {f['model']}, Android {f['android']}, battery {s['battery']} percent, connected by {'Wi-Fi' if over_wifi(self.serial) else 'cable'}"
 
     def without_cable(self):
         """From now on over the Wi-Fi. The phone then listens in the network until it restarts, but only answers computers that it knows."""
         self.start()
-        if ":" in self.serial:
+        if over_wifi(self.serial):
             return "It already works without the cable."
         at = re.search(r"\bsrc (\d+\.\d+\.\d+\.\d+)", self.adb("shell", "ip route get 1.1.1.1 2>/dev/null; ip route")) or re.search(r"inet (\d+\.\d+\.\d+\.\d+)", self.adb("shell", "ip -f inet addr show wlan0"))
         if not at:

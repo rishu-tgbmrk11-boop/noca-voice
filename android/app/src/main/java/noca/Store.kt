@@ -17,6 +17,7 @@ class Store(c: Context) {
     data class Brain(val kind: String, val name: String, val base: String, val page: String, val models: List<String>)
 
     companion object {
+        fun several(models: String) = models.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val brains = Rules.BRAINS.map { Brain(it[0], it[1], it[2], it[3], it.drop(4)) }
     }
 
@@ -25,6 +26,7 @@ class Store(c: Context) {
     var kind by Text("kind", "")
     var address by Text("address", "")
     var model by Text("model", "")
+    var pace by Text("pace", "")                        // how fast the models were: see Ai.kt
     var speaks by Flag("speaks", true)
     var agreed by Flag("agreed", false)
     var hidden: Set<String>
@@ -43,8 +45,8 @@ class Store(c: Context) {
 
     /** The AI that was chosen, or null. */
     val brain: Brain?
-        get() = if (kind == "own") Brain("own", "Your own AI", address, "", listOf(model)).takeIf { address.isNotEmpty() && model.isNotEmpty() }
-        else brains.firstOrNull { it.kind == kind }?.let { if (model.isEmpty()) it else it.copy(models = listOf(model)) }
+        get() = if (kind == "own") Brain("own", "Your own AI", address, "", several(model)).takeIf { address.isNotEmpty() && model.isNotEmpty() }
+        else brains.firstOrNull { it.kind == kind }?.let { if (model.isEmpty()) it else it.copy(models = several(model)) }
     val ready get() = brain != null && (kind == "own" || key.isNotEmpty())
 
     var key: String

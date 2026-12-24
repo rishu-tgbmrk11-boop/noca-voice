@@ -52,10 +52,14 @@ object Agent {
     /** Run on a thread of its own. Returns what to say. */
     fun run(hands: Hands, store: Store, command: String, watch: Watcher): String {
         val brain = store.brain ?: return "First choose an AI in the app."
-        if (hands.locked) return "Unlock the phone first."
         if (!working.compareAndSet(false, true)) return "I am still working on something."
+        val soon = try { Instant.run(hands, store, command) } catch (e: Exception) { null }
+        if (soon != null || hands.locked) {
+            working.set(false)
+            return soon ?: "Unlock the phone first."
+        }
         left = 0; no = false; last = null to 0L
-        val mind = Ai(brain, store.key)
+        val mind = Ai(brain, store.key, store)
         ai = mind
         val began = SystemClock.uptimeMillis()
         try {
@@ -81,6 +85,7 @@ object Agent {
                     val f = c.getJSONObject("function")
                     if (c.optString("id").isEmpty()) c.put("id", "call_${round}_$n")
                     var result: String
+                    var last = ""
                     try {
                         val a = f.opt("arguments").let { if (it is JSONObject) it else JSONObject(it?.toString()?.ifBlank { "{}" } ?: "{}") }
                         val what = f.getString("name")
@@ -92,6 +97,7 @@ object Agent {
                         } else {
                             val before = if (what in ACTIONS) hands.read().signature() else ""
                             result = act(hands, store, watch, what, a)
+                            if (what == "phone" && n == calls.length() - 1) last = a.optString("say").trim()
                             if (what in ACTIONS) {
                                 hands.changed(before)
                                 result = if (n == calls.length() - 1) "$result\n${screen(hands, store)}" else result
@@ -109,6 +115,7 @@ object Agent {
                         break
                     }
                     Log.i("noca", f.optString("name") + if ("ERROR" in result) " failed" else "")       // never what was typed or read: other programs may see this log
+                    if (last.isNotEmpty()) return last          // it worked and nothing is left to do, so there is no need to ask the AI again
                     messages.put(answer(c, result))
                 }
                 picture?.let { messages.put(JSONObject().put("role", "user").put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "(The picture.)")).put(image(it)))) }
@@ -294,7 +301,8 @@ object Agent {
 
     private val TOOLS = JSONArray()
         .put(tool("open_app", "Open an installed app by its name.", "name", "name" to ("string" to "for example WhatsApp")))
-        .put(tool("phone", "Do one of these at once, without opening anything: alarm (time as 06:30), timer (number = minutes), flashlight on, flashlight off, volume (number = 0 to 100), battery.", "do", "do" to ("string" to "alarm, timer, flashlight on, flashlight off, volume or battery"), "time" to ("string" to "for an alarm, 24 hours, such as 06:30"), "number" to ("number" to "minutes or percent"), "label" to ("string" to "a name for the alarm or timer")))
+        .put(tool("phone", "Do one of these at once, without opening anything: alarm (time as 06:30), timer (number = minutes), flashlight on, flashlight off, volume (number = 0 to 100), battery.", "do", "do" to ("string" to "alarm, timer, flashlight on, flashlight off, volume or battery"), "time" to ("string" to "for an alarm, 24 hours, such as 06:30"), "number" to ("number" to "minutes or percent"), "label" to ("string" to "a name for the alarm or timer"),
+            "say" to ("string" to "only if this finishes the whole command: the short sentence to say to the user once it worked, in their language. Not for battery")))
         .put(tool("open_link", "Open a web address in the browser.", "url", "url" to ("string" to "starting with https://")))
         .put(tool("tap", "Press something of the newest list, by its number, or by its name if it is only about to appear.", "", "item" to ("integer" to "its number"), "name" to ("string" to "its name"), "long" to ("boolean" to "true for a long press")))
         .put(tool("tap_at", "Press a place in the picture that look gave you. Only for things that are not in the list.", "x y", "x" to ("number" to "pixels from the left"), "y" to ("number" to "pixels from the top"), "long" to ("boolean" to "true for a long press")))
