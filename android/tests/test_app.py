@@ -47,6 +47,16 @@ def until(*words, seconds=6):
             return l
 
 
+def card(words, seconds=6):
+    """What a card without buttons says. Only the test version writes that down."""
+    end = time.time() + seconds
+    while True:
+        l = P.adb("shell", "logcat -d -v raw -s nocacard:D")
+        if words in l or time.time() > end:
+            return l
+        time.sleep(0.4)
+
+
 def results():
     """What the app told the AI after each action of the last command."""
     return [m["content"] for m in ai.asked[-1]["messages"] if m["role"] == "tool"]
@@ -321,7 +331,7 @@ def update():
         hit = next((i for i in P.elements() if i[0] == "Button" and i[1] == "Update" and P.page["app"] != APP), None)       # Android's own question, the first time
         P.press(hit) if hit else time.sleep(0.5)
     check("one tap brings the new version", version() == 99, (version(), lines()))
-    l = until("updated to version", seconds=12)
+    l = card("updated to version", 12)
     check("it is back by itself and says so", "updated to version 99" in l, l)
     show()
     l = until("What should I do?")
@@ -432,7 +442,7 @@ def speech():
     log = finished()
     first = said([m for m in ai.asked[-1]["messages"] if "Command:" in str(m.get("content"))])
     check("a phone without its own language pack still understands", "error 13 on the phone itself" in log and "Command: will the battery last until the evening" in first, (log, first[:200]))
-    l = until("I did not hear anything")
+    l = card("I did not hear anything")
     check("after a question of its own it listens again", "I did not hear anything" in l, l)
 
     question = use(("ask_permission", {"question": "Delete the note Biology?"}))
@@ -492,7 +502,7 @@ def speech():
     hears("!2")
     P.adb("shell", "input keyevent KEYCODE_HOME")
     tap("Ask Jarvis")
-    l = until("I need the internet")
+    l = card("I need the internet")
     check("without the internet it says so", "I need the internet" in l, l)
 
     P.adb("shell", "am start -a android.settings.SETTINGS; cmd window user-rotation lock 1")       # the start page of a phone does not turn

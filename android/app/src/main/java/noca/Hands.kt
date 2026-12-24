@@ -346,6 +346,7 @@ class Hands : AccessibilityService() {
         try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)) } catch (e: android.content.ActivityNotFoundException) { throw Problem("No app on this phone opens this. Do it in the app itself.") }
         val end = SystemClock.uptimeMillis() + 3000
         while (SystemClock.uptimeMillis() < end && rootInActiveWindow?.windowId.let { it == null || it == before }) SystemClock.sleep(80)
+        settle(600, 350)                                // an app that was open already first shows its old page for a moment
     }
 
     fun open(link: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -164,6 +164,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         no.visibility = yes.visibility
         stop.visibility = if (stoppable) View.VISIBLE else View.GONE
         card.visibility = View.VISIBLE
+        if (testing) android.util.Log.d("nocacard", words)      // Android does not tell other programs about a window that lets touches through
         val now = !question && !stoppable               // without a button on it, touches go through to the app below
         if (now != through) {
             through = now
@@ -172,6 +173,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         }
     }
     private var through = false
+    private val testing = hands.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
 
     fun cancel() {
         Diary.add("Stop was pressed")
