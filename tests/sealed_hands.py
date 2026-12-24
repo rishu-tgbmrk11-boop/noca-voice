@@ -22,6 +22,8 @@ for name in ("keybd_event", "mouse_event", "SendInput", "SetCursorPos", "LockWor
 hands.grab = lambda: Image.new("RGB", (1920, 1080), "white")
 real = hands.owner
 hands.owner = lambda w: "testapp.exe" if hands.title_of(w).startswith(("Jarvis test window", "Sure?")) else real(w)      # PowerShell itself is off limits
+if not os.environ.get("NOCA_VOICE_PHONE", "").startswith("emulator-"):      # never the user's own phone
+    hands.my_phone.start = sealed
 if __name__ == "__main__":
     try:
         hands.mcp.run()

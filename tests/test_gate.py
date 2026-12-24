@@ -7,8 +7,9 @@ import gate
 ASKS = {"send": ["Send", "Send (Ctrl-Enter)", "Send \u202a(Ctrl-Enter)\u202c", "Post", "Tweet", "Submit application", "Publish", "Send to Asha", "भेजें", "Enviar"],
         "delete": ["Delete", "Delete 3 items", "Delete permanently", "Don't save", "Remove", "Move to Trash", "Empty Recycle Bin", "Uninstall", "Clear browsing data", "Yes, delete", "हटाएं"],
         "pay": ["Buy now", "Place your order", "Pay ₹499", "Pay now", "Checkout", "Check out", "Proceed to Buy", "Subscribe", "Order now", "Confirm booking", "Start free trial"],
+        "call": ["Call", "Voice call", "Make a call", "Start a video call", "Call Dad", "Call Mobile (987) 654-3210"],
         "account": ["Install", "Sign up", "Create account", "Run anyway", "Allow access"]}
-FREE = ["Reply", "Share", "Save", "Open", "Orders", "Blog posts", "Remove filter", "Format", "Sign in", "Next", "Order history", "Delivery", "Payments", "Booking details", "Sent", "Add to cart",
+FREE = ["Calls", "Call history", "Call settings", "Recall", "Reply", "Share", "Save", "Open", "Orders", "Blog posts", "Remove filter", "Format", "Sign in", "Next", "Order history", "Delivery", "Payments", "Booking details", "Sent", "Add to cart",
         "Comments", "OK", "Yes", "Reset filters", "Buyers guide", "Posts", "Download", "Clear", "Cancel", "Search", "Send feedback to us about how this very page works"]
 bad = 0
 
@@ -37,6 +38,7 @@ for what, got, want in [
         ("ctrl+enter in a spreadsheet", gate.keys(["ctrl", "enter"], None, title="Budget - Excel"), None), ("the delete key on a file", gate.keys(["delete"], ("Item", "photo.jpg", False), "explorer.exe"), "delete"),
         ("the delete key in a text", gate.keys(["delete"], ("Input", "Notes", False), "notepad.exe"), None), ("enter on a button", gate.keys(["enter"], ("Button", "Delete", False)), "delete"),
         ("shift+delete", gate.keys(["shift", "delete"]), "delete"), ("a chat with an AI", gate.keys(["enter"], ("Input", "Message ChatGPT", False), title="ChatGPT"), None),
+        ("a phone asks for an app", gate.click("Button", "While using the app", title="Permission question of the phone"), "account"), ("refusing it", gate.click("Button", "Don't allow", title="Permission question of the phone"), None),
         ("a password", gate.secret(("Input", "", True)), True), ("a card number", gate.secret(("Input", "Card number", False)), True), ("an address", gate.secret(("Input", "Shipping address", False)), False),
         ("spinning", gate.secret(("Input", "Shopping list", False)), False)]:
     n += 1

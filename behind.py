@@ -253,7 +253,7 @@ def scroll(hwnd, x, y, direction, amount):
 
 class Window:
     """An app window that stays behind. The same things as browser.Browser, for hands.py."""
-    web = False
+    web = exact = False       # its places are not yet pixels of the picture
 
     def __init__(self, hwnd):
         self.hwnd, self.field = hwnd, None

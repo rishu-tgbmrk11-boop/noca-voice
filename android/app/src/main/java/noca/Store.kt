@@ -1,0 +1,78 @@
+package noca
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** What the app remembers, only on this phone. The AI key is encrypted with a key that Android's own key store never gives away. */
+class Store(c: Context) {
+    data class Brain(val kind: String, val name: String, val base: String, val page: String, val models: List<String>)
+
+    companion object {
+        val brains = Rules.BRAINS.map { Brain(it[0], it[1], it[2], it[3], it.drop(4)) }
+    }
+
+    private val p = c.applicationContext.getSharedPreferences("noca", Context.MODE_PRIVATE)
+    var name by Text("name", "Jarvis")
+    var kind by Text("kind", "")
+    var address by Text("address", "")
+    var model by Text("model", "")
+    var speaks by Flag("speaks", true)
+    var agreed by Flag("agreed", false)
+    var hidden: Set<String>
+        get() = p.getStringSet("hidden", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("hidden", v).apply()
+
+    private inner class Text(val k: String, val first: String) {
+        operator fun getValue(o: Any?, x: Any?): String = p.getString(k, first)!!
+        operator fun setValue(o: Any?, x: Any?, v: String) = p.edit().putString(k, v).apply()
+    }
+
+    private inner class Flag(val k: String, val first: Boolean) {
+        operator fun getValue(o: Any?, x: Any?): Boolean = p.getBoolean(k, first)
+        operator fun setValue(o: Any?, x: Any?, v: Boolean) = p.edit().putBoolean(k, v).apply()
+    }
+
+    /** The AI that was chosen, or null. */
+    val brain: Brain?
+        get() = if (kind == "own") Brain("own", "Your own AI", address, "", listOf(model)).takeIf { address.isNotEmpty() && model.isNotEmpty() }
+        else brains.firstOrNull { it.kind == kind }?.let { if (model.isEmpty()) it else it.copy(models = listOf(model)) }
+    val ready get() = brain != null && (kind == "own" || key.isNotEmpty())
+
+    var key: String
+        get() = try {
+            val b = Base64.decode(p.getString("key", ""), 0)
+            if (b.isEmpty()) "" else String(Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, lock(), GCMParameterSpec(128, b, 0, 12)) }.doFinal(b, 12, b.size - 12))
+        } catch (e: Exception) { "" }
+        set(v) {
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, lock()) }
+            p.edit().putString("key", if (v.isEmpty()) "" else Base64.encodeToString(c.iv + c.doFinal(v.toByteArray()), 0)).apply()
+        }
+
+    private fun lock(): SecretKey {
+        val s = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (s.getKey("noca", null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder("noca", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+        }.generateKey()
+    }
+
+    /** The last commands and what came of them, newest first. */
+    fun past(): List<Pair<String, String>> = JSONArray(p.getString("past", "[]")).let { a -> (0 until a.length()).map { a.getJSONObject(it).run { getString("you") to getString("it") } } }
+
+    fun add(you: String, it: String) {
+        val all = listOf(you to it) + past().take(29)
+        p.edit().putString("past", JSONArray(all.map { x -> JSONObject().put("you", x.first).put("it", x.second) }).toString()).apply()
+    }
+
+    fun forget() = p.edit().remove("past").apply()
+}

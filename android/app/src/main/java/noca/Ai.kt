@@ -1,0 +1,154 @@
+package noca
+
+import android.os.SystemClock
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Calendar
+import java.util.TimeZone
+
+/** Nothing will change this soon. The text is for the user. */
+class Refused(message: String) : Exception(message)
+class Stopped : Exception()
+
+/** Any AI with an OpenAI-like address and a key. The same rules for limits and errors as brain.py on the laptop. */
+class Ai(private val brain: Store.Brain, private val key: String) {
+    companion object {
+        private val resting = HashMap<String, Long>()          // models whose limit is used up, and until when
+    }
+
+    @Volatile private var line: HttpURLConnection? = null
+    @Volatile var stopped = false
+    private var think = brain.kind == "gemini"
+    var model: String? = null
+    var requests = 0
+
+    fun stop() {
+        stopped = true
+        Thread { try { line?.disconnect() } catch (_: Exception) {} }.start()
+    }
+
+    /** The message of the AI. Changes `messages` if another model has to take over: it cannot use the notes of the one before. */
+    fun ask(messages: JSONArray, tools: JSONArray?): JSONObject {
+        var broken = 0
+        while (true) {
+            val now = System.currentTimeMillis()
+            val next = brain.models.firstOrNull { (resting[it] ?: 0) < now }
+            if (next == null) {
+                val wait = brain.models.minOf { resting[it] ?: 0 } - now
+                if (wait > 45_000) throw Refused("The limit of your ${brain.name} key is used up for now. " + if (wait > 7_200_000) "Try again tomorrow." else "Try again in ${maxOf(1, wait / 60_000)} minutes.")
+                sleep(wait + 500)
+                continue
+            }
+            if (model != null && model != next) inWords(messages)
+            model = next
+            requests++
+            val q = JSONObject().put("model", next).put("messages", messages)
+            if (tools != null) q.put("tools", tools)
+            if (think) q.put("reasoning_effort", "low")
+            val (code, said, after) = try { send(q.toString()) } catch (e: IOException) {
+                if (stopped) throw Stopped()
+                if (++broken > 2) throw Refused("I can't reach ${brain.name}. Please check the internet.")
+                sleep(1000L * broken)
+                continue
+            }
+            if (code == 200) {
+                try {
+                    val m = JSONObject(said).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+                    if ((m.optJSONArray("tool_calls")?.length() ?: 0) > 0 || words(m).isNotEmpty()) return m
+                } catch (_: JSONException) {}
+                if (++broken > 2) throw Refused("${brain.name} gave no answer.")
+                continue
+            }
+            val several = brain.models.size > 1
+            when {
+                code == 429 || code == 402 && several -> resting[next] = System.currentTimeMillis() + rest(said, after)
+                code == 401 || code == 403 || code == 400 && "API key" in said -> throw Refused("${brain.name} does not accept your key. A new key needs a minute. Otherwise enter it again.")
+                code == 404 && several -> resting[next] = System.currentTimeMillis() + 86_400_000      // this model does not exist any more
+                code == 400 && think && "reasoning_effort" in said -> think = false
+                code == 400 && "signature" in said.lowercase() && !told(messages) -> inWords(messages)
+                code >= 500 || code == 408 -> {
+                    if (++broken > 1 && several) {
+                        resting[next] = System.currentTimeMillis() + 60_000
+                        broken = 0
+                    }
+                    if (broken > 3) throw Refused("${brain.name} is too busy. Try again soon.")
+                    sleep(1500L * broken)
+                }
+                else -> throw Refused("${brain.name} refused with error $code: " + Regex("\"message\"\\s*:\\s*\"([^\"]{1,160})").find(said)?.groupValues?.get(1).orEmpty())
+            }
+        }
+    }
+
+    private data class Answer(val code: Int, val said: String, val after: String?)
+
+    private fun send(body: String): Answer {
+        if (stopped) throw Stopped()
+        val url = URL(brain.base.trimEnd('/') + "/chat/completions")
+        if (url.protocol != "https" && !near(url.host)) throw Refused("Without https, only an AI in your own network can be used.")
+        val c = url.openConnection() as HttpURLConnection
+        line = c
+        try {
+            c.connectTimeout = 15_000
+            c.readTimeout = 90_000
+            c.instanceFollowRedirects = false                  // the key goes to this address and nowhere else
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            if (key.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
+            c.outputStream.use { it.write(body.toByteArray()) }
+            val code = c.responseCode
+            val said = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (stopped) throw Stopped()
+            return Answer(code, said, c.getHeaderField("Retry-After"))
+        } finally {
+            line = null
+            c.disconnect()
+        }
+    }
+
+    private fun near(host: String) = host == "localhost" || Regex("(127|10)\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+").matches(host)
+
+    private fun sleep(ms: Long) {
+        val end = SystemClock.uptimeMillis() + ms
+        while (SystemClock.uptimeMillis() < end) if (stopped) throw Stopped() else SystemClock.sleep(50)
+    }
+
+    /** How long a model has to rest after "too many requests". */
+    private fun rest(said: String, after: String?): Long {
+        if (Regex("per.?day|daily", RegexOption.IGNORE_CASE).containsMatchIn(said)) {      // Google counts anew at midnight in California, about 8:00 UTC
+            val c = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+            val h = Math.floorMod(8 - c[Calendar.HOUR_OF_DAY], 24).let { if (it == 0) 24 else it }
+            return h * 3_600_000L - c[Calendar.MINUTE] * 60_000L
+        }
+        val m = Regex("retryDelay\\W{1,8}([\\d.]+)s|retry in ([\\d.]+)\\s*s", RegexOption.IGNORE_CASE).find(said)
+        val s = m?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toDoubleOrNull() ?: after?.toDoubleOrNull() ?: 60.0
+        return (maxOf(2.0, s) * 1000).toLong()
+    }
+
+    private fun told(messages: JSONArray) = (0 until messages.length()).none { messages.getJSONObject(it).has("tool_calls") }
+
+    /** The same conversation without the parts that only the model that wrote them can read. */
+    private fun inWords(messages: JSONArray) {
+        val names = HashMap<String, String>()
+        for (i in 0 until messages.length()) {
+            val m = messages.getJSONObject(i)
+            val calls = m.optJSONArray("tool_calls")
+            if (calls != null) {
+                val did = (0 until calls.length()).joinToString("; ") { n -> calls.getJSONObject(n).let { c -> c.getJSONObject("function").let { f -> names[c.optString("id")] = f.getString("name"); f.getString("name") + " " + f.optString("arguments") } } }
+                messages.put(i, JSONObject().put("role", "assistant").put("content", (words(m) + "\n(I used: $did)").trim()))
+            } else if (m.getString("role") == "tool") {
+                messages.put(i, JSONObject().put("role", "user").put("content", "(Result of ${names[m.optString("tool_call_id")] ?: "that"}: ${m.optString("content")})"))
+            }
+        }
+    }
+
+    fun words(m: JSONObject): String {
+        val c = m.opt("content")
+        val s = if (c is JSONArray) (0 until c.length()).joinToString("") { c.optJSONObject(it)?.optString("text") ?: "" } else if (c == null || c == JSONObject.NULL) "" else c.toString()
+        return s.replace(Regex("<(think|thought)>.*?</\\1>", RegexOption.DOT_MATCHES_ALL), "").trim()
+    }
+}

@@ -1,0 +1,64 @@
+# noca-voice for Android
+
+Say it, and your phone does it: this app opens apps, taps, types and scrolls for you. No laptop needed.
+
+**It is new and an experiment.** It passes its tests on a virtual phone with Android 16. Very few real phones have tried it yet.
+
+## What it does
+
+- Tap the small button at the edge of the screen, in any app, and speak. Or type the command in the app.
+- To call it by holding the power or home button, or the button of your earbuds, choose it as your phone's digital assistant (in its settings).
+- It reads the names on the screen, asks the AI you chose for the next step, does it, and looks again. Only if the names say too little does it take a picture.
+- Alarms, timers, the flashlight, the volume and the battery are done at once.
+
+## Its rules, checked in the code
+
+- Buttons that send, post, call, delete, pay, book or install, and permission questions, stay locked until you say yes. One yes is for one button.
+- It never types into password, PIN, code or card fields.
+- Password apps, and money apps that it recognizes by name, are blocked. You can hide more apps from it.
+- It does not work while the phone is locked.
+- It never switches on something that would give another app or a computer the whole phone.
+
+The rules are written by [build_rules.py](build_rules.py) out of the files of the laptop version, so both ask before the same buttons. A button without any name can slip through.
+
+## What is sent where
+
+What is on the screen while it works on a command goes to the AI you chose, with your own key, and to nobody else. There is no server of ours. Your voice is turned into text by the speech recognition of your phone: on the phone itself where the phone can do that, otherwise by the service it uses for that, such as Google's. The key is encrypted with Android's key store. The last 30 commands stay on the phone.
+
+With a **free** Google Gemini key, Google may use what is sent to improve its products, and people may read it. So keep private things off the screen, or use a paid key.
+
+## Install
+
+Android 9 or newer. There is no finished version to download yet; until then you can build it yourself:
+
+1. Build it (below), copy the APK to the phone, open it, and allow the install.
+2. In the app: choose an AI and paste its key, allow the microphone, and switch on noca-voice in the accessibility settings.
+3. If Android says "Restricted setting": open the app info, tap the three dots, choose "Allow restricted settings", and switch it on again. Android does this with every app that is not from the Play Store.
+
+Phones in Google's Advanced Protection do not allow apps like this one. Google Play does not allow them either, so it will not be there.
+
+## Build and test
+
+It needs Java 17 and the Android SDK (`JAVA_HOME`, `ANDROID_HOME`).
+
+```sh
+./gradlew :app:assembleDebug                 # the app
+python build_rules.py                        # after a change to gate.py, phone.py or brain.py
+python build_hand.py                         # hand.jar, the helper for the laptop version
+
+# on an emulator without personal things on it: these press real buttons
+python tests/test_app.py app/build/outputs/apk/debug/app-debug.apk
+python tests/tasks.py haiku                  # everyday tasks with a real AI; uses your own Claude limit
+```
+
+| File | Job |
+|---|---|
+| `Screen.java` | What is on the screen, in words. Also used by the laptop version |
+| `Hands.kt` | Taps, types, scrolls and opens apps |
+| `Agent.kt` | One command: asks the AI, does what it says, shows it the new screen |
+| `Gate.kt`, `Rules.java` | What needs a yes |
+| `Ai.kt` | Talks to the AI, with limits and errors |
+| `Bubble.kt`, `Speech.kt` | The floating button, the yes-or-no question, ears and voice |
+| `MainActivity.kt` | Setting it up, typing a command, settings |
+| `Store.kt` | What it remembers, only on the phone |
+| `hand/Hand.java` | The helper that the laptop version starts on a connected phone |

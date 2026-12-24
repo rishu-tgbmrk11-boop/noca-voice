@@ -85,7 +85,7 @@ def own():
 
 
 class Browser:
-    web = True
+    web = exact = True
 
     def __init__(self):
         self.proc, self.number, self.waiting, self.lock = None, 0, {}, threading.Lock()

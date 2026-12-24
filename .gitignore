@@ -4,7 +4,7 @@ logs/
 config.json
 *.log
 # downloaded by setup.ps1
-noca/
+/noca/
 .venv/
 __pycache__/
 tests/sounds/
@@ -26,3 +26,7 @@ tests/results/
 
 # its voice, downloaded by setup.ps1
 voices/
+website/demo/
+
+# Google's program that connects a phone, downloaded when you first connect one
+adb/

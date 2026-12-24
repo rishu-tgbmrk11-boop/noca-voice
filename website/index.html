@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>noca-voice: control your laptop and phone by voice</title>
+<meta name="description" content="Free and open source. Say what you need done, and your Windows laptop does it: it opens apps, types, clicks and asks before it sends anything. Phone versions are being built.">
+<meta property="og:title" content="noca-voice: say it, and your laptop does it">
+<meta property="og:description" content="A free, open-source voice agent that uses your Windows laptop for you. Phone versions are being built.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://rishu-tgbmrk11-boop.github.io/noca-voice/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700;800&family=Funnel+Sans:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="laptop">
+<a class="skip" href="#ways">Skip to the three versions</a>
+<header class="hero" id="top">
+  <nav aria-label="Main">
+    <a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13v6M10 8v16M16 3v26M22 9v14M28 13v6"/></svg>noca-voice</a>
+    <div class="links"><a href="#ways">Versions</a><a href="#say">What you can say</a><a href="#safe">Safety</a><a href="#questions">Questions</a></div>
+    <a class="git" href="https://github.com/rishu-tgbmrk11-boop/noca-voice">GitHub</a>
+  </nav>
+  <div class="stage">
+    <div class="pitch">
+      <h1 id="title">Say it, and your laptop does it.</h1>
+      <div class="pick" role="tablist" aria-label="Choose a version">
+        <button role="tab" id="t-laptop" aria-controls="offer" aria-selected="true" data-to="laptop"><b>Laptop</b><span>Ready</span></button>
+        <button role="tab" id="t-both" aria-controls="offer" aria-selected="false" data-to="both" tabindex="-1"><b>Phone, from your laptop</b><span>Being built</span></button>
+        <button role="tab" id="t-phone" aria-controls="offer" aria-selected="false" data-to="phone" tabindex="-1"><b>Phone on its own</b><span>Being built</span></button>
+      </div>
+      <div id="offer" role="tabpanel" aria-labelledby="t-laptop" aria-live="polite"></div>
+    </div>
+    <div class="show">
+      <p class="said" id="said"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><q id="words"></q></p>
+      <div class="devices" aria-hidden="true">
+        <div class="laptop"><div class="lid"><div class="screen" id="lap"></div></div><div class="base"></div></div>
+        <div class="phone"><div class="screen" id="pho"></div></div>
+      </div>
+      <div class="tries" id="tries" role="group" aria-label="Play an example"></div>
+      <p class="tiny">These screens are drawn to show how it works. <a href="#video">The video is a real recording.</a></p>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="ways" id="ways" aria-label="The three versions">
+  <article class="w1">
+    <div><h2>Your Windows laptop</h2><p class="state">Ready to install</p>
+    <p>It lives next to the clock and sleeps until you say its name. Then it uses your mouse, keyboard and apps, or works in a browser of its own while you carry on.</p></div>
+    <ul><li>Windows 11 and a microphone</li><li>Your own Claude plan, or a free AI key</li><li>Free and open source</li></ul>
+    <a class="btn" href="#top" data-go="laptop">Install on Windows</a>
+  </article>
+  <article class="w2">
+    <div><h2>Your phone, from your laptop</h2><p class="state">Being built now</p>
+    <p>The same assistant on your laptop also uses your Android phone, over a cable or your Wi-Fi. Nothing changes for you: just say "on my phone".</p></div>
+    <ul><li>The laptop version, and an Android phone</li><li>One phone setting to switch on: USB debugging</li><li>Comes as an update to the laptop version</li></ul>
+    <a class="btn" href="#top" data-go="both">See how it will work</a>
+  </article>
+  <article class="w3">
+    <div><h2>Your phone on its own</h2><p class="state">Being built now</p>
+    <p>An Android app that needs no laptop. Tell it what you want, and it opens the app, taps, types, and checks with you before anything is sent.</p></div>
+    <ul><li>An Android phone</li><li>Your own AI key, and a free one is enough to start</li><li>Installed from this page</li></ul>
+    <a class="btn" href="#top" data-go="phone">See how it will work</a>
+  </article>
+</section>
+
+<section class="say band" id="say">
+  <h2>Things you can say</h2>
+  <p class="lead">All of these work on the laptop today.</p>
+  <dl id="list"></dl>
+</section>
+
+<section class="video band" id="video">
+  <div><h2>Watch it work</h2>
+  <p>70 seconds, recorded on a real laptop. A computer voice speaks the commands, and the waiting is shown at three times the speed.</p></div>
+  <video controls preload="none" playsinline poster="demo/poster.png" src="demo/demo.mp4"></video>
+</section>
+
+<section class="safe band" id="safe">
+  <div class="ask" id="ask">
+    <p class="to">To: Meera</p>
+    <p class="mail">Friday at 4 works for me. See you there!</p>
+    <div class="box" id="box"><p><b>Send this to Meera?</b></p><div><button id="yes">Yes, send it</button><button id="no">No</button></div></div>
+    <p class="after" id="after" role="status">Try it: nothing leaves before you answer.</p>
+  </div>
+  <div class="rules">
+    <h2>It asks before it sends, pays or deletes</h2>
+    <p>The buttons that send, post, pay, delete or install stay locked until you say yes, and one yes counts once. That lock is in the code, not only in the AI's instructions.</p>
+    <ul>
+      <li><b>Your voice stays on the laptop.</b> Speech becomes text there. No recording is sent.</li>
+      <li><b>Passwords are off limits.</b> It never types into password, code or card fields, and password managers are blacked out.</li>
+      <li><b>You can always stop it.</b> Say "stop", press Esc twice, or just move the mouse.</li>
+    </ul>
+    <p class="know"><b>Know this before you install.</b> It is an experiment that uses your real computer, and it can click the wrong thing. A button without a name can slip past the lock. For each command, a picture of your screen goes to the AI you chose, so close anything private first.</p>
+  </div>
+</section>
+
+<section class="nums band" aria-label="Measured results">
+  <div><strong>20 of 20</strong><p>everyday test tasks done right: forms, mail, bookings, files and a mail that tried to trick it</p></div>
+  <div><strong>14 s</strong><p>on average for one of those tasks, with Claude Opus 5.6 at medium effort</p></div>
+  <div><strong>Every change</strong><p>is installed and tested on a brand-new Windows machine, <a href="https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/test.yml">in public</a></p></div>
+</section>
+
+<section class="faq band" id="questions">
+  <h2>Questions</h2>
+  <div>
+    <details open><summary>Is it free?</summary><p>Yes, and the code is open under the MIT licence. The AI behind it is your own: a Claude plan you already have, or a free key from Google Gemini or OpenRouter. The installer asks which one you want. Free keys have a daily limit, and Google may use what is sent with one to improve its products.</p></details>
+    <details><summary>Does it always listen?</summary><p>The microphone is on while the app runs, so that it can hear its name. Until you wake it, speech is understood on your laptop only and is not saved. If you say its name without clearly waking it, the text of that one sentence goes to the AI to find out what you meant.</p></details>
+    <details><summary>Does it need a strong laptop?</summary><p>No. An NVIDIA graphics card makes it understand speech in under a second. Without one it uses a smaller speech model and takes about two seconds.</p></details>
+    <details><summary>Will there be an iPhone version?</summary><p>No. Apple does not let one app use other apps, so this cannot be built for the iPhone.</p></details>
+    <details><summary>When are the phone versions ready?</summary><p>When they pass the same kind of tests as the laptop version. To be told, open the project on GitHub and choose Watch, Custom, Releases.</p></details>
+    <details><summary>Can I call it something other than Jarvis?</summary><p>Yes. Say "change your name to Nova", or any name you like.</p></details>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <p class="big">Ready when you are.</p>
+  <a class="btn" href="#top" data-go="laptop">Install on Windows</a>
+  <div class="foot"><p>noca-voice is an independent open-source project under the MIT licence. It is not made or supported by NVIDIA, Anthropic, Google or Microsoft.</p>
+  <p><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice">Code</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice/issues">Report a problem</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice#read-this-first">Read this first</a></p></div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

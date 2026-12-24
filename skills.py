@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REMINDERS, MEMORY, PLAN = os.path.join(HERE, "reminders"), os.path.join(HERE, "memory.txt"), os.path.join(HERE, "task.json")
 SHORTCUTS, SHOW, ROUTINES = os.path.join(HERE, "shortcuts.json"), os.path.join(HERE, "show.json"), os.path.join(HERE, "routines.json")
 # The actions that answer with a picture. If a message holds several, only the last one of these sends it.
-WITH_PICTURE = {"look", "wait", "click", "type_text", "press_keys", "scroll", "drag", "click_on", "do_steps", "open_app", "open_file", "open_website", "work_behind"}
+WITH_PICTURE = {"look", "wait", "click", "type_text", "press_keys", "scroll", "drag", "click_on", "do_steps", "open_app", "open_file", "open_website", "work_behind", "use_phone"}
 HIDE = subprocess.CREATE_NO_WINDOW
 
 

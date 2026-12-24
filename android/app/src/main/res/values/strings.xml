@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">noca-voice</string>
+    <string name="hands_about">Lets noca-voice do what you ask for: read what is on the screen, tap, type and scroll. It works only while it carries out a command of yours, and sends what it then sees to the AI you chose. It shows a small button at the edge of the screen.</string>
+</resources>

@@ -1,0 +1,38 @@
+# Puts website/ online at https://rishu-tgbmrk11-boop.github.io/noca-voice/ (once: Settings, Pages, Source: GitHub Actions).
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: [website/**, demo/**, .github/workflows/website.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: website
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.done.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: pages
+        name: Are GitHub Pages switched on?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" > /dev/null 2>&1; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Not online yet. Open Settings, Pages, choose Source: GitHub Actions, and run this again."; fi
+      - run: cp -r demo website/demo
+      - if: steps.pages.outputs.ready
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: website
+      - id: done
+        if: steps.pages.outputs.ready
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

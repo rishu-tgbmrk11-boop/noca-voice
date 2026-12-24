@@ -7,7 +7,7 @@ import httpx
 from mcp.server.fastmcp import FastMCP, Image
 import numpy as np
 from PIL import ImageChops, ImageDraw, ImageFont, ImageGrab
-import behind, browser, gate, skills
+import behind, browser, gate, phone, skills
 
 ctypes.windll.user32.SetProcessDPIAware()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,7 +49,7 @@ turn = [0, 0]                     # Claude's message being carried out, and how 
 SAME = "Done. The screen looks exactly the same as before."
 again = {"what": None, "same": 0, "failed": 0}      # the same action over and over, without any effect
 trail = {}                        # what was done for the last commands, step by step, to be able to do it again: {command: steps}
-KEEP = {"open_app", "open_website", "open_file", "laptop", "work_behind"}      # these are kept as they are, all others as their single steps
+KEEP = {"open_app", "open_website", "open_file", "laptop", "work_behind", "use_phone"}      # these are kept as they are, all others as their single steps
 
 
 def tool(f):
@@ -251,6 +251,7 @@ def settled(least=0.25, most=2.5):
 # ---- working behind what the user sees ----
 place = [None, 0]                 # None: on the screen. Else a window (behind.py) or browser (browser.py), and during which command
 own_browser = browser.Browser()
+my_phone = phone.Phone(hidden=skills.hidden)
 last_view = [None, ""]            # the last picture from there, and the page or window it shows
 
 
@@ -259,6 +260,16 @@ def away():
     if place[1] != signal()[3]:
         place[0] = None                 # each command starts on the screen again
     return place[0]
+
+
+def differences(before, items):
+    line = lambda i: f'{i[0]} "{i[1][:120]}"' + (f" = {i[2][:120]}" if i[2] else "")
+    old, new = {line(i) for i in before}, {line(i) for i in items}
+    return [f"+ {line(i)}" for i in items if line(i) not in old] + [f"- {line(i)}" for i in before if line(i) not in new]
+
+
+def heading(there, title):
+    return title if there is my_phone else f"In the background: {title}"
 
 
 def view(must=False):
@@ -274,6 +285,17 @@ def view(must=False):
     if there.web and there.question:
         last_view[1] = ""
         return f"In the background: {there.title()}. Answer with click_on: " + " or ".join(i[1] for i in there.elements()[1:])
+    if there is my_phone and not must and before and last_view[1] == there.title():     # a phone names nearly everything, so words are enough, and faster
+        end = time.time() + 1.2
+        while True:                     # a slow phone may still show the old screen
+            items = there.elements()
+            tell = differences(before, items)
+            if tell or time.time() > end or last_view[1] != there.title():
+                break
+            time.sleep(0.08)
+        if 0 < len(tell) <= 30 and last_view[1] == there.title():
+            known_there[0], last_view[0] = items, None
+            return "Done. This changed on the phone (+ new, - gone). Use look if you want a picture.\n" + "\n".join(tell)
     end, im, title = time.time() + 2, there.photo(), there.title()
     while im and time.time() < end:     # until it stops moving
         time.sleep(0.12)
@@ -282,7 +304,7 @@ def view(must=False):
             break
     if not im:
         known_there[0], last_view[:] = there.elements(), (None, title)
-        return f"In the background: {title}\nThere is no picture now, so here is its text:\n" + "\n".join(f'{i[0]} "{i[1][:200]}"' + (f" = {i[2][:120]}" if i[2] else "") for i in known_there[0])[:8000]
+        return f"{heading(there, title)}\nThere is no picture now, so here is its text:\n" + "\n".join(f'{i[0]} "{i[1][:200]}"' + (f" = {i[2][:120]}" if i[2] else "") for i in known_there[0])[:8000]
     im = im.resize((round(im.width / zoom(im)), round(im.height / zoom(im))))
     try:
         items = there.elements()
@@ -293,15 +315,13 @@ def view(must=False):
     if not must and was[1] == title and was[0] is not None and was[0].size == im.size:
         if (apart(was[0], im) > 24).sum() <= 12:
             return SAME
-        if there.web and items and before:
-            line = lambda i: f'{i[0]} "{i[1][:120]}"' + (f" = {i[2][:120]}" if i[2] else "")
-            old, new = {line(i) for i in before}, {line(i) for i in items}
-            tell = [f"+ {line(i)}" for i in items if line(i) not in old] + [f"- {line(i)}" for i in before if line(i) not in new]
+        if (there.web or there is my_phone) and items and before:
+            tell = differences(before, items)
             if 0 < len(tell) <= 30:
-                return "Done. This changed on the page (+ new, - gone). Use look if you want a picture.\n" + "\n".join(tell)
+                return f"Done. This changed on the {'phone' if there is my_phone else 'page'} (+ new, - gone). Use look if you want a picture.\n" + "\n".join(tell)
     out = io.BytesIO()
     im.save(out, "JPEG", quality=70)
-    return [f"In the background: {title}", Image(data=out.getvalue(), format="jpeg")]
+    return [heading(there, title), Image(data=out.getvalue(), format="jpeg")]
 
 
 known_there = [None]              # what the page or window there said about itself the last time
@@ -316,16 +336,23 @@ def after(*wait):
 def step_there(there, kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5, name=None):
     if there.web:                       # a click that opens a new tab brings the browser forward, also long after it was started
         behind.keep_front(None)
-    k = zoom(there.photo()) if x is not None and not there.web else 1
+    k = zoom(there.photo()) if x is not None and not there.exact else 1
     if kind == "click_on":
         item, items = find_named(there, name)
-        ask_first(gate.click(item[0], item[1], words_around(item, items), there.title()), item[1])
+        l, t, r, b = item[3]
+        for i in [item, *(touched(items, (l + r) / 2, (t + b) / 2) if there is my_phone else [])]:      # there a finger may hit what lies on top
+            ask_first(gate.click(i[0], i[1], words_around(i, items), there.title()), i[1])
+            if yes["using"]:
+                break
         there.press(item)
     elif kind == "click":
         items = there.elements()
-        here = [i for i in items if i[0] in skills.CLICKABLE and i[3][0] <= x * k < i[3][2] and i[3][1] <= y * k < i[3][3]]
-        item = min(here, key=lambda i: (i[3][2] - i[3][0]) * (i[3][3] - i[3][1])) if here else None
-        ask_first(gate.click(item[0], item[1], words_around(item, items), there.title()) if item else None, item and item[1])
+        here = touched(items, x * k, y * k)
+        item = here[0] if here else None
+        for i in (here if there is my_phone else here[:1]) or [None]:
+            ask_first(gate.click(i[0], i[1], words_around(i, items), there.title()) if i else None, i and i[1])
+            if yes["using"]:
+                break
         there.click(x * k, y * k, button, count)
     elif kind == "type":
         if gate.secret(there.focus()):
@@ -340,6 +367,13 @@ def step_there(there, kind, x=None, y=None, x2=None, y2=None, text=None, keys=No
         there.drag(x * k, y * k, x2 * k, y2 * k)
     done_with_yes()
     remember_step(kind, item[1] if kind in ("click", "click_on") and item and item[1] else None, x, y, text, keys, button, count, direction, amount)
+
+
+def touched(items, x, y):
+    """What can be pressed at this place, the smallest first. Things may lie on top of each other."""
+    size = lambda i: (i[3][2] - i[3][0]) * (i[3][3] - i[3][1])
+    here = sorted((i for i in items if i[0] in skills.CLICKABLE and i[3][0] <= x < i[3][2] and i[3][1] <= y < i[3][3]), key=size)
+    return [i for i in here if size(i) <= 2 * size(here[0])]
 
 
 def words_around(item, items):
@@ -702,7 +736,7 @@ def drag(x1: float, y1: float, x2: float, y2: float):
 def window_items():
     """What the window in front says about itself, with places as in the pictures."""
     if away():
-        k = zoom(away().photo()) if not away().web else 1
+        k = zoom(away().photo()) if not away().exact else 1
         return [(kind, name, value, round((b[0] + b[2]) / 2 / k), round((b[1] + b[3]) / 2 / k)) for kind, name, value, b in away().elements(away().web) if kind != "Choice"]
     hwnd = front_window(False)
     if skills.private(hwnd):
@@ -782,10 +816,72 @@ def work_behind(where: str = "browser"):
 
 
 @tool
+def use_phone(on: bool = True):
+    """Do the rest of this command on the user's Android phone: for "on my phone", "text ... from my phone", or an app that only the phone has.
+    All other tools then work there: open_app with the name of the app, click_on, type_text (click the field first), scroll, read_window, do_steps, look.
+    Keys there: back, home, recents, notifications, quick settings, enter, backspace, ctrl+a, volume up, volume down, lock. A right click is a long press.
+    The laptop stays free for the user. The next command starts on the laptop again. on=False: back to the laptop now."""
+    began = signal()
+    with lock:
+        check(began)
+        last_view[:], known_there[0] = (None, ""), None
+        if not on:
+            place[:] = None, 0
+            return picture(settled())
+        if not phone.adb_path():
+            raise ValueError("The phone was never set up on this laptop. Call set_up_phone.")
+        try:
+            my_phone.start()
+            my_phone.wake()
+        except ValueError as e:
+            place[:] = phone.Nowhere(str(e)), signal()[3]      # or the next steps would be done on the laptop
+            raise
+        place[:] = my_phone, signal()[3]
+        return view(True)
+
+
+@tool
+def set_up_phone(without_cable: bool = False) -> str:
+    """Connect the user's Android phone to this laptop, or say what is missing. For "connect my phone", and when use_phone says so.
+    without_cable=True: from now on over the Wi-Fi ("use my phone without the cable"); the cable must be plugged in for that once."""
+    if not phone.adb_path():
+        answer = ask_user("Download adb from Google (8 MB)? It connects your phone to this laptop.")
+        if not answer.startswith("User said YES"):
+            return answer
+        phone.get_adb()
+    my_phone.start()
+    if without_cable:
+        answer = ask_user("Let your phone accept this laptop over the Wi-Fi, until the phone restarts?")
+        return my_phone.without_cable() if answer.startswith("User said YES") else answer
+    note = "" if my_phone.facts["touch"] else (" It does not let a computer touch its screen, so only things with a name can be pressed. If the user wants more: developer options, "
+                                              "USB debugging (Security settings), then connect it again.")
+    return f"Connected: {my_phone.about()}.{note}"
+
+
+@tool
+def phone_files(kind: str = "photo", newest: int = 1, to_phone: str = "") -> str:
+    """Copy files between the user's phone and this laptop. From the phone: the newest `newest` of kind photo, video, screenshot or download; they go to the
+    folder Downloads\\From phone. To the phone: to_phone is the full path of a file on this laptop (see find_files); it goes to the phone's Download folder."""
+    if to_phone:
+        path = skills.allowed(to_phone)
+        return f"Copied to the Download folder of the phone as {my_phone.bring(path)}."
+    if kind not in my_phone.KINDS:
+        raise ValueError("kind is one of: " + ", ".join(my_phone.KINDS))
+    folder = os.path.join(skills.FOLDERS["downloads"], "From phone")
+    os.makedirs(folder, exist_ok=True)
+    files = my_phone.newest(kind, max(1, min(int(newest), 50)))
+    if not files:
+        return f"There is no {kind} on the phone."
+    return f"Copied to {folder}: " + ", ".join(my_phone.fetch(files, folder))
+
+
+@tool
 def show_where(label: str, name: str = "", x: float | None = None, y: float | None = None) -> str:
     """Point at something on the screen for the user, with a ring and a short label, and do not click it. For "where is ...",
     "show me how ..." and when the user has to do a step alone, such as a password. name as in click_on, or else x,y."""
     began = signal()
+    if away() is my_phone:
+        raise ValueError("On the phone nothing can be pointed at. Say in words where it is.")
     if away():
         raise ValueError("The user does not see this window now. Come back to the screen with work_behind(\"\") first.")
     with lock:
@@ -811,10 +907,10 @@ def close_up(x: float, y: float):
     began = signal()
     with lock:
         check(began)
-        im = away().photo() if away() else grab()
+        im = my_phone.sharp() if away() is my_phone else away().photo() if away() else grab()
         if not im:
             raise ValueError("There is no picture now. Use read_window.")
-    k = zoom(im) if away() else scale
+    k = im.height / my_phone.photo().height if away() is my_phone else zoom(im) if away() else scale
     w, h = 400, 225                     # of the usual picture; the screen itself has more detail than that
     left, top = max(0, min(round(im.width / k) - w, round(x - w / 2))), max(0, min(round(im.height / k) - h, round(y - h / 2)))
     part = im.crop((round(left * k), round(top * k), round((left + w) * k), round((top + h) * k))).resize((w * 3, h * 3))
@@ -1059,6 +1155,12 @@ def open_app(name: str):
         raise ValueError("Blocked: you cannot control the Claude app. " + CLAUDE_WEB)
     if off_limits(name):
         raise ValueError("Blocked: that app is off limits.")
+    if away() is my_phone:
+        with lock:
+            my_phone.open_app(name)
+            return view()
+    if isinstance(away(), phone.Nowhere):
+        away().title()
     if away():
         raise ValueError("That would open it in front of the user. You are working behind: call work_behind with the name of a window that is open, or work_behind(\"\") to come back to the screen.")
     began = signal()
@@ -1146,6 +1248,11 @@ def open_website(url: str):
     began = signal()
     with lock:
         check(began)
+        if isinstance(away(), phone.Nowhere):
+            away().title()
+        if away() is my_phone:
+            my_phone.open(url)
+            return view()
         if away():
             if not away().web:
                 raise ValueError("You are working behind in an app. For a website call work_behind(\"browser\") first.")
@@ -1326,4 +1433,5 @@ if __name__ == "__main__":
     try:
         mcp.run()
     finally:
+        my_phone.close()
         own_browser.close()

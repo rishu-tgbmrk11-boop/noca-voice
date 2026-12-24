@@ -90,13 +90,28 @@ def screens():
         return "", f"You have {n} screens. It sees and uses only the main one."
 
 
+def telephone():
+    """Only for people who use it with a phone."""
+    import phone
+    if not phone.adb_path() or not os.path.exists(os.path.join(HERE, "adb")):
+        return None
+    p = phone.Phone()
+    try:
+        p.start()
+        return None if p.facts["touch"] else ("", 'Your phone works by names only. For more, switch on "USB debugging (Security settings)" in its developer options.')
+    except ValueError:
+        return "", "Your phone is not connected now."
+    finally:
+        p.close()
+
+
 def autostart():
     if not os.path.exists(os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Voice Agent.lnk")):
         return "", "It does not start with Windows. You can turn that on in the menu of its icon."
 
 
 CHECKS = [("AI", ai), ("Microphone", microphone), ("Speakers", speakers), ("Clicking and typing", hands), ("Understanding speech", hearing), ("Background browser", browsers),
-          ("Disk space", space), ("Screens", screens), ("Start with Windows", autostart)]
+          ("Disk space", space), ("Screens", screens), ("Phone", telephone), ("Start with Windows", autostart)]
 
 
 def check(which=CHECKS):
@@ -117,7 +132,7 @@ def in_words(results):
     """What to say aloud."""
     bad = [r for r in results if r[1] == "problem"]
     if not bad:
-        return "Everything works." + "".join(" " + r[3] for r in results if r[1] == "note" and r[0] != "Start with Windows")
+        return "Everything works." + "".join(" " + r[3] for r in results if r[1] == "note" and r[0] not in ("Start with Windows", "Phone"))
     return " ".join(f"{r[2]}. {r[3]}" for r in bad)
 
 

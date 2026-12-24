@@ -20,6 +20,8 @@ Control a Windows laptop with your voice. Say its name, tell it what to do, and 
 
 *70-second demo (click to play). It is a real recording; the commands are spoken by a computer voice, and waiting is shown at 3× speed.*
 
+It can also use [your Android phone](#your-android-phone-too) from the laptop. And there is a first version of [an app for the phone alone](android/README.md), still an experiment.
+
 It is a small tray app that joins four things:
 
 - **Ears:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper), running on your own computer
@@ -105,6 +107,18 @@ Know this first:
 - Claude is what this was built and tested with. **Other AIs were only tested with a pretend server, not with a real Gemini key.** Expect more mistakes, and please report them.
 - The key is saved encrypted by Windows, in `creds/`, and is sent only to that company.
 
+### Your Android phone, too
+
+Say "connect my phone". The first time, it offers to download Google's connection program (adb, 8 MB), and the phone needs one setting: **USB debugging**. To get there, open Settings, About phone, and tap "Build number" seven times (on Xiaomi phones: the MIUI or OS version). Then switch on USB debugging in the developer options, plug in the cable, and tap Allow on the phone.
+
+From then on, put "on my phone" into a command. Say "use my phone without the cable" to go on over your Wi-Fi, until the phone restarts.
+
+- Nothing is installed on the phone. A small helper ([its code](android/hand/Hand.java), 29 KB) runs there while it is connected.
+- **USB debugging lets a computer that you allowed do nearly everything on the phone.** Allow only your own, and switch it off when you stop using this.
+- The same rules as on the laptop: sending, calling, deleting and giving an app a permission need your yes. Password apps, and money apps that it recognizes by name, are blocked in code.
+- Xiaomi phones do not let a computer touch the screen unless you also switch on "USB debugging (Security settings)". Without it, it still presses everything that has a name.
+- iPhones cannot be used this way.
+
 ## Use
 
 | Say | What happens |
@@ -135,6 +149,8 @@ Know this first:
 | "Where do I change the font? Show me." | Puts an orange box around it and explains, and leaves the click to you |
 | "When I say good morning, open my mail and the news" | From then on, "good morning" does that |
 | Ctrl+Alt+J, then type | The same as speaking, for quiet places. It works while it sleeps, too. |
+| "On my phone, switch on battery saver" / "Text Dad from my phone that I'll be late" | Does it on your [Android phone](#your-android-phone-too). Your laptop stays free meanwhile. |
+| "Copy my last 3 photos from my phone" | Puts them into Downloads, "From phone" |
 | "Remind me at 5 to call Dad", "Play lofi music in 10 minutes" | Says it, or does it, at that time. The laptop and the app must be on. |
 | "Remember that my sister's name is Anita" / "Forget that" | Keeps it for later sessions in `memory.txt` |
 | "Set a timer for 10 minutes", "Volume to 40", "Pause", "How much battery is left?" | Done at once, without the AI |
@@ -190,6 +206,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `gate.py` | Which buttons, keys and fields need your yes |
 | `browser.py` | Its own browser in the background |
 | `behind.py` | Uses an app window that stays behind yours |
+| `phone.py`, `hand.jar` | Your Android phone, over a cable or Wi-Fi. `hand.jar` is built from `android/hand` |
 | `doctor.py` | Checks that everything works, and says how to fix it |
 | `instant.py` | Everyday actions in the window in front, without the AI |
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
@@ -214,6 +231,7 @@ After every change, it is installed on a brand-new Windows machine at GitHub, te
 
 ```powershell
 .venv\Scripts\python tests\tasks.py         # uses some of your Claude limit
+.venv\Scripts\python tests\tasks.py --phone # nine tasks on an Android emulator
 ```
 
 The other tests use none:
@@ -224,6 +242,7 @@ The other tests use none:
 .venv\Scripts\python tests\test_brain.py     # another AI than Claude, with a pretend server: limits, errors, stop and corrections
 .venv\Scripts\python tests\test_report.py    # that a problem report holds nothing private
 .venv\Scripts\python tests\test_gate.py      # which buttons need a yes
+.venv\Scripts\python tests\test_phone.py     # what it may do on a phone, with a pretend one
 .venv\Scripts\python tests\test_behind.py    # a real browser and a real app in the background; you can go on working
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
 .venv\Scripts\python tests\test_instant.py   # scrolling, tabs, undo and clicks by name, and what is left to Claude
