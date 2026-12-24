@@ -1,7 +1,7 @@
 {
- "code": 5,
- "name": "0.5",
- "url": "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.5/noca-voice.apk",
- "sha256": "f8507cc71c63fa96f599d4b71760075bbe41ebd36db7a5b758060e2fdae1e47d",
- "news": "Works better on slow phones, and taps right after opening the app are no longer lost."
+ "code": 6,
+ "name": "0.6",
+ "url": "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.6/noca-voice.apk",
+ "sha256": "113654bcb6316a889df3a0c7464e5b889270f565913ce0c7bd100467f1729421",
+ "news": "The first update now needs only one tap, and you see it if an update failed."
 }
