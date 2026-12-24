@@ -17,6 +17,7 @@ const MODES = {
     ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Open the file and allow the install.</li><li>Choose an AI and paste its key. A free one is enough to start.</li><li>Switch noca-voice on, as the app shows you. Then tap its button and speak.</li></ol><p class="note">Version <span data-version>0.6</span>, for Android 9 or newer. <a href="#blocked">Is the install blocked?</a></p>`
     : onPhone ? `<p>This app needs an Android phone. Apple does not let one app use other apps.</p>`
     : `<div class="scan"><img src="qr.svg" alt="QR code that opens this page on a phone" width="164" height="164"><div><p><b>Point your Android phone's camera here.</b> This page opens on the phone, and you install the app there.</p><p class="note">Version <span data-version>0.6</span>, for Android 9 or newer. <a data-apk href="${APK}">Or get the file here</a>.</p></div></div>` },
+  remote: { title: 'Say it to your phone, and your laptop does it.', offer: `<p>Being built now. It will come as an update to the laptop version and the phone app.</p><a class="btn" href="${REPO}">Follow it on GitHub</a>` },
 };
 const SAY = [
   ['"Answer Meera\'s mail: Friday works"', 'Writes the reply, reads it to you, and sends it after your yes.'],
@@ -82,7 +83,18 @@ const SCENES = {
       const a = add(pho, `<div class="app">${top_}<h5>Battery</h5><div class="row"><span>82% left<small>About 14 hours</small></span></div><div class="row"><span>Battery saver</span><span class="sw"></span></div><div class="row"><span>Battery use</span></div></div>`);
       pho.append(pho.querySelector('.dot')); await wait(500, me); const s = a.querySelector('.sw'); await at(pho, s, me); s.classList.add('on'); }],
   ],
+  remote: [
+    ['Is my download finished?', async me => {
+      lap.innerHTML = desk(); const w = add(lap, `<div class="win mailw"><b>Downloads</b><p class="from">holiday-video.mp4</p><p class="txt">100%, finished at 4:02</p></div>`), a = far(); await wait(500, me);
+      tell(a, 'Is my download finished?', true); await wait(900, me); await at(lap, w.querySelector('.txt'), me); await wait(400, me); tell(a, 'Yes, it finished at 4:02.'); }],
+    ['Send Meera the report on my desktop', async me => {
+      lap.innerHTML = desk('<div class="icon new" style="top:43%">Report</div>'); const a = far(); await wait(500, me); tell(a, 'Send Meera the report on my desktop', true); await wait(700, me);
+      const w = add(lap, `<div class="win mailw"><b>Mail to Meera</b><p class="from">Report.pdf</p><p class="txt"></p><span class="sendb">Send</span></div>`); await wait(400, me); await at(lap, w.querySelector('.txt'), me); await type(w.querySelector('.txt'), 'Hi Meera, here is the report.', me);
+      const s = w.querySelector('.sendb'); await allow(pho, 'Send this to Meera?', me); await at(lap, s, me); s.textContent = 'Sent'; s.classList.add('done'); tell(a, 'Sent to Meera.'); }],
+  ],
 };
+const far = () => { pho.innerHTML = `<div class="app">${top_}<h5>My laptop</h5></div>`; return pho.querySelector('.app'); };
+const tell = (a, text, mine) => add(a, `<p class="msg${mine ? ' me' : ''}">${text}</p>`);
 async function chat(ask, me) {
   pho.innerHTML = home(); await wait(500, me); await at(pho, pho.querySelector('.aim'), me);
   const a = add(pho, `<div class="app">${top_}<h5>Dad</h5><p class="msg">When will you be home?</p><div class="typ"><p></p><i></i></div></div>`); pho.append(pho.querySelector('.dot'));
@@ -96,7 +108,7 @@ async function play(n) {
   document.querySelectorAll('#tries button').forEach((b, i) => b.setAttribute('aria-pressed', i === n));
   try {
     lap.innerHTML = desk(); pho.innerHTML = home(); $('#said').classList.add('hearing'); words('');
-    await type($('#words'), 'Jarvis, ' + (/^(On|Text|Work|Save|Switch|Answer)/.test(say) ? say[0].toLowerCase() + say.slice(1) : say), me, 32);
+    await type($('#words'), 'Jarvis, ' + (/^(On|Text|Work|Save|Switch|Answer|Is|Send)/.test(say) ? say[0].toLowerCase() + say.slice(1) : say), me, 32);
     await wait(350, me); $('#said').classList.remove('hearing'); await act(me); await wait(3600, me); if (!still && !document.hidden) play((n + 1) % list.length);
   } catch (e) { if (e !== 'old') throw e; }
 }
@@ -110,7 +122,7 @@ function show(mode, focus) {
   play(0);
 }
 $('.pick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.to); });
-$('.pick').addEventListener('keydown', e => { const k = Object.keys(MODES), i = k.indexOf(body.dataset.mode), d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); show(k[(i + d + 3) % 3], true); } });
+$('.pick').addEventListener('keydown', e => { const k = Object.keys(MODES), i = k.indexOf(body.dataset.mode), d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); show(k[(i + d + k.length) % k.length], true); } });
 $('#tries').addEventListener('click', e => { const b = e.target.closest('button'); if (b) play([...b.parentNode.children].indexOf(b)); });
 document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) show(a.dataset.go); if (e.target.closest('[href="#blocked"]')) $('#blocked').open = true; });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) play(playing); });
@@ -122,7 +134,7 @@ $('#offer').addEventListener('click', async e => {
 const answer = (t, id) => { $('#after').textContent = t; $('#yes').classList.toggle('hit', id === 'yes'); $('#no').classList.toggle('hit', id === 'no'); };
 $('#yes').onclick = () => answer('Sent, once. The next mail needs a new yes.', 'yes');
 $('#no').onclick = () => answer('Not sent. It stays as a draft.', 'no');
-const want = { '#laptop': 'laptop', '#phone-from-laptop': 'both', '#phone': 'phone' }[location.hash];
+const want = { '#laptop': 'laptop', '#phone-from-laptop': 'both', '#phone': 'phone', '#laptop-from-phone': 'remote' }[location.hash];
 if (android) { const b = $('footer .btn'); b.dataset.go = 'phone'; b.textContent = 'Get the Android app'; }
 show(want || (android ? 'phone' : 'laptop'));
 }

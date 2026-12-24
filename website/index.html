@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-mode="laptop">
-<a class="skip" href="#ways">Skip to the three versions</a>
+<a class="skip" href="#ways">Skip to the four versions</a>
 <header class="hero" id="top">
   <nav aria-label="Main">
     <a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13v6M10 8v16M16 3v26M22 9v14M28 13v6"/></svg>noca-voice</a>
@@ -36,6 +36,7 @@
         <button role="tab" id="t-laptop" aria-controls="offer" aria-selected="true" data-to="laptop"><b>Laptop</b><span>Ready</span></button>
         <button role="tab" id="t-both" aria-controls="offer" aria-selected="false" data-to="both" tabindex="-1"><b>Phone, from your laptop</b><span>Ready</span></button>
         <button role="tab" id="t-phone" aria-controls="offer" aria-selected="false" data-to="phone" tabindex="-1"><b>Phone on its own</b><span>Ready</span></button>
+        <button role="tab" id="t-remote" aria-controls="offer" aria-selected="false" data-to="remote" tabindex="-1"><b>Laptop, from your phone</b><span>Being built</span></button>
       </div>
       <div id="offer" role="tabpanel" aria-labelledby="t-laptop" aria-live="polite"><div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex</code></div><ol><li>On your Windows laptop, open <kbd>PowerShell</kbd> from the Start menu.</li><li>Paste the line and press <kbd>Enter</kbd>. It shows what it will do and asks first.</li><li>When it is ready, say "Jarvis, wake up".</li></ol></div>
     </div>
@@ -52,7 +53,7 @@
 </header>
 
 <main>
-<section class="ways" id="ways" aria-label="The three versions">
+<section class="ways" id="ways" aria-label="The four versions">
   <article class="w1">
     <div><h2>Your Windows laptop</h2><p class="state">Ready to install</p>
     <p>It lives next to the clock and sleeps until you say its name. Then it uses your mouse, keyboard and apps, or works in a browser of its own while you carry on.</p></div>
@@ -70,6 +71,12 @@
     <p>An Android app that needs no laptop. Tell it what you want, and it opens the app, taps, types, and checks with you before anything is sent.</p></div>
     <ul><li>Android 9 or newer</li><li>Your own AI key, and a free one is enough to start</li><li>New versions with one tap, inside the app</li></ul>
     <a class="btn" href="#top" data-go="phone">Get the Android app</a>
+  </article>
+  <article class="w4">
+    <div><h2>Your laptop, from your phone</h2><p class="state">Being built now</p>
+    <p>You are in another room, and the laptop is on your desk. Say it to your phone, and the laptop does it. What it wants to ask you, and what came out, shows up on the phone.</p></div>
+    <ul><li>The laptop version, and an Android phone</li><li>Sending, paying and deleting still need your yes, on the phone</li><li>The laptop has to be switched on</li></ul>
+    <a class="btn" href="#top" data-go="remote">See how it will work</a>
   </article>
 </section>
 
