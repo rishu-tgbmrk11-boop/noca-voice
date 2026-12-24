@@ -58,7 +58,21 @@ def heard(what, seconds=3):
 
 
 u, fronts = behind.u32, []
+if os.environ.get("CI"):                # nobody sits at a test machine: Notepad is the window of the user there
+    pad = subprocess.Popen(["notepad.exe"])
+    for _ in range(100):
+        found = h.windows_called("Notepad")
+        if found:
+            break
+        time.sleep(0.1)
+    time.sleep(1)
+    both = [u.GetWindowThreadProcessId(w, None) for w in (u.GetForegroundWindow(), found[0]) if w]
+    me = behind.ctypes.windll.kernel32.GetCurrentThreadId()
+    u.PeekMessageW(behind.ctypes.byref(behind.wintypes.MSG()), None, 0, 0, 0)
+    [u.AttachThreadInput(me, t, True) for t in both], u.SetForegroundWindow(found[0]), [u.AttachThreadInput(me, t, False) for t in both]
+    time.sleep(0.5)
 mine, over = u.GetForegroundWindow(), threading.Event()
+print(f"    in front: {h.owner(mine) if mine else 'nothing'} {behind.class_of(mine) if mine else ''}")
 
 
 def watch():
@@ -136,8 +150,10 @@ same("what does not work from behind is said", ["NO: " in tried(f, *a) for f, a 
 command(); h.away()
 app.kill()
 over.set()
-same("your window stayed in front", len(fronts) < 80, True)       # an app may flash up for a moment, and is sent back at once
-print(f"    {len(fronts)} of the looks, each 0.005 s, saw one of them in front")
+if mine:
+    same("your window stayed in front", len(fronts) < 80, True)   # an app may flash up for a moment, and is sent back at once
+now = u.GetForegroundWindow()
+print(f"    {len(fronts)} of the looks, each 0.005 s, saw one of them in front; in the end: {h.owner(now) if now else 'nothing'} {behind.class_of(now) if now else ''}")
 
 # ---- what Claude never sees ----
 im = Image.new("RGB", (200, 100), "white")
