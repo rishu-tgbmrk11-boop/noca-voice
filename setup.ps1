@@ -1,5 +1,5 @@
 # Installs everything into this folder. Safe to run again. Nothing here needs administrator rights.
-param([switch]$DesktopIcon, [switch]$NoClaude, [switch]$NoGpu, [switch]$SkipModels)      # NoClaude: another AI will be used, with a key
+param([switch]$DesktopIcon, [switch]$NoClaude, [switch]$NoGpu, [switch]$SkipModels, [switch]$Strict)      # NoClaude: another AI will be used, with a key. Strict: for our own tests
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $nocaCommit = '72b437056c411ef82189919955a30ce6ed541798'   # NOCA version this project was tested with
@@ -50,7 +50,16 @@ if (-not $SkipModels) {
 }
 if (-not $SkipModels) { Invoke-Step 'Downloading the voice model (26 MB)' { & $py -c "import voiceid; voiceid.model_path()" } }
 if (-not $SkipModels) { Invoke-Step 'Downloading its natural voice (63 MB)' { & $py natural.py } }
-Invoke-Step 'Checking that it works' { foreach ($t in 'decide', 'gate', 'brain', 'report', 'hands', 'skills', 'instant', 'app') { if ($LASTEXITCODE -eq 0) { & $py "tests\test_$t.py" | Select-Object -Last 1 } } }
+Write-Host "`n== Checking that it works" -ForegroundColor Cyan
+$failed = foreach ($t in 'decide', 'gate', 'brain', 'report', 'hands', 'skills', 'instant', 'app') {
+    $said = & $py "tests\test_$t.py"
+    if ($LASTEXITCODE -eq 0) { Write-Host "$t`: $($said | Select-Object -Last 1)" } else { $t; Write-Host "$t`: FAILED"; $said | Where-Object { $_ -match '^BAD|Error|private words' } | Select-Object -First 10 | Out-Host }
+}
+if ($failed) {
+    if ($Strict) { throw "Failed: $($failed -join ', ')" }
+    Write-Host "Some checks failed: $($failed -join ', '). It is set up anyway, and may still work well. If it does not, say `"make a report`" and send that to us." -ForegroundColor Yellow
+}
+$global:LASTEXITCODE = 0
 if ($DesktopIcon) { Invoke-Step 'Adding the Desktop icon' { & $py app.py --shortcut "$([Environment]::GetFolderPath('Desktop'))\Voice Agent.lnk" } }
 Invoke-Step 'Making it start with Windows' { & $py app.py --shortcut "$([Environment]::GetFolderPath('Startup'))\Voice Agent.lnk" }
 Write-Host "`nFrom now on it starts by itself whenever you sign in to Windows. It starts asleep and listens for its name. Its icon near the clock shows that it is on."

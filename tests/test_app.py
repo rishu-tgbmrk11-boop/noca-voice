@@ -125,12 +125,15 @@ same("timer, missed command, command for now", (a.voice.said, a.agent.ran, len(t
 # its real voice, without loudness: it must never go on "talking" after it was told to be quiet
 app.Voice.LOUDNESS = 0
 RealVoice = app.Voice
-v = RealVoice(); v.start(); v.say("This is a long sentence that is going to be cut off somewhere in the middle of it, because the user speaks.")
-until(lambda: v.speaker.at, 8); v.hush(); v.hush()
-same("cut off by the user: quiet at once", until(lambda: not v.talking(), 1), True)
-v.hushed = False; began = time.time(); v.say("Yes?"); until(lambda: v.busy, 2); until(lambda: not v.talking(), 9)
-same("and it can speak again", (v.text.endswith("Yes?"), time.time() - began < 2.5), (True, True))
-if app.natural.there("joe"):            # only where setup.ps1 has downloaded it
+import sounddevice
+SOUND = any(d["max_output_channels"] for d in sounddevice.query_devices())       # a test machine may have no loudspeakers
+if SOUND:
+    v = RealVoice(); v.start(); v.say("This is a long sentence that is going to be cut off somewhere in the middle of it, because the user speaks.")
+    until(lambda: v.speaker.at, 8); v.hush(); v.hush()
+    same("cut off by the user: quiet at once", until(lambda: not v.talking(), 1), True)
+    v.hushed = False; began = time.time(); v.say("Yes?"); until(lambda: v.busy, 2); until(lambda: not v.talking(), 9)
+    same("and it can speak again", (v.text.endswith("Yes?"), time.time() - began < 2.5), (True, True))
+if SOUND and app.natural.there("joe"):            # only where setup.ps1 has downloaded it
     v = RealVoice("joe"); v.start(); until(lambda: v.natural, 15); began = time.time(); sound = v.natural.make("Done, the house is drawn.")
     same("the natural voice is quick", (len(sound) > 20000, time.time() - began < 0.5), (True, True))
     v.natural.make = lambda t: 1 / 0; v.say("Hello."); until(lambda: v.busy, 5)

@@ -26,8 +26,9 @@ jobs:
           enable-cache: false
       - name: Set up, which also runs the quick tests
         shell: powershell
-        run: ./setup.ps1 -NoClaude -NoGpu -SkipModels
+        run: ./setup.ps1 -NoClaude -NoGpu -SkipModels -Strict
       - name: Work in the background, in a real browser and a real window
+        if: success() || failure()        # one round then shows as many problems as possible
         shell: powershell
         run: .venv\Scripts\python tests\test_behind.py
 
@@ -54,6 +55,7 @@ jobs:
           foreach ($l in $links) { if (-not (Test-Path $l)) { throw "Missing: $l" } }
           exit 0
       - name: Start it for real, without a microphone
+        if: success() || failure()        # one round then shows as many problems as possible
         shell: powershell
         run: |
           cd "$HOME\noca-voice"

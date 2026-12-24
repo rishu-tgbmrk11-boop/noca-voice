@@ -1,7 +1,8 @@
-"""Fake keyboard and windows: nothing touches the real screen."""
-import os, struct, sys, tempfile
+"""Fake keyboard and windows: nothing touches the real screen. Its size does not matter either: this runs for several sizes."""
+import os, struct, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hands as h
+SIZES=['1920x1080','1366x768','1024x768','2560x1600'];W,H=map(int,os.environ.get('TEST_SCREEN',SIZES[0]).split('x'));h.scale=W/1280;Z=W/1920
 class R:
     def __init__(s,c,b):s.status_code,s.b=c,b
     def json(s):return s.b
@@ -20,9 +21,10 @@ class Api:
 class U:
     def __getattr__(s,k):return lambda *a:1
     def GetForegroundWindow(s):return front[0]
+    def GetSystemMetrics(s,n):return (W,H)[n] if n<2 else 1
     def WindowFromPoint(s,p):return front[0]
     def GetAncestor(s,h,n):return h
-h.api,h.u32,h.owner,h.clipboard,h.settled,h.grab=Api(),U(),lambda w:owners[w],lambda n=None:None,lambda *a:h.ImageGrab.Image.new('RGB',(1920,1080)),lambda:h.ImageGrab.Image.new('RGB',(1920,1080))
+h.api,h.u32,h.owner,h.clipboard,h.settled,h.grab=Api(),U(),lambda w:owners[w],lambda n=None:None,lambda *a:h.ImageGrab.Image.new('RGB',(W,H)),lambda:h.ImageGrab.Image.new('RGB',(W,H))
 h.skills.under=lambda *a:None;h.skills.typing_into=lambda *a:None
 h.mmap=None;h.signals=bytearray(32+320*180*3);h.items_now=lambda:(1,None);h.time.sleep=lambda s:None
 def cmd(f,run=1,stops=0,new=0,c=[0]):c[0]+=1;h.signals[:20]=struct.pack('5i',run,stops,new,c[0],f);h.state=None
@@ -74,35 +76,36 @@ same('removed apps',[h.removed(n) for n in('Unity Hub','unity hub beta','PyCharm
 cmd(111);t('an app that was removed is not opened',lambda:h.open_app('Unity Hub'),False,0);same('nothing was opened',opened,[])
 import threading,time;closed=threading.Event();h.os.startfile=lambda w:closed.wait(5);b=time.time()
 t('a message of Windows does not hold it up',lambda:h.skills.launch('x',0.3),False,0);same('and that at once',time.time()-b<1,True);closed.set();h.os.startfile=opened.append
-front[0]=111;screen=[h.ImageGrab.Image.new('RGB',(1920,1080),'white')];h.settled=lambda *a:screen[0];h.grab=lambda:screen[0]
+front[0]=111;screen=[h.ImageGrab.Image.new('RGB',(W,H),'white')];h.settled=lambda *a:screen[0];h.grab=lambda:screen[0]
 def message(n,c=[50]):c[0]+=1;h.signals[20:28]=struct.pack('2i',c[0],n)
 def kind(x):return 'picture' if not isinstance(x,str) else 'same' if 'same' in x else 'later'
 cmd(111);message(3);h.shown[0]=None
 same('three clicks, one picture',[kind(h.click(5,5)) for _ in range(3)],['later','later','picture'])
 message(1);same('nothing changed',kind(h.click(5,5)),'same')
-d=screen[0]=screen[0].copy();d.paste('black',(300,300,318,318));message(1);same('a small tick box is a change',kind(h.click(5,5)),'picture')
+d=screen[0]=screen[0].copy();d.paste('black',tuple(round(v*Z) for v in (300,300,318,318)));message(1);same('a small tick box is a change',kind(h.click(5,5)),'picture')
 cmd(111);message(1);same('new command: never compared with an older picture',kind(h.click(5,5)),'picture')
 message(0);d=screen[0]=d.copy();d.paste('red',(0,0,99,99));same('count unknown: send a picture',kind(h.click(5,5)),'picture')
 # answers in words instead of pictures
 from PIL import Image as I, ImageDraw as D
-B=('Button','Save','',(100,100,300,160));M=[('Menu item',n,'',(100,170+i*50,400,215+i*50)) for i,n in enumerate(('Paid','Shipped','Returned'))]
-T=lambda v:('Checkbox','Night light',v,(600,100,900,150))
+P=lambda *r:tuple(round(v*Z) for v in r)
+B=('Button','Save','',P(100,100,300,160));M=[('Menu item',n,'',P(100,170+i*50,400,215+i*50)) for i,n in enumerate(('Paid','Shipped','Returned'))]
+T=lambda v:('Checkbox','Night light',v,P(600,100,900,150))
 def view(items,extra=lambda d:None):
-    im=I.new('RGB',(1920,1080),'white');d=D.Draw(im)
-    for k,n,v,r in items:d.rectangle(r,outline='black',width=3);d.text((r[0]+9,r[1]+9),n+v,fill='black',font_size=28)
+    im=I.new('RGB',(W,H),'white');d=D.Draw(im)
+    for k,n,v,r in items:d.rectangle(r,outline='black',width=3);d.text((r[0]+9*Z,r[1]+9*Z),n+v,fill='black',font_size=28*Z)
     extra(d);return im
 def after(before,items,extra=lambda d:None,first=lambda d:None):
-    cmd(111);h.known.update(front=1,items=before,words=0);h.shown[:]=view(before,first).resize((1280,720)),h.signal()[3];h.sent[0]=h.shown[0];h.items_now=lambda:(1,items);message(1);h.turn[:]=[0,0];return h.picture(view(items,extra))
+    cmd(111);h.known.update(front=1,items=before,words=0);h.shown[:]=view(before,first).resize((1280,round(H/h.scale))),h.signal()[3];h.sent[0]=h.shown[0];h.items_now=lambda:(1,items);message(1);h.turn[:]=[0,0];return h.picture(view(items,extra))
 def said(x):return x if isinstance(x,str) else 'PICTURE'
-a=said(after([B],[B]+M));same('a menu that opened is told in words',('+ Menu item "Shipped" 167,162' in a,'Save' in a),(True,False))
+a=said(after([B],[B]+M));same('a menu that opened is told in words',(any(f'+ Menu item "Shipped" {x},{y}' in a for x in (166,167) for y in (161,162)),'Save' in a),(True,False))
 h.grab=lambda:view([B]+M);same('look still gives a real picture',said(h.look()),'PICTURE')
 a=said(after([B,T('not ticked')],[B,T('ticked')]));same('a tick is told in words','+ Checkbox "Night light" = ticked' in a,True)
-logo=lambda c:lambda d:d.ellipse((1100,500,1400,800),fill=c)
+logo=lambda c:lambda d:d.ellipse(P(1100,500,1400,800),fill=c)
 same('a drawing that changed colour needs a picture',said(after([B],[B],logo('green'),logo('purple'))),'PICTURE')
 same('also when a menu opens at the same time',said(after([B],[B]+M,logo('green'),logo('purple'))),'PICTURE')
-dot=lambda c:lambda d:d.ellipse((1500,100,1526,126),fill=c)
+dot=lambda c:lambda d:d.ellipse(P(1500,100,1526,126),fill=c)
 same('and a small status light',said(after([B,T('ticked')],[B,T('not ticked')],dot('red'),dot('lime'))),'PICTURE')
-same('a whole new page is a picture',said(after([B],[('Text',f'line {i}','',(50,i*20,900,i*20+18)) for i in range(50)])),'PICTURE')
+same('a whole new page is a picture',said(after([B],[('Text',f'line {i}','',P(50,i*20,900,i*20+18)) for i in range(50)])),'PICTURE')
 got=[]
 for i in range(5):
     h.items_now=lambda:(1,[B,T(str(i))]);message(1);h.turn[:]=[0,0];got.append('words' if isinstance(h.picture(view([B,T(str(i))])),str) else 'picture')
@@ -140,4 +143,8 @@ named.pop();cmd(111);sent.clear();wrong=h.replay(steps);same('a button that is g
 named[:]=[('Button','Send','',5,5)];cmd(111);sent.clear();same('it never sends by itself',('needs the user' in h.replay([{"do":"click_on","name":"Send"}])[0],sent),(True,[]))
 cmd(111);h.drag(1,2,3,4);cmd(111);same('drawing cannot be repeated blindly',h.save_routine('my drawing','draw it')[:32],'Saved, but as a normal command t')
 h.shortcut('morning music');same('forgotten',h.skills.routines(),{})
+if 'TEST_SCREEN' not in os.environ:
+    for size in SIZES[1:]:
+        r=subprocess.run([sys.executable,os.path.abspath(__file__)],env=dict(os.environ,TEST_SCREEN=size,PYTHONIOENCODING='utf-8'),capture_output=True,text=True,encoding='utf-8')
+        wrong=[l for l in (r.stdout+r.stderr).splitlines() if l.startswith('BAD') or 'Error' in l];same(f'a screen of {size}',wrong if r.returncode else [],[])
 print('FAILED' if bad else 'all pass',flush=True);os._exit(bad>0)
