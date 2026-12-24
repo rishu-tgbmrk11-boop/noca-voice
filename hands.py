@@ -381,6 +381,21 @@ def words_around(item, items):
     return " ".join(i[1] for i in items if i[0] in ("Text", "Heading")) if len(items) < 25 and gate.YES.fullmatch(gate.bare(item[1])) else ""
 
 
+RECORDS = re.compile(r"\bvoice\b|\brecord|\bmic\b|microphone|\bdictat", re.I)
+
+
+def no_recording(hits, items, name):
+    """On a phone, "Message" is the field, never the button "Voice message" next to it: that one starts to record at once."""
+    want = name.lower().strip()
+    if RECORDS.search(want):
+        return hits
+    left = [h for h in hits if h[1].lower() == want or not RECORDS.search(h[1])]
+    if hits and not left and re.search(r"message|type|text|chat|reply", want):
+        fields = [i for i in items if i[0] == "Input"]
+        return fields if len(fields) == 1 else []
+    return left
+
+
 def find_named(there, name):
     end = time.time() + patience + 1
     while True:
@@ -388,6 +403,8 @@ def find_named(there, name):
         pools = [items, there.elements(True)] if there.web else [items]     # what can be seen, then also what is further down and in lists
         exactly = lambda pool: [i for i in pool if i[1].lower() == want and i[0] in skills.CLICKABLE]
         hits = next((h for h in [exactly(p) for p in pools] + [skills.matching(p, name) for p in pools] if h), [])
+        if there is my_phone:
+            hits = no_recording(hits, items, name)
         buttons = [h for h in hits if h[0] != "Input"]
         if there is my_phone and len({h[3] for h in buttons}) == 1:     # the button "Send message", not the field for it
             return buttons[0], items
@@ -825,6 +842,8 @@ def use_phone(on: bool = True, behind: bool = False):
     Keys there: back, home, recents, notifications, quick settings, enter, backspace, ctrl+a, volume up, volume down, lock. A right click is a long press.
     behind=True: work on a second, invisible screen of the phone, so that the user can go on using it. Best whenever they only want the result (text somebody, look something
     up, change a setting). behind=False when they want to see it on the phone (open, play, show), or if an app does not work there.
+    Fastest are links that open an app right at the result, with open_website: https://www.youtube.com/results?search_query=WORDS (then click the title of the video; skip ads and Shorts),
+    https://www.google.com/maps/dir/?api=1&destination=PLACE, https://open.spotify.com/search/WORDS, https://play.google.com/store/search?q=WORDS&c=apps, https://wa.me/NUMBER?text=WORDS (only with a known number).
     The laptop stays free for the user. The next command starts on the laptop again. on=False: back to the laptop now."""
     began = signal()
     with lock:
@@ -860,7 +879,7 @@ def phone_do(what: str, name: str = "", number: str = "", text: str = "", time: 
     settings (name: display, dark theme, wifi, bluetooth, battery saver, sound, storage, location, apps, date and time, language, airplane mode, data usage, do not disturb, about phone, all),
     or a form that is already filled in, where you check it and press the last button: contact (name, number), message (number, text), mail (number = address, name = subject, text),
     call (number), event (name, time such as 2027-01-31 17:00, text). A number that you do not know is in the contacts of the phone.
-    These need no use_phone and disturb nobody: notifications (what the phone has to say), ring (find the phone: it rings until somebody taps it), show (the phone live in a window on the laptop, for the user),
+    These need no use_phone and disturb nobody: close (name of an app: closes it like a swipe in the list of open apps), notifications (what the phone has to say), ring (find the phone: it rings until somebody taps it), show (the phone live in a window on the laptop, for the user),
     copy (text, or if it is empty what was copied on the laptop, into the clipboard of the phone), paste (what was copied on the phone into the clipboard of the laptop)."""
     if what in ("settings", "contact", "message", "mail", "call", "event"):
         began = signal()
@@ -873,6 +892,8 @@ def phone_do(what: str, name: str = "", number: str = "", text: str = "", time: 
     if what == "notifications":
         all_ = my_phone.notifications()
         return "\n".join(f"{app}{f', {ago} min ago' if ago is not None else ''}: {title}{': ' if title and words else ''}{words}" for app, title, words, ago in all_[:25]) or "There are none."
+    if what == "close":
+        return my_phone.close_app(name)
     if what == "ring":
         my_phone.ring()
         return "It rings until somebody taps it."
@@ -891,7 +912,7 @@ def phone_do(what: str, name: str = "", number: str = "", text: str = "", time: 
             return "Nothing is copied on the phone."
         skills.clipboard(words)
         return f"It is in the clipboard of the laptop ({len(words)} letters). Ctrl+V pastes it."
-    raise ValueError("what is one of: settings, contact, message, mail, call, event, notifications, ring, show, copy, paste.")
+    raise ValueError("what is one of: settings, contact, message, mail, call, event, close, notifications, ring, show, copy, paste.")
 
 
 @tool

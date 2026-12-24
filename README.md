@@ -134,6 +134,7 @@ From then on, put "on my phone" into a command.
 - **"Any messages on my phone?"** reads what the phone has to say. Codes for logging in are left out.
 - **"Show my phone"** opens it live in a window: click, scroll and type in it. That window is only for you; the AI never sees it.
 - **"Where is my phone?"** lets it ring, also when it is silent.
+- "Close YouTube on my phone" closes it at once. Money apps, password apps and whatever takes UPI payments are off limits: Jarvis neither opens nor reads them.
 - What you copied on one can be pasted on the other: "copy this to my phone", "paste what I copied on my phone".
 
 What you should know:

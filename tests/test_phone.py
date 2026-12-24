@@ -157,6 +157,24 @@ check("there, too, sending needs a yes", "REFUSED" in run(h.click_on, ["send"]),
 open_there[:] = [(1, 0, "com.android.settings", True)]
 r = run(h.open_app, "Settings")
 check("an app that the user has open is left alone", "The user has this app open" in r, r)
+mic, field, other = ("Button", "Voice message, button", "", (9, 9, 5, 5)), ("Input", "entry", "", (1, 1, 5, 5)), ("Button", "Message", "", (2, 2, 5, 5))
+real_items, patient, h.patience = P.elements, h.patience, -1
+def named(items, name):
+    P.elements = lambda everything=False: items
+    try:
+        return h.find_named(P, name)[0][1]
+    except ValueError as e:
+        return str(e)[:26]
+check("the field for a message is never the button that records a voice message", named([mic, field], "Message") == "entry" and named([mic], "Message").startswith("Nothing there is called") and named([mic, other], "Message") == "Message")
+check("but a voice message can be asked for", named([mic, field], "Voice message") == mic[1])
+P.elements, h.patience = real_items, patient
+open_there[:] = [(1, 0, "launcher", True), (5, 0, "org.chat", False), (6, 7, "org.chat", True)]
+gone, start_it = [], P.shell
+P.shell = lambda *w: (gone.append(w[-1]), open_there.__setitem__(slice(None), [t for t in open_there if str(t[0]) != w[-1]])) if "remove" in w else start_it(*w)
+r = run(h.phone_do, "close", "Chat")
+check("an app is closed in one step, everywhere", r == "Chat is closed on the phone." and gone == ["5", "6"] and "not open" in run(h.phone_do, "close", "Chat"), (r, gone))
+check("a money app is not even closed", "REFUSED" in run(h.phone_do, "close", "PhonePe"))
+P.shell = start_it
 lost = P.shell
 P.shell = lambda *w: open_there.append((55, 0, "org.chat", True))      # an app that ignores where it was started
 open_there[:], moves[:] = [(1, 0, "launcher", True)], []
@@ -242,6 +260,11 @@ s = phone.Phone(); s.adb = lambda *a, **k: "List of devices attached"
 check("a linked phone that sleeps is not to be set up again", failed(s, 0) == "asleep" and "need not be set up again" in phone.HELP["asleep"])
 s.adb = sleeping
 check("when it wakes up, it is found", failed(s) is None and s.serial == "192.168.1.7:41234", s.serial)
+phone.json.dump({"linked": True, "last": "192.168.1.7:40000"}, open(phone.KNOWN, "w")); calls.clear()
+s.adb = lambda *a, **k: calls.append(a) or ("service\n41999\n    inet 192.168.1.8/24" if a[0] == "shell" else "List of devices attached" + ("\n192.168.1.7:40000\tdevice" if ("connect", "192.168.1.7:40000") in calls else ""))
+check("one that does not announce itself is found at its last address, and the new one is remembered", failed(s, 0) is None and phone.json.load(open(phone.KNOWN))["last"] == "192.168.1.8:41999", calls)
+calls.clear(); s.adb = lambda *a, **k: calls.append(a) or "List of devices attached"
+check("else adb starts afresh, once", failed(s, 3) == "asleep" and calls.count(("kill-server",)) == 1, calls)
 os.remove(phone.KNOWN); s.adb = lambda *a, **k: "List of devices attached"
 check("one that was never here has to be set up", failed(s) == "none")
 said, told = iter(["", "", "{0}\t_adb-tls-pairing._tcp\t192.168.1.9:4711"]), []

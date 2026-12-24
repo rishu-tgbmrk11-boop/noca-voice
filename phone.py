@@ -90,7 +90,7 @@ class Phone:
         path = adb_path()
         if not path:
             raise ValueError("adb is missing. Call set_up_phone first.")
-        which = ["-s", self.serial] if self.serial and a[0] not in ("devices", "connect", "start-server", "mdns", "pair") else []
+        which = ["-s", self.serial] if self.serial and a[0] not in ("devices", "connect", "start-server", "kill-server", "mdns", "pair") else []
         try:
             r = subprocess.run([path, *which, *a], capture_output=True, timeout=seconds, creationflags=HIDE, input=data, stdin=None if data else subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
@@ -110,21 +110,34 @@ class Phone:
         if at and not any(s == "device" for s in found.values()) and found.get(at) != "unauthorized":
             self.adb("connect", at, seconds=6)
             found = self.devices()
-        end = time.time() + (patience if known.get("linked") else 0)
+        began, again = time.time(), False
+        end = began + (patience if known.get("linked") else 0)
         while not found:                                        # one that was linked by a code before, and is in the Wi-Fi; it needs a moment when it wakes up
             for at in re.findall(r"_adb-tls-connect\S*\s+(\S+:\d+)", self.adb("mdns", "services"))[:4]:
                 self.adb("connect", at, seconds=5)
             found = self.devices()
-            if time.time() >= end:
+            if not found and known.get("last"):                 # often the phone is there, and only its announcement got lost
+                with contextlib.suppress(ValueError):
+                    self.adb("connect", known["last"], seconds=3)
+                found = self.devices()
+            if found or time.time() >= end:
                 break
+            if not again and time.time() > began + 2:           # a fresh start of adb asks everybody in the Wi-Fi once more
+                again = True
+                self.adb("kill-server")
+                self.adb("start-server")
             time.sleep(0.5)
         ready = sorted((s for s, state in found.items() if state == "device" and (not wanted or s == wanted)), key=over_wifi)
         if not ready:
             raise ValueError(HELP["unauthorized" if "unauthorized" in found.values() else "offline" if found else "asleep" if known.get("linked") else "none"])
         self.serial = ready[0]
-        if over_wifi(self.serial) and not self.serial.endswith(":5555") and not known.get("linked"):
-            with contextlib.suppress(OSError):
-                json.dump({**known, "linked": True}, open(KNOWN, "w"))
+        if over_wifi(self.serial) and not self.serial.endswith(":5555"):
+            with contextlib.suppress(OSError, ValueError):
+                said = self.adb("shell", "getprop service.adb.tls.port; ip -f inet addr show wlan0")
+                port, ip = re.search(r"^(\d{4,5})\s*$", said, re.M), re.search(r"inet (\d+\.\d+\.\d+\.\d+)", said)
+                now = {**known, "linked": True, **({"last": f"{ip[1]}:{port[1]}"} if port and ip else {})}
+                if now != known:
+                    json.dump(now, open(KNOWN, "w"))
 
     def pair(self, seconds=170):
         """Show a code on the laptop for the phone to scan. From then on it is linked over the Wi-Fi, also after a restart, and only with this laptop."""
@@ -536,6 +549,23 @@ class Phone:
             if r["app"] == package or r["asks"]:    # some first ask whether they may use this or that
                 return
             time.sleep(0.15)
+
+    def close_app(self, name):
+        """Like a swipe in the list of open apps."""
+        self.start()
+        label, package, _ = self.find_app(name)
+        self.allowed(package, label)
+        mine = [number for number, _, app, _ in self.tasks() if app == package]
+        if not mine:
+            return f"{label} is not open on the phone."
+        for number in mine:
+            self.shell("cmd", "activity", "stack", "remove", str(number))
+        self.words = None
+        for _ in range(10):
+            if not any(app == package for _, _, app, _ in self.tasks()):
+                return f"{label} is closed on the phone."
+            time.sleep(0.15)
+        raise ValueError(f"{label} is still open. Close it by hand: press recents, then drag its picture up or to the side.")
 
     def open(self, url):
         self.launch_app(None, "-a", "android.intent.action.VIEW", "-d", url)
