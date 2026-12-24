@@ -34,6 +34,7 @@ nav{display:flex;align-items:center;gap:28px;padding-block:20px}
 .line{display:flex;align-items:stretch;background:#1d0d09;color:#fff;border-radius:14px;overflow:hidden}
 .line code{flex:1;font:14.5px/1.5 "Cascadia Code",Consolas,monospace;padding:14px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
 .line button{background:#fff;color:#1d0d09;font-weight:700;padding:0 20px;margin:5px;border-radius:10px;min-height:46px;flex:none}
+.scan{display:flex;gap:22px;align-items:center}.scan img{border-radius:14px;flex:none}.note{margin-top:14px;font-size:15.5px}
 #offer ol{padding-left:1.25em;margin-top:14px}#offer li{padding-left:.2em}#offer p+p,#offer p+.btn{margin-top:14px}#offer kbd{font:inherit;font-weight:700}
 
 .said{display:flex;align-items:center;gap:14px;width:fit-content;max-width:100%;min-height:58px;background:var(--page);border-radius:22px 22px 22px 6px;padding:12px 22px;margin:0 0 18px;font:700 clamp(18px,1.7vw,24px)/1.2 var(--d)}

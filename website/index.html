@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>noca-voice: control your laptop and phone by voice</title>
-<meta name="description" content="Free and open source. Say what you need done, and your Windows laptop does it: it opens apps, types, clicks and asks before it sends anything. Phone versions are being built.">
+<meta name="description" content="Free and open source. Say what you need done, and your Windows laptop does it: it opens apps, types, clicks and asks before it sends anything. Also as an app for Android phones, in a test version.">
 <meta property="og:title" content="noca-voice: say it, and your laptop does it">
-<meta property="og:description" content="A free, open-source voice agent that uses your Windows laptop for you. Phone versions are being built.">
+<meta property="og:description" content="A free, open-source voice agent that uses your Windows laptop for you. Also for Android phones, in a test version.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://rishu-tgbmrk11-boop.github.io/noca-voice/">
 <link rel="canonical" href="https://rishu-tgbmrk11-boop.github.io/noca-voice/">
@@ -35,7 +35,7 @@
       <div class="pick" role="tablist" aria-label="Choose a version">
         <button role="tab" id="t-laptop" aria-controls="offer" aria-selected="true" data-to="laptop"><b>Laptop</b><span>Ready</span></button>
         <button role="tab" id="t-both" aria-controls="offer" aria-selected="false" data-to="both" tabindex="-1"><b>Phone, from your laptop</b><span>Being built</span></button>
-        <button role="tab" id="t-phone" aria-controls="offer" aria-selected="false" data-to="phone" tabindex="-1"><b>Phone on its own</b><span>Being built</span></button>
+        <button role="tab" id="t-phone" aria-controls="offer" aria-selected="false" data-to="phone" tabindex="-1"><b>Phone on its own</b><span>Test version</span></button>
       </div>
       <div id="offer" role="tabpanel" aria-labelledby="t-laptop" aria-live="polite"><div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex</code></div><ol><li>On your Windows laptop, open <kbd>PowerShell</kbd> from the Start menu.</li><li>Paste the line and press <kbd>Enter</kbd>. It shows what it will do and asks first.</li><li>When it is ready, say "Jarvis, wake up".</li></ol></div>
     </div>
@@ -66,10 +66,10 @@
     <a class="btn" href="#top" data-go="both">See how it will work</a>
   </article>
   <article class="w3">
-    <div><h2>Your phone on its own</h2><p class="state">Being built now</p>
+    <div><h2>Your phone on its own</h2><p class="state">Test version, ready to try</p>
     <p>An Android app that needs no laptop. Tell it what you want, and it opens the app, taps, types, and checks with you before anything is sent.</p></div>
-    <ul><li>An Android phone</li><li>Your own AI key, and a free one is enough to start</li><li>Installed from this page</li></ul>
-    <a class="btn" href="#top" data-go="phone">See how it will work</a>
+    <ul><li>Android 9 or newer</li><li>Your own AI key, and a free one is enough to start</li><li>New versions with one tap, inside the app</li></ul>
+    <a class="btn" href="#top" data-go="phone">Get the Android app</a>
   </article>
 </section>
 
@@ -114,11 +114,12 @@
   <h2>Questions</h2>
   <div>
     <details open><summary>Is it free?</summary><p>Yes, and the code is open under the MIT licence. The AI behind it is your own: a Claude plan you already have, or a free key from Google Gemini or OpenRouter. The installer asks which one you want. Free keys have a daily limit, and Google may use what is sent with one to improve its products.</p></details>
-    <details><summary>Does it always listen?</summary><p>The microphone is on while the app runs, so that it can hear its name. Until you wake it, speech is understood on your laptop only and is not saved. If you say its name without clearly waking it, the text of that one sentence goes to the AI to find out what you meant.</p></details>
+    <details><summary>Does it always listen?</summary><p>The microphone is on while the app runs, so that it can hear its name. Until you wake it, speech is understood on your laptop only and is not saved. If you say its name without clearly waking it, the text of that one sentence goes to the AI to find out what you meant. The phone app listens only after you tap its button.</p></details>
     <details><summary>Does it need a strong laptop?</summary><p>No. An NVIDIA graphics card makes it understand speech in under a second. Without one it uses a smaller speech model and takes about two seconds.</p></details>
     <details><summary>Will there be an iPhone version?</summary><p>No. Apple does not let one app use other apps, so this cannot be built for the iPhone.</p></details>
-    <details><summary>When are the phone versions ready?</summary><p>When they pass the same kind of tests as the laptop version. To be told, open the project on GitHub and choose Watch, Custom, Releases.</p></details>
-    <details><summary>How do I update it, or remove it?</summary><p>To update, run the line from the top of this page again. To remove it, paste this into PowerShell. It shows what it will delete and asks first:</p><p><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/uninstall.ps1 | iex</code></p></details>
+    <details><summary>How good is the phone app already?</summary><p>It is a test version. It opens apps, taps, types, searches and sets alarms, and it asks before anything is sent. It passes its tests on a virtual phone and worked on the first real one, but few people have tried it yet, and it makes mistakes. While it works on a command, what is on your screen goes to the AI you chose. The version where your laptop uses your phone is still being built.</p></details>
+    <details id="blocked"><summary>My phone blocks the app. Why?</summary><p>It uses Android's accessibility service to read the screen and to tap for you. Google does not allow such apps in its store, and in some countries, such as India, Google Play Protect may block them when they come from a browser. Please do not switch Play Protect off for this. With a computer and a cable it can be installed with <code>adb install noca-voice.apk</code>.</p></details>
+    <details><summary>How do I update it, or remove it?</summary><p>The phone app shows an Update button when there is a new version, and is removed like any other app. On the laptop, run the line from the top of this page again to update. To remove it there, paste this into PowerShell. It shows what it will delete and asks first:</p><p><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/uninstall.ps1 | iex</code></p></details>
     <details><summary>Can I call it something other than Jarvis?</summary><p>Yes. Say "change your name to Nova", or any name you like.</p></details>
   </div>
 </section>

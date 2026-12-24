@@ -60,10 +60,10 @@ class MainActivity : Activity() {
         super.onResume()
         draw()
         if (updating && packageManager.canRequestPackageInstalls()) Update.known(this)?.let { update(it) }
-        else store.update.let { before ->
+        else Update.known(this)?.code.let { before ->   // drawn anew only if there is something new: a tap at that moment would be lost
             Thread {
                 runCatching { Update.look(this) }
-                if (store.update != before) runOnUiThread { if (where == "home" && (currentFocus as? EditText)?.text.isNullOrEmpty()) draw() }
+                if (Update.known(this)?.code != before) runOnUiThread { if (where == "home" && (currentFocus as? EditText)?.text.isNullOrEmpty()) draw() }
             }.start()
         }
         updating = false
@@ -88,7 +88,7 @@ class MainActivity : Activity() {
         val n = Update.known(this@MainActivity) ?: return false
         put(words("Version ${n.name} is here", 21f, true), 22)
         if (n.news.isNotEmpty()) put(words(n.news), 2)
-        put(button("Update") { update(n) }, 12, false)
+        put(button("Update") { update(Update.known(this@MainActivity) ?: n) }, 12, false)
         told = words("", 17f, true)
         put(told!!, 8)
         return true

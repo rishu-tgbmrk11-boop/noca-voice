@@ -2,7 +2,8 @@
 const $ = s => document.querySelector(s), body = document.body, lap = $('#lap'), pho = $('#pho');
 const REPO = 'https://github.com/rishu-tgbmrk11-boop/noca-voice';
 const LINE = 'irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex';
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches, onPhone = /Android|iPhone|iPad/i.test(navigator.userAgent);
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches, android = /Android/i.test(navigator.userAgent), onPhone = android || /iPhone|iPad/i.test(navigator.userAgent);
+const APK = REPO + '/releases/download/phone-v0.4/noca-voice.apk';       // phone.json knows the newest one, see below
 
 const TOLD = `<a class="btn" href="${REPO}">Follow it on GitHub</a>`;
 const MODES = {
@@ -10,7 +11,10 @@ const MODES = {
     ? `<p>This version is for a Windows 11 laptop, so open this page there to install it.</p><button class="btn" id="share">Send the link to my laptop</button>`
     : `<div class="line"><code id="line">${LINE}</code><button id="copy">Copy</button></div><ol><li>Open <kbd>PowerShell</kbd> from the Start menu.</li><li>Paste the line and press <kbd>Enter</kbd>. It shows what it will do and asks first.</li><li>When it is ready, say "Jarvis, wake up".</li></ol>` },
   both: { title: 'Tell your laptop, and your phone does it.', offer: `<p>Being built now. It will arrive as an update to the laptop version, for Android phones connected by cable or Wi-Fi.</p>${TOLD}` },
-  phone: { title: 'Say it, and your phone does it.', offer: `<p>Being built now. It will be an Android app that you install from this page, with no laptop needed.</p>${TOLD}` },
+  phone: { title: 'Say it, and your phone does it.', offer: android
+    ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Open the file and allow the install.</li><li>Choose an AI and paste its key. A free one is enough to start.</li><li>Switch noca-voice on, as the app shows you. Then tap its button and speak.</li></ol><p class="note">Test version <span data-version>0.4</span>, for Android 9 or newer. <a href="#blocked">Is the install blocked?</a></p>`
+    : onPhone ? `<p>This app needs an Android phone. Apple does not let one app use other apps.</p>`
+    : `<div class="scan"><img src="qr.svg" alt="QR code that opens this page on a phone" width="164" height="164"><div><p><b>Point your Android phone's camera here.</b> This page opens on the phone, and you install the app there.</p><p class="note">Test version <span data-version>0.4</span>, for Android 9 or newer. <a data-apk href="${APK}">Or get the file here</a>.</p></div></div>` },
 };
 const SAY = [
   ['"Answer Meera\'s mail: Friday works"', 'Writes the reply, reads it to you, and sends it after your yes.'],
@@ -92,8 +96,11 @@ async function play(n) {
     await wait(350, me); $('#said').classList.remove('hearing'); await act(me); await wait(3600, me); if (!still && !document.hidden) play((n + 1) % list.length);
   } catch (e) { if (e !== 'old') throw e; }
 }
+let app;
+const newest = () => { if (app) { document.querySelectorAll('[data-apk]').forEach(a => a.href = app.url); document.querySelectorAll('[data-version]').forEach(v => v.textContent = app.name); } };
+fetch('phone.json').then(r => r.json()).then(j => { if (j.url.startsWith(REPO + '/releases/download/')) { app = j; newest(); } }).catch(() => {});
 function show(mode, focus) {
-  body.dataset.mode = mode; $('#title').textContent = MODES[mode].title; $('#offer').innerHTML = MODES[mode].offer; $('#offer').setAttribute('aria-labelledby', 't-' + mode);
+  body.dataset.mode = mode; $('#title').textContent = MODES[mode].title; $('#offer').innerHTML = MODES[mode].offer; $('#offer').setAttribute('aria-labelledby', 't-' + mode); newest();
   document.querySelectorAll('.pick button').forEach(b => { const on = b.dataset.to === mode; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
   $('#tries').innerHTML = SCENES[mode].map(([s]) => `<button aria-pressed="false">${s}</button>`).join('');
   play(0);
@@ -101,7 +108,7 @@ function show(mode, focus) {
 $('.pick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.to); });
 $('.pick').addEventListener('keydown', e => { const k = Object.keys(MODES), i = k.indexOf(body.dataset.mode), d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); show(k[(i + d + 3) % 3], true); } });
 $('#tries').addEventListener('click', e => { const b = e.target.closest('button'); if (b) play([...b.parentNode.children].indexOf(b)); });
-document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) show(a.dataset.go); });
+document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) show(a.dataset.go); if (e.target.closest('[href="#blocked"]')) $('#blocked').open = true; });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) play(playing); });
 $('#offer').addEventListener('click', async e => {
   const b = e.target;
@@ -112,5 +119,6 @@ const answer = (t, id) => { $('#after').textContent = t; $('#yes').classList.tog
 $('#yes').onclick = () => answer('Sent, once. The next mail needs a new yes.', 'yes');
 $('#no').onclick = () => answer('Not sent. It stays as a draft.', 'no');
 const want = { '#laptop': 'laptop', '#phone-from-laptop': 'both', '#phone': 'phone' }[location.hash];
-show(want || 'laptop');
+if (android) { const b = $('footer .btn'); b.dataset.go = 'phone'; b.textContent = 'Get the Android app'; }
+show(want || (android ? 'phone' : 'laptop'));
 }
