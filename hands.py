@@ -314,6 +314,8 @@ def after(*wait):
 
 
 def step_there(there, kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5, name=None):
+    if there.web:                       # a click that opens a new tab brings the browser forward, also long after it was started
+        behind.keep_front(None)
     k = zoom(there.photo()) if x is not None and not there.web else 1
     if kind == "click_on":
         item, items = find_named(there, name)
@@ -763,6 +765,7 @@ def work_behind(where: str = "browser"):
         last_view[:], known_there[0] = (None, ""), None
         if not where:
             place[:] = None, 0
+            behind.let_go()
             return picture(settled())
         if where.lower() in ("browser", "your browser", "own browser", "chrome", "edge", "a browser", "the browser"):
             place[:] = own_browser, signal()[3]
@@ -1149,7 +1152,7 @@ def open_website(url: str):
             if not away().alive():
                 behind.keep_front(None, 60)         # on a slow laptop it takes long until its window comes up
                 away().start()
-                behind.keep_front(None, 5)
+            behind.keep_front(None)
             away().open(url)
             return view(True)
         skills.launch(url)
@@ -1180,6 +1183,7 @@ def show_browser():
         if not own_browser.alive() or not found:
             raise ValueError("Your own browser is not open.")
         place[:] = None, 0
+        behind.let_go()
         bring(found[0])
         return picture(settled())
 

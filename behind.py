@@ -89,7 +89,7 @@ def process(hwnd):
     return pid.value
 
 
-keeping = {"until": 0.0, "app": 0, "thread": None, "given back": 0, "folded": 0, "trace": collections.deque(maxlen=20)}      # app: process id
+keeping = {"until": 0.0, "app": 0, "thread": None, "given back": 0, "trace": collections.deque(maxlen=20)}      # app: process id
 
 
 def switching():
@@ -99,7 +99,7 @@ def switching():
     return bool(down(1) or (down(0x12) and down(9)) or down(0x5B))
 
 
-def keep_front(hwnd, seconds=3):
+def keep_front(hwnd, seconds=30):
     """For the next seconds: if the app pushes itself to the front, give the user's window back at once. Questions of an app do that."""
     keeping.update(until=time.time() + seconds, app=process(hwnd) if hwnd else browser.own())
     if keeping["thread"] and keeping["thread"].is_alive():
@@ -136,16 +136,18 @@ def keep_front(hwnd, seconds=3):
                     refused = refused + 1 if still != mine and process(still) == keeping["app"] else 0
                     keeping["given back"] += not refused
                     keeping["trace"].append(f"{class_of(now)} came forward, " + ("sent back" if not refused else "refused"))
-                    if refused >= (1 if keeping["folded"] else 3):      # some computers never allow it. Folding a window up is always allowed, and brings the next one forward
-                        keeping["folded"] += 1
-                        u32.ShowWindow(still, 6)
-                        time.sleep(0.05)
-                        u32.ShowWindow(still, 4)        # unfold it again without making it the active one, behind the others
-                        u32.SetWindowPos(still, 1, 0, 0, 0, 0, 0x13)
-                        refused = 0
+                    if refused >= 5:                    # Windows does not allow it now: try again a little later
+                        time.sleep(0.5)
             time.sleep(0.015)
     keeping["thread"] = threading.Thread(target=watch, daemon=True)
     keeping["thread"].start()
+
+
+def let_go():
+    """The user wants to see it: stop sending it back."""
+    keeping["until"] = 0.0
+    if keeping["thread"]:
+        keeping["thread"].join(1)
 
 
 def on(hwnd, item, job, seconds=1.5):
