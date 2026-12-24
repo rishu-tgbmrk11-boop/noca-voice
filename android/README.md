@@ -36,7 +36,12 @@ With a **free** Google Gemini key, Google may use what is sent to improve its pr
 
 Android 9 or newer. Get it from the [website](https://rishu-tgbmrk11-boop.github.io/noca-voice/#phone), or here under [Releases](https://github.com/rishu-tgbmrk11-boop/noca-voice/releases):
 
-1. Open that page on the phone, download `noca-voice.apk`, open it, and allow the install. From then on, new versions come with the Update button in the app. In some countries, such as India, Google Play Protect may block apps from a browser that need the accessibility service. Do not switch it off for this: install with `adb install noca-voice.apk` from a computer instead.
+1. Open that page on the phone, download `noca-voice.apk`, open it, and allow the install. From then on, new versions come with the Update button in the app. In some countries, such as India, Google Play Protect may block apps from a browser that need the accessibility service. Do not switch it off for this. Install with a cable instead: connect the phone to any Windows laptop and paste this line into PowerShell. It shows what it will do and asks first.
+
+   ```powershell
+   irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install-phone.ps1 | iex
+   ```
+
 2. In the app: choose an AI and paste its key, allow the microphone, and switch on noca-voice in the accessibility settings.
 3. If Android says "Restricted setting": open the app info, tap the three dots, choose "Allow restricted settings", and switch it on again. Android does this with every app that is not from the Play Store.
 
