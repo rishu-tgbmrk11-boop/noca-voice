@@ -16,7 +16,7 @@ def start():
     """In the place of adb: the pretend phone."""
     if P.alive():
         return
-    P.serial = "pretend"
+    P.serial, P.pays = "pretend", set()
     P.p = subprocess.Popen([sys.executable, os.path.join(HERE, "fake_phone.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, PYTHONUTF8="1"))
     P.answers, P.noise = queue.Queue(), []
 
@@ -30,7 +30,7 @@ def start():
 
 
 P.start = start
-P.shell = lambda *w: P.ask("test open", app=w[w.index("-n") + 1].split("/")[0]) if "-n" in w else broken.append(w)
+P.shell = lambda *w: "" if "package" in w else P.ask("test open", app=w[w.index("-n") + 1].split("/")[0]) if "-n" in w else broken.append(w)
 
 
 def command(c=[0]):
@@ -141,6 +141,8 @@ def adb(*a, **k):
     return ""
 P.adb, started = adb, P.shell
 def starts(*w):
+    if "package" in w:
+        return ""
     open_there.append((90 + len(open_there), P.behind if "--display" in w else 0, w[w.index("-n") + 1].split("/")[0] if "-n" in w else "org.chat", True))
     return started(*w)
 P.shell = starts
@@ -176,6 +178,22 @@ note = lambda app, title, words, more="": f"""NotificationRecord(0x1: pkg={app} 
                 android.text=String ({words})\r
       }}\r
 """
+was = P.adb, P.serial, P.pays, P.shell
+P.pays, P.serial, P.shell = None, "x", lambda *w: phone.Phone.shell(P, *w)
+P.adb = lambda *a, **k: "2 activities found:\n  Activity #0:\n    priority=0\n    org.unknown/.Pay\n    com.whatsapp/.Pay\n" if "query-activities" in str(a) else ""
+def refused(package, label=""):
+    try:
+        P.allowed(package, label)
+    except ValueError as e:
+        return "money app" in str(e)
+check("an app that takes payments is blocked, also if nobody knows its name", refused("org.unknown", "Sunny") and not refused("com.whatsapp", "WhatsApp") and not refused("org.chat", "Chat"))
+P.adb = lambda *a, **k: "org.unknown/.Pay\n"
+try:
+    P.open("https://sunny.example/pay"); opened = True
+except ValueError:
+    opened = False
+check("a link does not open a money app either", not opened)
+P.adb, P.serial, P.pays, P.shell = was
 P.adb = lambda *a, **k: "".join([note("org.chat", "Dad", "Are you (both) coming?"), note("org.chat", "Shop", "Your OTP is 482913"), note("com.phonepe.app", "PhonePe", "You got 500"), note("org.diary", "Diary", "SECRET"), note("org.chat", "2 new", "x", "GROUP_SUMMARY")])
 r = run(h.phone_do, "notifications")
 check("it reads the notifications aloud, without codes, money and hidden apps", "Dad: Are you (both) coming?" in r and "482913" not in r and "hidden code" in r and "500" not in r and "SECRET" not in r and "2 new" not in r, r)

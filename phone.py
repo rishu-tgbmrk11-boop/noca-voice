@@ -11,7 +11,11 @@ ADB = "https://dl.google.com/android/repository/platform-tools-latest-windows.zi
 HIGH = 1200                                                 # pictures are this high; all places are pixels in them
 
 # Off limits: whoever can use these can take the user's money or passwords. Their pages are black for a computer anyway.
-MONEY = re.compile(r"bank|\bupi|paisa|phonepe|paytm|bhim|npci|wallet|icici|hdfc|\bsbi\b|statebank|axis\.mobile|kotak|binance|coinbase|metamask|zerodha|\bgroww\b|upstox|paypal|venmo|cashapp|revolut|\bwise\b|monzo|\bn26\b", re.I)
+MONEY = re.compile(r"bank|\bupi|paisa|phonepe|paytm|bhim|npci|wallet|icici|hdfc|\bsbi\b|statebank|axis\.mobile|kotak|binance|coinbase|metamask|zerodha|\bgroww\b|upstox|paypal|venmo|cashapp|revolut|\bwise\b|monzo|\bn26\b"
+                   r"|\bpay(?:ment|ments)?\b|\bmoney\b|financ|finserv|\bloans?\b|\bcred\b|dreamplug|mobikwik|freecharge|myairtelapp|com\.version1|\bpnb\b|infrasoft|naviapp|\bnavi\b|\bindwin\b|jupiter|gokiwi|com\.pop\.club"
+                   r"|angel ?(?:one|mobile|broking)|\bdhan\b|indwealth|indmoney|coindcx|wazirx|coinswitch|fampay|famapp|bajaj|kreditbee|dream11|\brummy|\btrading\b|\bcrypto|bitcoin|\bkraken\b|robinhood|etoro|webull|klarna|\bzelle\b", re.I)
+# These take payments too, but are for something else. Buttons that pay in them need a yes, like everywhere.
+NOT_ONLY_MONEY = re.compile(r"^(?:com\.whatsapp(?:\.w4b)?|in\.amazon\.mShop\.android\.shopping|com\.flipkart\.android|com\.truecaller|org\.telegram\.messenger|com\.android\.chrome|com\.google\.android\.gms)$")
 VAULTS = re.compile(r"password|1password|bitwarden|keepass|dashlane|lastpass|protonpass|enpass|authenticator|authy|\baegis\b", re.I)
 
 HELP = {
@@ -76,6 +80,7 @@ class Phone:
     def __init__(self, hidden=lambda: []):
         self.hidden, self.p, self.answers, self.serial = hidden, None, None, None
         self.lock, self.facts, self.apps, self.page, self.words = threading.RLock(), {}, None, {}, None
+        self.pays = None                # the apps that take payments, as the phone itself names them
         self.k, self.how = 1, ""        # how: "names" in tests, as on a phone that forbids touching
 
     # ---- the connection ----
@@ -235,11 +240,19 @@ class Phone:
                 raise ValueError(HELP["locked"])
 
     # ---- what is off limits ----
+    def payers(self):
+        """Whatever is installed for UPI payments, also apps that nobody put on a list."""
+        if self.pays is None and self.serial:
+            with contextlib.suppress(ValueError):
+                found = self.shell("cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.VIEW", "-d", "upi://pay?pa=a@b")
+                self.pays = {m for m in re.findall(r"^\s*([\w.]+)/", found, re.M) if not NOT_ONLY_MONEY.match(m)}
+        return self.pays or ()
+
     def allowed(self, package, label=""):
         name = f"{package} {label}"
         if VAULTS.search(name):
             raise ValueError("Blocked: this app holds the user's passwords. Leave it alone.")
-        if MONEY.search(name):
+        if MONEY.search(name) or package in self.payers():
             raise ValueError("Blocked: this is a money app. Only the user uses those. Tell them what is left to do there.")
         for h in self.hidden():
             if h.replace(" ", "") in package.lower() or re.search(rf"\b{re.escape(h)}\b", label.lower()):
@@ -363,13 +376,14 @@ class Phone:
 
     def launch_app(self, package, *words):
         """Start something, on the screen that it works on. An app that is open already would come up in front of the user, so it is moved first."""
+        if not package:                         # which app will take it? A link can open an app as well
+            m = re.search(r"^([\w.]+)/", self.shell("cmd", "package", "resolve-activity", "--brief", *words), re.M)
+            package = m[1] if m else None
+            self.allowed(package or "")
         if not self.behind:
             self.shell("cmd", "activity", "start-activity", *words)
             self.words = None
             return
-        if not package:                         # which app will take it?
-            m = re.search(r"^([\w.]+)/", self.shell("cmd", "package", "resolve-activity", "--brief", *words), re.M)
-            package = m[1] if m else None
         tasks = self.tasks()
         for number, screen, app, visible in tasks:
             if app == package and screen == 0:
@@ -390,14 +404,14 @@ class Phone:
                     moved = True
                 calm = 0 if lost else calm + there(tasks)
                 time.sleep(0.12)
-            if there(self.tasks()) and (not moved or self.tells()):
+            if there(self.tasks()) and (not moved or self.speaks()):
                 return
             for number, screen, app, visible in self.tasks():       # it went to sleep behind the user's screen: once more, from here
                 if app == package and screen == 0 and not visible:
                     self.move(number)
         raise ValueError("This app does not want to open on the second screen. Call use_phone with behind=False and open it there, if the user agrees.")
 
-    def tells(self):
+    def speaks(self):
         """After a move, Android sometimes no longer says what is on the page. Then it has to be opened once more, from there."""
         end = time.time() + 1.5
         while time.time() < end:
