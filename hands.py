@@ -1147,7 +1147,9 @@ def open_website(url: str):
             if not away().web:
                 raise ValueError("You are working behind in an app. For a website call work_behind(\"browser\") first.")
             if not away().alive():
-                behind.keep_front(None, 6)
+                behind.keep_front(None, 60)         # on a slow laptop it takes long until its window comes up
+                away().start()
+                behind.keep_front(None, 5)
             away().open(url)
             return view(True)
         skills.launch(url)
