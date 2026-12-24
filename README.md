@@ -139,10 +139,13 @@ From then on, put "on my phone" into a command.
 
 What you should know:
 
-- Nothing is installed on the phone. A small helper ([its code](android/hand/Hand.java), 29 KB) runs there while it is connected.
+- Nothing is installed on the phone. A small helper ([its code](android/hand/Hand.java), 35 KB) runs there while it is connected.
 - **USB debugging lets a computer that you allowed do nearly everything on the phone.** Allow only your own, and switch it off when you stop using this.
-- The same rules as on the laptop: sending, calling, deleting and giving an app a permission need your yes. Password apps, and money apps that it recognizes by name, are blocked in code.
+- The same rules as on the laptop: sending, calling, deleting and giving an app a permission need your yes. Password apps, money apps that it recognizes by name, and every app that the phone names for UPI payments are blocked in code.
 - Xiaomi phones do not let a computer touch the screen unless you also switch on "USB debugging (Security settings)". Without it, it still presses everything that has a name.
+- **Android switches Wireless debugging off whenever the phone loses its Wi-Fi.** You do not need to scan the code again, only to switch it on. If that happens often, switch on USB debugging as well and say "connect my phone without the cable": after your yes, the phone keeps a second way in open for computers that you allowed, until it restarts. That line is not encrypted, so use it only in your Wi-Fi at home, and switch USB debugging off elsewhere.
+- A phone that sleeps may leave the Wi-Fi. Then it asks you to unlock it.
+- It is tested on a virtual phone and used on a first real one, a Xiaomi with Android 14. Please [report](https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose) what goes wrong on yours.
 - iPhones cannot be used this way.
 
 ## Use

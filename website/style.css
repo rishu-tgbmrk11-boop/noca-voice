@@ -86,7 +86,7 @@ nav{display:flex;align-items:center;gap:28px;padding-block:20px}
 .ways article{display:flex;flex-direction:column;gap:26px;padding-block:clamp(40px,5vw,76px);padding-inline:clamp(20px,3vw,52px)}
 .ways article:first-child{padding-left:max(5vw,18px)}.ways article:last-child{padding-right:max(5vw,18px)}
 .w1{background:#ff8a70}.w2{background:var(--pink)}.w3{background:var(--blue)}.ways h2{font-size:clamp(27px,2.7vw,38px)}
-.state{font-weight:700;margin:12px 0 14px}.state::before{content:"";display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.5em;border:2px solid}.w1 .state::before,.w3 .state::before{background:currentColor}
+.state{font-weight:700;margin:12px 0 14px}.state::before{content:"";display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.5em;border:2px solid}.state::before{background:currentColor}
 .ways li{padding:10px 0;border-top:1.5px solid}.ways ul{margin-top:auto}.ways .btn{align-self:flex-start}
 
 .lead{margin-top:12px;color:var(--soft)}
