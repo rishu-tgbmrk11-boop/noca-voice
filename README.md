@@ -20,10 +20,11 @@ Control a Windows laptop with your voice. Say its name, tell it what to do, and 
 
 *70-second demo (click to play). It is a real recording; the commands are spoken by a computer voice, and waiting is shown at 3× speed.*
 
-It is a small tray app that joins three things:
+It is a small tray app that joins four things:
 
 - **Ears:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper), running on your own computer
 - **Brain:** [Claude Code](https://code.claude.com), signed in with your own account, or [a free key](#free-key) from Google Gemini or others
+- **Voice:** [Piper](https://github.com/OHF-Voice/piper1-gpl), a natural voice that is also made on your computer
 - **Hands:** the Windows computer controller from [NVIDIA NOCA](https://github.com/NVIDIA/NOCA)
 
 ```mermaid
@@ -123,6 +124,8 @@ Know this first:
 | "While I work, fill in this form in ..." | The same in an app window that is already open, if the app names its buttons and fields |
 | "Save this as morning music" | From then on, "morning music" does the same steps again at once, without the AI. If a button has moved or is gone, Claude takes over from there. |
 | "Never look at my WhatsApp" | Paints that app black in every picture, and neither reads nor uses it |
+| "Use the Windows voice" / "Use the natural voice" / "Change your voice" | Changes how it sounds |
+| "Make a report" | Saves a text file on your Desktop for whoever helps you: what went wrong and when, but nothing that you said or typed, no pictures and no names. Also in the menu of the icon. |
 | "Check yourself" | Checks Claude, speakers, background browser, disk space and more, and says how to fix what is wrong. Also: `.venv\Scripts\python doctor.py` |
 | "Go to sleep" | Goes to sleep. Other ways of saying it work too. |
 | "Open Claude Code in my resume folder and ask it to fix the tests" | Opens the Claude app there with that filled in. You check it and press Enter. |
@@ -192,15 +195,34 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
 | `voiceid.py` | Tells your voice from others |
 | `takeover.py` | Notices that you took the mouse |
+| `natural.py` | Its natural voice |
+| `report.py` | Problem reports without anything private |
 | `usage.py` | Counts how much of your Claude limit a command used |
 | `credentials.py` | Makes a private certificate and token for the controller, which listens only on `127.0.0.1` |
 
 ## Tests
 
+[![Fresh Windows machine](https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/test.yml/badge.svg)](https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/test.yml)
+
+After every change, it is installed on a brand-new Windows machine at GitHub, tested and started there.
+
+**Twenty everyday tasks** with the real AI and the real tools, on pretend pages and files (`tests/tasks.py`): filling in forms, answering a mail, booking, finding a file, corrections halfway, saying no, and a mail that tries to give the AI orders. It compares each run with the last one. You can go on working meanwhile.
+
+| AI | Passed | Average | Worth at API prices |
+|---|---|---|---|
+| Claude Opus 5.6, medium effort | 20 of 20 | 14 s | about $0.05 a task |
+
+```powershell
+.venv\Scripts\python tests\tasks.py         # uses some of your Claude limit
+```
+
+The other tests use none:
+
 ```powershell
 .venv\Scripts\python tests\test_decide.py     # what counts as a wake word, a command or a yes
 .venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
 .venv\Scripts\python tests\test_brain.py     # another AI than Claude, with a pretend server: limits, errors, stop and corrections
+.venv\Scripts\python tests\test_report.py    # that a problem report holds nothing private
 .venv\Scripts\python tests\test_gate.py      # which buttons need a yes
 .venv\Scripts\python tests\test_behind.py    # a real browser and a real app in the background; you can go on working
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
@@ -214,6 +236,6 @@ The listening test gives 6 commands in each kind of noise. In all of them, at le
 
 ## Licenses
 
-This project's code is under the [MIT License](LICENSE). Ideas for the background work, the checks before risky buttons, hidden password managers and saved tasks came from reading [Freefall](https://github.com/walidboulanouar/freefall); the code here is its own. NOCA is © NVIDIA and under Apache 2.0; `setup.ps1` downloads it from NVIDIA, and the patch to it is offered under Apache 2.0 too. The voice model is [WeSpeaker's ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM), used unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); `setup.ps1` downloads it (26 MB). Other libraries keep their own licenses: pystray is LGPLv3, and NVIDIA's CUDA libraries are proprietary.
+This project's code is under the [MIT License](LICENSE). Ideas for the background work, the checks before risky buttons, hidden password managers and saved tasks came from reading [Freefall](https://github.com/walidboulanouar/freefall); the code here is its own. The natural voice "joe" is CC0; the program that speaks it, Piper, is under GPL 3.0 and is installed separately by `setup.ps1`. NOCA is © NVIDIA and under Apache 2.0; `setup.ps1` downloads it from NVIDIA, and the patch to it is offered under Apache 2.0 too. The voice model is [WeSpeaker's ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM), used unchanged under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); `setup.ps1` downloads it (26 MB). Other libraries keep their own licenses: pystray is LGPLv3, and NVIDIA's CUDA libraries are proprietary.
 
 This is an independent project. It is not made, endorsed or supported by NVIDIA or Anthropic. Claude Code runs unmodified and is not included; [Anthropic's rules](https://code.claude.com/docs/en/legal-and-compliance) require each person to use their own account or API key.

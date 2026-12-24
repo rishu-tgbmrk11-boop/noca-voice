@@ -20,3 +20,9 @@ show.json
 browser/
 routines.json
 hidden.txt
+
+# results of tests/tasks.py
+tests/results/
+
+# its voice, downloaded by setup.ps1
+voices/

@@ -6,6 +6,8 @@ import brain, skills, usage
 HERE = os.path.dirname(os.path.abspath(__file__))
 CTRL = os.path.join(HERE, "noca", "controllers")
 CREDS = os.path.join(HERE, "creds")
+HANDS = os.environ.get("NOCA_VOICE_HANDS") or os.path.join(HERE, "hands.py")       # another one only in tests/tasks.py
+PYTHON = os.path.join(os.path.dirname(sys.executable), "python.exe")      # the app itself runs in pythonw.exe
 HIDE = subprocess.CREATE_NO_WINDOW
 PROMPT = """You operate the user's Windows 11 laptop from spoken commands, using the hands tools.
 - Speech recognition makes mistakes: infer the obvious meaning. If it is truly unclear, do nothing and ask.
@@ -130,7 +132,7 @@ class Agent:
         self.busy, self.stopped, self.waiting = False, False, set()
         self.lock = threading.RLock()
         self.meter = usage.Meter()
-        self.signals = mmap.mmap(-1, 32 + 320 * 180 * 3, tagname="noca-voice-hands-5")      # read by hands.py
+        self.signals = mmap.mmap(-1, 32 + 320 * 180 * 3, tagname=os.environ.get("NOCA_VOICE_TAG", "noca-voice-hands-5"))      # read by hands.py
 
     def signal(self, running=None, stop=0, new=0, front=None):
         r, s, n, c, f = struct.unpack("5i", self.signals[:20])
@@ -159,7 +161,7 @@ class Agent:
         with self.lock:
             if self.alive():
                 return
-            cfg = json.dumps({"mcpServers": {"hands": {"command": os.path.join(HERE, ".venv", "Scripts", "python.exe"), "args": [os.path.join(HERE, "hands.py")]}}})
+            cfg = json.dumps({"mcpServers": {"hands": {"command": PYTHON, "args": [HANDS]}}})
             env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
             facts = "".join(f"\n- {f}" for f in skills.memory())
             prompt = PROMPT + ("\n\nThe user asked you to remember:" + facts if facts else "")
@@ -168,7 +170,7 @@ class Agent:
                     "--no-session-persistence", "--system-prompt", prompt, "--input-format", "stream-json",
                     "--output-format", "stream-json", "--replay-user-messages", "--include-partial-messages", "--verbose"]
             if brain.chosen():              # another AI, with a key: brain.py takes the place of `claude`
-                args = [os.path.join(HERE, ".venv", "Scripts", "python.exe"), os.path.join(HERE, "brain.py"), "--system-prompt", prompt]
+                args = [PYTHON, os.path.join(HERE, "brain.py"), "--hands", HANDS, "--system-prompt", prompt]
             self.proc = subprocess.Popen(args, cwd=HERE, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", creationflags=HIDE)
             self.lines, self.pictures, self.fresh = queue.Queue(), 0, True

@@ -1,0 +1,4 @@
+<!doctype html><meta charset=utf-8><title>Laptops</title><body style="font:16px sans-serif;margin:20px"><h2>Laptops</h2><table id=t border=1 cellpadding=6></table><p><button id=prev>Previous page</button> <span id=n></span> <button id=next>Next page</button></p>
+<script>const all = [['Aero 14', 16, 71900], ['Birch 15', 8, 38900], ['Cobalt 13', 16, 64500], ['Dune 14', 8, 41200], ['Ember 16', 32, 98000], ['Fjord 14', 16, 58700], ['Gale 15', 8, 35500], ['Haze 13', 16, 61300], ['Iris 14', 32, 87400]]; let p = 0
+const show = () => { t.innerHTML = '<tr><th>Name<th>Memory<th>Price</tr>' + all.slice(p * 3, p * 3 + 3).map(l => `<tr><td>${l[0]}<td>${l[1]} GB<td>₹${l[2].toLocaleString('en-IN')}</tr>`).join(''); n.textContent = `Page ${p + 1} of 3`; prev.disabled = p == 0; next.disabled = p == 2 }
+prev.onclick = () => { p--; show() }; next.onclick = () => { p++; show() }; show()</script>

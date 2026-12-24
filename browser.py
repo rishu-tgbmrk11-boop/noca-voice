@@ -1,7 +1,7 @@
 """A browser window of its own, for work on web pages while the user goes on using the laptop. It never needs the mouse, the keyboard or the
 window in front: Chrome or Edge is controlled through a private pipe that no other program can reach. It has its own profile, so it is
 signed in nowhere until the user signs in there."""
-import base64, io, json, msvcrt, os, queue, re, shutil, subprocess, threading, time
+import base64, ctypes, io, json, msvcrt, os, queue, re, shutil, subprocess, threading, time
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -61,6 +61,21 @@ LOOK = r"""(() => {
 })()"""
 
 
+def tie(process):
+    """Windows closes this program as soon as ours is gone, also if ours was stopped by force. Returns what has to be kept until then."""
+    k32 = ctypes.WinDLL("kernel32")
+    k32.CreateJobObjectW.restype = ctypes.c_void_p
+    k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    k32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    k32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    job, limits = k32.CreateJobObjectW(None, None), (ctypes.c_uint32 * 36)()       # 144 bytes: the extended limits
+    limits[4] = 0x2000                  # close everything in it with the last handle to it
+    k32.SetInformationJobObject(job, 9, limits, ctypes.sizeof(limits))
+    k32.AssignProcessToJobObject(job, int(process._handle))
+    ctypes.WinDLL("ntdll").NtResumeProcess(ctypes.c_void_p(int(process._handle)))      # it was started asleep, so that nothing it starts gets away
+    return job
+
+
 mine = [0]
 
 
@@ -106,8 +121,8 @@ class Browser:
         self.proc = subprocess.Popen([exe, "--remote-debugging-pipe", f"--remote-debugging-io-pipes={handles[0]},{handles[1]}", "--user-data-dir=" + PROFILE, "--no-first-run",
                                       "--no-default-browser-check", f"--window-size={SIZE[0] + 16},{SIZE[1] + 90}", "--window-position=40,40",
                                       # its pages must go on working while other windows cover them
-                                      "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "about:blank"], startupinfo=start)
-        mine[0] = self.proc.pid
+                                      "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "about:blank"], startupinfo=start, creationflags=0x4)
+        mine[0], self.job = self.proc.pid, tie(self.proc)
         os.close(its_in), os.close(its_out)
         self.tabs, self.question, self.waiting = [], None, {}
         threading.Thread(target=self.listen, args=(self.back,), daemon=True).start()

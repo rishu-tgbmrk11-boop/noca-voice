@@ -130,6 +130,17 @@ until(lambda: v.speaker.at, 8); v.hush(); v.hush()
 same("cut off by the user: quiet at once", until(lambda: not v.talking(), 1), True)
 v.hushed = False; began = time.time(); v.say("Yes?"); until(lambda: v.busy, 2); until(lambda: not v.talking(), 9)
 same("and it can speak again", (v.text.endswith("Yes?"), time.time() - began < 2.5), (True, True))
+if app.natural.there("joe"):            # only where setup.ps1 has downloaded it
+    v = RealVoice("joe"); v.start(); until(lambda: v.natural, 15); began = time.time(); sound = v.natural.make("Done, the house is drawn.")
+    same("the natural voice is quick", (len(sound) > 20000, time.time() - began < 0.5), (True, True))
+    v.natural.make = lambda t: 1 / 0; v.say("Hello."); until(lambda: v.busy, 5)
+    same("if it breaks, the one of Windows speaks", (until(lambda: not v.busy, 9), v.natural), (True, None))
+app.natural.there = lambda n: n == "joe"
+a = new(); a.voice.name = "joe"; hear(a, "Jarvis, use the Windows voice"); one = a.voice.name; hear(a, "change your voice"); two = a.voice.name; hear(a, "use the windows voice"); hear(a, "use your natural voice")
+same("changing its voice", (one, two, a.cfg["voice"], a.voice.said[-1], a.agent.ran), ("windows", "joe", "joe", "Okay, this is my voice now.", []))
+app.natural.there = lambda n: False
+a = new(); hear(a, "use the natural voice")
+same("a voice that is not there: says so", "not installed" in a.voice.said[-1], True)
 a = new(); hear(a, "Jarvis."); hear(a, "Jarvis, are you there?")
 same("called while awake: it does not talk over the command that follows", (a.voice.said, a.agent.ran), ([], []))
 

@@ -1,16 +1,16 @@
 """Voice agent as a tray app: tell it to wake up, give commands, tell it to go to sleep."""
-import difflib, faulthandler, json, os, queue, re, shutil, subprocess, sys, threading, time, tkinter as tk
+import atexit, difflib, faulthandler, json, os, queue, re, shutil, subprocess, sys, threading, time, tkinter as tk, traceback
 from multiprocessing.connection import Listener
 import ctypes, ctypes.wintypes
 import numpy as np
 import sounddevice as sd
-import brain, core, ears, hands, instant, microphone, skills, speaker, takeover, voiceid
+import brain, core, ears, hands, instant, microphone, natural, skills, speaker, takeover, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
 CONFIG = os.path.join(HERE, "config.json")
 DEFAULTS = {"name": "Jarvis", "language": "en", "model": "sonnet", "effort": "", "auto_sleep_seconds": 120, "sounds": True,
-            "only_my_voice": True, "mouse_takeover": True}      # the first of these works once it has learned your voice
+            "only_my_voice": True, "mouse_takeover": True, "voice": "joe"}      # the first of these works once it has learned your voice
 RATE, BLOCK = 16000, 512
 ASLEEP, AWAKE, WORKING = "asleep", "awake", "working"
 COLORS = {ASLEEP: "#6b7280", AWAKE: "#22c55e", WORKING: "#f59e0b"}
@@ -206,9 +206,10 @@ def speakable(text):
 
 
 class Voice(threading.Thread):
-    """Speaks replies with the built-in Windows voice."""
-    def __init__(self):
+    """Speaks replies: with the natural voice if it is there, else with the one of Windows."""
+    def __init__(self, name="windows"):
         super().__init__(daemon=True)
+        self.name, self.natural = name, None
         self.q, self.busy, self.cancel, self.quiet_until, self.text = queue.Queue(), False, False, 0, ""
         self.speaker = speaker.Speaker()
         self.hushed = False             # told to be quiet: the rest of this answer is not spoken either
@@ -233,8 +234,25 @@ class Voice(threading.Thread):
 
     LOUDNESS = 100                      # 0 in the tests
 
+    def load_voice(self):
+        name, self.natural = self.name, None
+        if natural.there(name):
+            try:
+                self.natural = natural.Natural(name)
+            except Exception as e:
+                log("ERROR", f"natural voice: {type(e).__name__} {e}")
+        return name
+
     def make(self, voice, text):
         """The sentence as sound, without silence around it."""
+        if self.natural:
+            try:
+                a = self.natural.make(text)
+                loud = np.nonzero(np.abs(a) > 0.005)[0]
+                return a[max(0, loud[0] - 400):loud[-1] + 2500] * self.LOUDNESS / 100 if len(loud) else a[:0]
+            except Exception as e:
+                log("ERROR", f"natural voice: {type(e).__name__} {e}")
+                self.natural = None
         import comtypes.client
         stream, kind = comtypes.client.CreateObject("SAPI.SpMemoryStream"), comtypes.client.CreateObject("SAPI.SpAudioFormat")
         kind.Type = 22                  # 22 kHz, 16 bit, mono
@@ -248,9 +266,11 @@ class Voice(threading.Thread):
     def run(self):
         import comtypes, comtypes.client
         comtypes.CoInitialize()
-        voice = comtypes.client.CreateObject("SAPI.SpVoice")
+        voice, loaded = comtypes.client.CreateObject("SAPI.SpVoice"), self.load_voice()
         while True:
             text = self.q.get()
+            if loaded != self.name:         # "use the Windows voice"
+                loaded = self.load_voice()
             self.busy, self.cancel = True, False
             # Sentences of one answer follow each other, and the microphone may hear several of them.
             self.text = (self.text + " " + text if time.time() < self.quiet_until + 2 else text)[-1500:]
@@ -292,7 +312,7 @@ class App:
         self.progress = ""              # where a long task is, from Claude's own plan
         self.near = 0.0                 # how loud the user speaks
         self.quiet_since, self.patience = time.time(), 20
-        self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part, self.restart_controller, self.trouble, self.cfg["effort"]), Voice()
+        self.agent, self.voice = core.Agent(self.cfg["model"], self.show_step, self.speak_part, self.restart_controller, self.trouble, self.cfg["effort"]), Voice(self.cfg["voice"] if self.cfg["language"] == "en" else "windows")
         self.clips, self.turn = queue.Queue(), threading.Lock()
         self.ears = ears.Ears(self.turn)
         self.voice.start()
@@ -453,6 +473,9 @@ class App:
         log("APP", f"ready in {time.time() - began:.0f}s, speech on the {self.device}")
         self.line = f'Say "{self.cfg["name"]}, {WAKE}" to wake me'
         self.voice.say(f"{self.cfg['name']} is ready. Say my name and {WAKE}.")
+        if getattr(self, "crashed", False):
+            log("APP", "the last run ended with a crash")
+            self.line += ". I crashed the last time. Right-click my icon and choose \"Save a problem report\"."
         threading.Thread(target=self.microphone, daemon=True).start()
         while True:
             self.reassure()
@@ -633,6 +656,16 @@ class App:
     def about_voices(self, command):
         """"Learn my voice", "listen to everyone", "only listen to me", "forget my voice". Returns what to say, or None."""
         t = " ".join(w for w in words(command) if w not in FILLER)
+        m = re.fullmatch(r"(?:use|take|switch to|go back to) (?:the |your )?(windows|old|robot|natural|new|normal|other|another) voice|(change) (?:the |your )?voice", t)
+        if m:
+            have = [v for v in natural.VOICES if natural.there(v)] + ["windows"]
+            now = self.cfg["voice"] if self.cfg["voice"] in have else "windows"
+            new = "windows" if m[1] in ("windows", "old", "robot") else have[0] if m[1] in ("natural", "new", "normal") else have[(have.index(now) + 1) % len(have)]
+            if new == "windows" and m[1] in ("natural", "new", "normal"):
+                return "The natural voice is not installed. Please run the setup again."
+            self.save("voice", new)
+            self.voice.name = new
+            return "Okay, this is my voice now."
         if re.fullmatch(r"(learn|remember|know|train) my voice( again)?", t) or (re.fullmatch(r"(only|just) (listen to|hear) (me|my voice)|(listen to|hear) (only|just) (me|my voice)|(listen to|hear) (me|my voice) only", t) and not self.me.known()):
             self.start_lesson()
             return ""
@@ -869,6 +902,17 @@ class App:
         if not self.wordless:
             self.voice.say(left, part=left != "Okay." and not self.taken)
 
+    def make_report(self, command=None):
+        """A text file on the Desktop that the user can send to whoever helps them."""
+        import report
+        if command:
+            log("YOU", command)
+        path = report.save()
+        log("APP", "saved a problem report")
+        subprocess.Popen(["explorer", "/select,", path])
+        self.line = "The report is on your Desktop. It holds nothing you said or typed. Send it to whoever helps you."
+        return "The report is on your Desktop. It holds nothing you said."
+
     def check_all(self, command):
         """"Check yourself". Its own microphone and hands are open already, so those are judged by how they do now."""
         import doctor
@@ -914,6 +958,9 @@ class App:
             if re.fullmatch(r"(?:run a |do a )?(?:self ?check|check yourself|check (?:that|if) everything (?:works|is working|is ok(?:ay)?)|are you (?:okay|ok|working properly))", skills.plain(start)):
                 self.voice.say("One moment.")
                 return self.check_all(command)
+            if re.fullmatch(r"(?:make|save|create|write)(?: me)? (?:a |the )?(?:problem |error |bug )?report(?: about (?:a |the )?(?:problem|error|bug))?", skills.plain(start)):
+                self.voice.say("One moment.")
+                return self.make_report(command)
             asked = self.agent.meter.asked(start)
             did = None if asked else instant.do(start)
             if asked:
@@ -1025,6 +1072,7 @@ class App:
             Item("Only my voice", only_mine, checked=lambda i: self.only_me()),
             Item("Start with Windows", autostart, checked=lambda i: os.path.exists(startup)),
             Item("Open today's log", open_log),
+            Item("Save a problem report", lambda: threading.Thread(target=lambda: self.voice.say(self.make_report()), daemon=True).start()),
             Item("Quit", quitting.set)))
         icon.run_detached()
 
@@ -1159,6 +1207,33 @@ def make_shortcut(path):
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, creationflags=core.HIDE)
 
 
+def watch_crashes():
+    """Errors that nobody caught go into the log, and hard crashes into crash.log. Returns True if the last run ended that way."""
+    logs = os.path.join(HERE, "logs")
+    os.makedirs(logs, exist_ok=True)
+    mark, crash = os.path.join(logs, "running"), os.path.join(logs, "crash.log")
+    # Switching the laptop off also ends it without a word: that is no crash.
+    since_start = ctypes.windll.kernel32.GetTickCount64
+    since_start.restype = ctypes.c_ulonglong
+    crashed = os.path.exists(mark) and time.time() - os.path.getmtime(mark) < since_start() / 1000 and os.path.exists(crash)
+    if crashed:                             # Windows also reports things there that do no harm
+        with open(crash, errors="replace") as f:
+            crashed = re.search("access violation|Fatal Python error|stack overflow", f.read()) is not None
+
+    def caught(kind, error, trace, *_):
+        if kind is not SystemExit:
+            log("CRASH", " | ".join(l.strip() for l in traceback.format_exception(kind, error, trace) for l in l.splitlines())[-1500:])
+    sys.excepthook = caught
+    threading.excepthook = lambda a: caught(a.exc_type, a.exc_value, a.exc_traceback)
+    if crashed:
+        os.replace(crash, crash + ".old")
+    faulthandler.enable(open(crash, "w"))
+    with open(mark, "w") as f:
+        f.write(str(os.getpid()))
+    atexit.register(lambda: os.path.exists(mark) and os.remove(mark))
+    return crashed
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--shortcut":
         return make_shortcut(sys.argv[2])
@@ -1167,7 +1242,9 @@ def main():
         ctypes.windll.user32.MessageBoxW(None, "The voice agent is already running. Look for its icon near the clock.", "Voice Agent", 0x40)
         return
     ctypes.windll.user32.SetProcessDPIAware()
+    crashed = watch_crashes()
     app = App()
+    app.crashed = crashed
     threading.Thread(target=app.permissions, daemon=True).start()
     threading.Thread(target=app.brain, daemon=True).start()
     threading.Thread(target=app.watch_mouse, daemon=True).start()

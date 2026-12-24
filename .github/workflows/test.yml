@@ -1,0 +1,60 @@
+# Every change is installed and tested on brand-new Windows machines, so that a broken one is noticed before anybody installs it.
+name: Fresh Windows machine
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * 1"        # also every Monday: something it needs may have changed without us
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Set up, which also runs the quick tests
+        shell: powershell
+        run: ./setup.ps1 -NoClaude -NoGpu -SkipModels
+      - name: Work in the background, in a real browser and a real window
+        shell: powershell
+        run: .venv\Scripts\python tests\test_behind.py
+
+  install:
+    if: github.event_name != 'pull_request'     # this one installs what is on GitHub, as people do
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: The one-line installer, with a free key that does not exist
+        shell: powershell
+        run: |
+          # Answers as a person would: 2 (a key), then y. It must come as far as asking for the key.
+          $global:answers = '2', 'y'
+          function global:Read-Host($question) { $a, $global:answers = $global:answers; Write-Host "$question $a"; $a }
+          Get-Content install.ps1 -Raw -Encoding UTF8 | Invoke-Expression *>&1 | Tee-Object -Variable said
+          if ("$said" -notmatch 'Now the key for the AI') { throw 'The installer did not come as far as the key.' }
+          $links = "$([Environment]::GetFolderPath('Desktop'))\Voice Agent.lnk", "$([Environment]::GetFolderPath('Startup'))\Voice Agent.lnk"
+          foreach ($l in $links) { if (-not (Test-Path $l)) { throw "Missing: $l" } }
+          exit 0
+      - name: Start it for real, without a microphone
+        shell: powershell
+        run: |
+          cd "$HOME\noca-voice"
+          .venv\Scripts\python tests\test_fresh.py --really

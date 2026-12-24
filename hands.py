@@ -38,7 +38,7 @@ mcp = FastMCP("hands")
 #                     and then: [which message of Claude this is, how many actions it holds]
 #                     then: a count that is odd while an action is going on, see takeover.py
 #                     and last: the screen as Claude saw it with this command, 320 x 180 in colour
-signals = mmap.mmap(-1, 32 + 320 * 180 * 3, tagname="noca-voice-hands-5")
+signals = mmap.mmap(-1, 32 + 320 * 180 * 3, tagname=os.environ.get("NOCA_VOICE_TAG", "noca-voice-hands-5"))      # tests/tasks.py works beside the app
 
 
 def signal():
@@ -1305,7 +1305,7 @@ def ask_user(action):
     with lock:
         check(began)
         try:
-            with Client(("127.0.0.1", 18004), authkey=open(os.path.join(C, "token"), "rb").read().strip()) as c:
+            with Client(("127.0.0.1", int(os.environ.get("NOCA_VOICE_PORT", 18004))), authkey=open(os.path.join(C, "token"), "rb").read().strip()) as c:
                 c.send(action)
                 return "User said YES to exactly this." if c.recv() else "User said NO. Do not do it."
         except ConnectionRefusedError:
