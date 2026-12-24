@@ -261,8 +261,13 @@ check("a linked phone that sleeps is not to be set up again", failed(s, 0) == "a
 s.adb = sleeping
 check("when it wakes up, it is found", failed(s) is None and s.serial == "192.168.1.7:41234", s.serial)
 phone.json.dump({"linked": True, "last": "192.168.1.7:40000"}, open(phone.KNOWN, "w")); calls.clear()
-s.adb = lambda *a, **k: calls.append(a) or ("service\n41999\n    inet 192.168.1.8/24" if a[0] == "shell" else "List of devices attached" + ("\n192.168.1.7:40000\tdevice" if ("connect", "192.168.1.7:40000") in calls else ""))
-check("one that does not announce itself is found at its last address, and the new one is remembered", failed(s, 0) is None and phone.json.load(open(phone.KNOWN))["last"] == "192.168.1.8:41999", calls)
+s.adb = lambda *a, **k: calls.append(a) or "List of devices attached" + ("\n192.168.1.7:40000\tdevice" if ("connect", "192.168.1.7:40000") in calls else "")
+last = lambda: phone.json.load(open(phone.KNOWN)).get("last")
+check("one that does not announce itself is found at its last address", failed(s, 0) is None and last() == "192.168.1.7:40000", calls)
+s.adb = lambda *a, **k: "List\nadb-9-z\t_adb-tls-connect._tcp\t192.168.1.3:1111\nadb-1a2b-Xy\t_adb-tls-connect._tcp\t192.168.1.8:41999" if a[0] == "mdns" else "List of devices attached\nadb-1a2b-Xy._adb-tls-connect._tcp\tdevice"
+check("its new address is remembered", failed(s, 0) is None and last() == "192.168.1.8:41999", last())
+s.adb = lambda *a, **k: "42000\n    inet 192.168.1.9/24" if a[0] == "shell" else "List of devices attached" + ("" if a[0] == "mdns" else "\nadb-1a2b-Xy._adb-tls-connect._tcp\tdevice")
+check("also when only the phone itself knows it", failed(s, 0) is None and last() == "192.168.1.9:42000", last())
 calls.clear(); s.adb = lambda *a, **k: calls.append(a) or "List of devices attached"
 check("else adb starts afresh, once", failed(s, 3) == "asleep" and calls.count(("kill-server",)) == 1, calls)
 os.remove(phone.KNOWN); s.adb = lambda *a, **k: "List of devices attached"
@@ -273,7 +278,7 @@ class Window:
     def __init__(self, a, **k): told.append(a[-1])
     poll = kill = lambda self: None
 real_open, phone.subprocess.Popen = phone.subprocess.Popen, Window
-s.adb = lambda *a, **k: next(said).format(told[0].split(";")[1][2:]) if a[:2] == ("mdns", "services") else told.append(a) or "Successfully paired to x" if a[0] == "pair" else "List of devices attached\nadb-77-x._adb-tls-connect._tcp\tdevice"
+s.adb = lambda *a, **k: next(said, "").format(told[0].split(";")[1][2:]) if a[:2] == ("mdns", "services") else told.append(a) or "Successfully paired to x" if a[0] == "pair" else "List of devices attached\nadb-77-x._adb-tls-connect._tcp\tdevice"
 phone.time.sleep, real_sleep = (lambda t: None), phone.time.sleep
 s.pair()
 phone.subprocess.Popen, phone.time.sleep = real_open, real_sleep

@@ -133,9 +133,13 @@ class Phone:
         self.serial = ready[0]
         if over_wifi(self.serial) and not self.serial.endswith(":5555"):
             with contextlib.suppress(OSError, ValueError):
-                said = self.adb("shell", "getprop service.adb.tls.port; ip -f inet addr show wlan0")
-                port, ip = re.search(r"^(\d{4,5})\s*$", said, re.M), re.search(r"inet (\d+\.\d+\.\d+\.\d+)", said)
-                now = {**known, "linked": True, **({"last": f"{ip[1]}:{port[1]}"} if port and ip else {})}
+                address = re.compile(r"\d+\.\d+\.\d+\.\d+:\d+")
+                last = self.serial if address.fullmatch(self.serial) else next((at for name, at in re.findall(r"^(\S.*?)\s+_adb-tls-connect\S*\s+(\S+:\d+)", self.adb("mdns", "services"), re.M) if self.serial.startswith(name)), None)
+                if not last:
+                    said = self.adb("shell", "getprop service.adb.tls.port; ip -f inet addr show wlan0")
+                    port, ip = re.search(r"^(\d{4,5})\s*$", said, re.M), re.search(r"inet (\d+\.\d+\.\d+\.\d+)", said)
+                    last = f"{ip[1]}:{port[1]}" if port and ip else None
+                now = {**known, "linked": True, **({"last": last} if last else {})}
                 if now != known:
                     json.dump(now, open(KNOWN, "w"))
 
