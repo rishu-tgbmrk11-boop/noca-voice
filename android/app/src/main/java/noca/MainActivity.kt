@@ -79,7 +79,11 @@ class MainActivity : Activity() {
         }
         told?.text = "Updating. The app closes for a moment."
         Thread {
-            try { Update.install(this, n) } catch (e: Exception) { Diary.add("the update failed: ${e.javaClass.simpleName}"); runOnUiThread { told?.text = (e as? Problem)?.message ?: "That did not work. Please check the internet." } }
+            try { Update.install(this, n) } catch (e: Exception) { Diary.add("the update failed: ${e.javaClass.simpleName}"); runOnUiThread {
+                val why = (e as? Problem)?.message ?: "That did not work. Please check the internet."
+                told?.text = why                        // that may be further down on the page, so say it on top of it, too
+                android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show()
+            } }
         }.start()
     }
     private fun LinearLayout.offer(): Boolean {

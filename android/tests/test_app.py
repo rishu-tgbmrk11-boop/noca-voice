@@ -323,12 +323,16 @@ def update():
     tap("Look for an update")
     l = until("Version 99 is here")
     check("it finds a newer version and says what is new", "Now even faster" in l, l)
+    P.adb("shell", "logcat -c")
     tap("Update", kinds=("Button",))
     until("noca-voice", "Allow")
     P.adb("shell", f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")      # what the switch on this page does
     show()                              # as a person comes back to the app; it then goes on by itself
-    l = until("damaged", seconds=20)
-    check("a download that is not the right one is thrown away", "damaged" in l and version() == old, l)
+    end = time.time() + 25
+    while "the update failed" not in P.adb("shell", "logcat -d -s noca:I") and time.time() < end:
+        time.sleep(0.5)
+    log = P.adb("shell", "logcat -d -s noca:I")
+    check("it goes on by itself, and throws away a download that is not the right one", "the update failed: Problem" in log and version() == old, log[-600:])
     page["sha256"] = hashlib.sha256(open(newer, "rb").read()).hexdigest()
     put()
     P.adb("shell", "input keyevent KEYCODE_HOME")
