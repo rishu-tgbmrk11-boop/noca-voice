@@ -1,7 +1,7 @@
 {
- "code": 4,
- "name": "0.4",
- "url": "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.4/noca-voice.apk",
- "sha256": "0a838b02c114931639991e8c0956f48d8f35401d5bd3552142fb1f2acbad472b",
- "news": "Messages on the screen no longer catch your touches, and filled-in forms are read at the right moment."
+ "code": 5,
+ "name": "0.5",
+ "url": "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.5/noca-voice.apk",
+ "sha256": "f8507cc71c63fa96f599d4b71760075bbe41ebd36db7a5b758060e2fdae1e47d",
+ "news": "Works better on slow phones, and taps right after opening the app are no longer lost."
 }
