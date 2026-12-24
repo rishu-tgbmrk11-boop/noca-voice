@@ -28,6 +28,7 @@ class Store(c: Context) {
     var model by Text("model", "")
     var pace by Text("pace", "")                        // how fast the models were: see Ai.kt
     var update by Text("update", "{}")                  // what the website said about the newest version
+    var wanted by Text("wanted", "")                    // when the user tapped Update and went to allow it. Kept here, because Android ends the app when that is allowed
     private var lookedAt by Text("looked", "0")
     var looked: Long
         get() = lookedAt.toLongOrNull() ?: 0
