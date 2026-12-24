@@ -1,7 +1,7 @@
 """The user's Android phone, used from the laptop over a cable or Wi-Fi. For hands.py it is one more place to work in, like the background browser.
 
 Google's `adb` makes the connection. It starts hand.jar on the phone (its code: android/hand/Hand.java), which is not installed, opens no port, and ends with the connection."""
-import base64, difflib, hashlib, io, json, os, queue, re, subprocess, sys, threading, time, urllib.request, zipfile
+import base64, contextlib, difflib, hashlib, io, json, os, queue, re, secrets, subprocess, sys, threading, time, urllib.parse, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HIDE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -15,8 +15,8 @@ MONEY = re.compile(r"bank|\bupi|paisa|phonepe|paytm|bhim|npci|wallet|icici|hdfc|
 VAULTS = re.compile(r"password|1password|bitwarden|keepass|dashlane|lastpass|protonpass|enpass|authenticator|authy|\baegis\b", re.I)
 
 HELP = {
-    "none": "No phone is connected. Tell the user, in short: connect the Android phone with a USB cable. If it was never used here before, first switch on USB debugging in it: "
-            "Settings, About phone, tap Build number seven times (on Xiaomi: MIUI or OS version), then Developer options, USB debugging.",
+    "none": "No phone is connected. Call set_up_phone: it shows a code that the phone scans, without a cable. If the phone was never used here before, the user first opens its developer options: "
+            "Settings, About phone, tap Build number seven times (on Xiaomi: MIUI or OS version). Phones before Android 11 need a USB cable and USB debugging instead.",
     "unauthorized": "The phone is waiting for the user: it asks 'Allow USB debugging?' on its own screen. Ask the user to unlock the phone, tick 'Always allow from this computer' and tap Allow. Then try again.",
     "offline": "The phone does not answer. Ask the user to unplug it and plug it in again.",
     "locked": "The phone is locked. Ask the user to unlock it, then try again. Never ask for the PIN and never type it.",
@@ -70,6 +70,8 @@ class Phone:
     exact = True                # places are pixels of the picture
     tells = True                # it names what is on the screen, so words can take the place of a picture
     question = None
+    behind = 0                  # the number of its own, invisible screen on the phone; 0: it works on the one the user sees
+    used = 0.0
 
     def __init__(self, hidden=lambda: []):
         self.hidden, self.p, self.answers, self.serial = hidden, None, None, None
@@ -81,7 +83,7 @@ class Phone:
         path = adb_path()
         if not path:
             raise ValueError("adb is missing. Call set_up_phone first.")
-        which = ["-s", self.serial] if self.serial and a[0] not in ("devices", "connect", "start-server") else []
+        which = ["-s", self.serial] if self.serial and a[0] not in ("devices", "connect", "start-server", "mdns", "pair") else []
         try:
             r = subprocess.run([path, *which, *a], capture_output=True, timeout=seconds, creationflags=HIDE, input=data, stdin=None if data else subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
@@ -100,10 +102,36 @@ class Phone:
             if found.get(at) != "unauthorized":
                 self.adb("connect", at, seconds=6)
                 found = self.devices()
+        if not found:                                           # one that was linked by a code before, and is in the Wi-Fi
+            for at in re.findall(r"_adb-tls-connect\S*\s+(\S+:\d+)", self.adb("mdns", "services"))[:4]:
+                self.adb("connect", at, seconds=5)
+            found = self.devices()
         ready = sorted((s for s, state in found.items() if state == "device" and (not wanted or s == wanted)), key=over_wifi)
         if not ready:
             raise ValueError(HELP["unauthorized" if "unauthorized" in found.values() else "offline" if found else "none"])
         self.serial = ready[0]
+
+    def pair(self, seconds=170):
+        """Show a code on the laptop for the phone to scan. From then on it is linked over the Wi-Fi, also after a restart, and only with this laptop."""
+        name, word = "noca-" + secrets.token_hex(4), secrets.token_hex(6)
+        window, end = subprocess.Popen([sys.executable, os.path.join(HERE, "qr.py"), f"WIFI:T:ADB;S:{name};P:{word};;"], creationflags=HIDE), time.time() + seconds
+        try:
+            while time.time() < end:
+                m = re.search(rf"^{name}\S*\s+_adb-tls-pairing\S*\s+(\S+:\d+)", self.adb("mdns", "services"), re.M)
+                if m:
+                    if "Successfully paired" not in self.adb("pair", m[1], word, seconds=30):
+                        raise ValueError("The phone did not take the code. Try it once more.")
+                    for _ in range(12):
+                        with contextlib.suppress(ValueError):
+                            return self.find()
+                        time.sleep(1)
+                    raise ValueError("The phone took the code but does not answer. Ask the user to leave Wireless debugging switched on, and try once more.")
+                if window.poll() is not None:
+                    raise ValueError("The window with the code was closed. No phone was connected.")
+                time.sleep(0.8)
+        finally:
+            window.kill()
+        raise ValueError("No phone scanned the code. It must be in the same Wi-Fi as the laptop: Developer options, Wireless debugging, Pair device with QR code.")
 
     def alive(self):
         return self.p is not None and self.p.poll() is None
@@ -171,6 +199,7 @@ class Phone:
         return r
 
     def ask(self, what, seconds=12, **more):
+        self.used = time.time()
         with self.lock:
             self.start()
             try:
@@ -182,7 +211,7 @@ class Phone:
             return self.hear(seconds)
 
     def close(self):
-        p, self.p = self.p, None
+        p, self.p, self.behind = self.p, None, 0
         if p:
             for end in (p.stdin.close, lambda: p.wait(2)):
                 try:
@@ -219,6 +248,11 @@ class Phone:
     # ---- what hands.py uses ----
     def read(self):
         r = self.ask("read")
+        for _ in range(30 if self.behind else 0):       # between two pages there is nothing on it for a moment
+            if r["items"]:
+                break
+            time.sleep(0.2)
+            r = self.ask("read")
         self.fit(r)
         self.allowed(r["app"], r["label"])
         self.page, items = r, []
@@ -238,7 +272,7 @@ class Phone:
         if self.page["asks"]:
             return "Permission question of the phone"
         name = self.page["label"] or self.page["app"]
-        return "Phone: " + name + (f", {self.page['title']}" if self.page["title"] and self.page["title"] != name else "")
+        return ("Phone, on its second screen: " if self.behind else "Phone: ") + name + (f", {self.page['title']}" if self.page["title"] and self.page["title"] != name else "")
 
     def loaded(self, most=1.5):
         self.words = None
@@ -291,8 +325,7 @@ class Phone:
 
     # ---- the phone as a whole ----
     def find_app(self, name):
-        if self.apps is None:
-            self.apps = self.ask("apps")["apps"]
+        self.names()
         want = " ".join(name.lower().split())
         for good in (lambda n: n == want, lambda n: re.search(rf"\b{re.escape(want)}\b", n), lambda n: want in n, lambda n: difflib.SequenceMatcher(None, n, want).ratio() > 0.8):
             hits = [a for a in self.apps if good(a[0].lower())]
@@ -300,10 +333,144 @@ class Phone:
                 return min(hits, key=lambda a: len(a[0]))
         raise ValueError(f"No app on the phone is called {name!r}. It has: " + ", ".join(sorted({a[0] for a in self.apps}, key=str.lower))[:1500])
 
+    # ---- its own screen, which the user does not see ----
+    def go_behind(self, on):
+        """Work on a second screen of the phone, so that the user can go on using the first one. What is open there ends 5 minutes after the last use."""
+        if bool(self.behind) == bool(on):
+            return
+        r = self.ask("screen", own=bool(on))
+        self.behind, self.words, self.page = r["display"], None, {}
+        self.fit(r)
+        if on:
+            def tidy(p=self.p):
+                while self.p is p and self.behind:
+                    time.sleep(15)
+                    if self.p is p and self.behind and time.time() - self.used > 300:
+                        with contextlib.suppress(ValueError):
+                            self.go_behind(False)
+            threading.Thread(target=tidy, daemon=True).start()
+
+    def tasks(self):
+        """What is open: (number, screen, app, whether it is visible)."""
+        out, screen = [], 0
+        for l in self.adb("shell", "cmd activity stack list").splitlines():
+            m = re.search(r"displayId=(\d+)", l)
+            screen = int(m[1]) if m else screen
+            m = re.search(r"taskId=(\d+): ([\w.]+)/", l)
+            if m:
+                out.append((int(m[1]), screen, m[2], "visible=true" in l))
+        return out
+
+    def launch_app(self, package, *words):
+        """Start something, on the screen that it works on. An app that is open already would come up in front of the user, so it is moved first."""
+        if not self.behind:
+            self.shell("cmd", "activity", "start-activity", *words)
+            self.words = None
+            return
+        if not package:                         # which app will take it?
+            m = re.search(r"^([\w.]+)/", self.shell("cmd", "package", "resolve-activity", "--brief", *words), re.M)
+            package = m[1] if m else None
+        tasks = self.tasks()
+        for number, screen, app, visible in tasks:
+            if app == package and screen == 0:
+                if visible:
+                    raise ValueError("The user has this app open on the phone right now. Ask whether you may use it there; then call use_phone with behind=False.")
+                self.move(number)
+        before = {number for number, screen, _, visible in tasks if screen == 0 and visible}
+        there = lambda tasks: any(screen == self.behind and visible and app == (package or app) for _, screen, app, visible in tasks)
+        for _ in range(2):
+            self.shell("cmd", "activity", "start-activity", "--display", str(self.behind), *words)
+            self.words = None
+            calm, end = 0, time.time() + 4
+            while calm < 4 and time.time() < end:       # some hand over to another page of theirs, and that one goes where it likes: bring it back at once
+                tasks = self.tasks()
+                lost = [number for number, screen, app, visible in tasks if screen == 0 and visible and number not in before]
+                if lost:
+                    self.move(lost[0])
+                calm = 0 if lost else calm + there(tasks)
+                time.sleep(0.12)
+            if there(self.tasks()):
+                return
+            for number, screen, app, visible in self.tasks():       # it went to sleep behind the user's screen: once more, from here
+                if app == package and screen == 0 and not visible:
+                    self.move(number)
+        raise ValueError("This app does not want to open on the second screen. Call use_phone with behind=False and open it there, if the user agrees.")
+
+    def move(self, number):
+        self.adb("shell", f"cmd activity display move-stack {number} {self.behind}")
+
+    # ---- straight to a page or a filled-in form ----
+    PAGES = {"display": "DISPLAY_SETTINGS", "dark theme": "DARK_THEME_SETTINGS", "wifi": "WIFI_SETTINGS", "bluetooth": "BLUETOOTH_SETTINGS", "battery saver": "BATTERY_SAVER_SETTINGS", "sound": "SOUND_SETTINGS", "storage": "INTERNAL_STORAGE_SETTINGS",
+             "location": "LOCATION_SOURCE_SETTINGS", "apps": "MANAGE_APPLICATIONS_SETTINGS", "date and time": "DATE_SETTINGS", "language": "LOCALE_SETTINGS", "airplane mode": "AIRPLANE_MODE_SETTINGS", "data usage": "DATA_USAGE_SETTINGS", "about phone": "DEVICE_INFO_SETTINGS",
+             "do not disturb": "ZEN_MODE_SETTINGS", "notifications": "ALL_APPS_NOTIFICATION_SETTINGS", "all": "SETTINGS"}
+
+    def form(self, kind, name="", number="", text="", time_=""):
+        go = lambda *w: self.launch_app(None, *w)
+        if kind == "settings":
+            page = next((v for k, v in self.PAGES.items() if k == name.lower().strip()), None)
+            if not page:
+                raise ValueError("The pages are: " + ", ".join(self.PAGES))
+            return self.launch_app("com.android.settings", "-a", "android.settings." + page)
+        if kind in ("message", "call") and not number:
+            raise ValueError("The number is missing. Look it up in the contacts of the phone.")
+        if kind == "contact":
+            return go("-a", "android.intent.action.INSERT", "-t", "vnd.android.cursor.dir/raw_contact", "--es", "name", name, "--es", "phone", number)
+        if kind == "message":
+            return go("-a", "android.intent.action.SENDTO", "-d", "smsto:" + re.sub(r"[^\d+]", "", number), "--es", "sms_body", text)
+        if kind == "call":
+            return go("-a", "android.intent.action.DIAL", "-d", "tel:" + re.sub(r"[^\d+*#]", "", number))
+        if kind == "mail":
+            q = urllib.parse.urlencode({"subject": name, "body": text}, quote_via=urllib.parse.quote)
+            return go("-a", "android.intent.action.SENDTO", "-d", f"mailto:{number}?{q}")
+        if kind == "event":
+            at = int(time.mktime(time.strptime(time_, "%Y-%m-%d %H:%M")) * 1000)
+            return go("-a", "android.intent.action.INSERT", "-d", "content://com.android.calendar/events", "--es", "title", name, "--es", "description", text, "--el", "beginTime", str(at), "--el", "endTime", str(at + 3600000))
+        raise ValueError("kind is one of: settings, contact, message, mail, call, event.")
+
+    # ---- what the phone has to say ----
+    CODE = re.compile(r"\b(otp|code|passcode|pin|password|verification|verify)\b", re.I)
+
+    def notifications(self):
+        """The newest first: (app, title, text, minutes ago). Codes for logging in are left out, and so are money apps, password apps and hidden ones."""
+        self.start()
+        names = {a[1]: a[0] for a in self.names()}
+        out, now = [], time.time()
+        for part in self.adb("shell", "dumpsys notification --noredact").replace("\r", "").split("NotificationRecord(")[1:]:
+            get = lambda pattern: (re.search(pattern, part, re.S) or [None, ""])[1].strip()
+            app, extra = get(r"pkg=([\w.]+)"), get(r"extras=\{(.*?)\n\s+\}")
+            if not extra or "GROUP_SUMMARY" in get(r"flags=(\S*)") or not app:
+                continue
+            value = lambda key: re.sub(r"\s+", " ", (re.search(rf"android\.{key}=(?:\w+) \((.*?)\)(?=\n\s+(?:android|\w+)[\w.]*=|\s*$)", extra, re.S) or [None, ""])[1]).strip()
+            title, text = value("title"), value("bigText") or value("text")
+            try:
+                self.allowed(app, names.get(app, ""))
+            except ValueError:
+                continue
+            if self.CODE.search(title + " " + text):
+                title, text = (re.sub(r"(?<![\d.,:/-])\d(?:[ -]?\d){3,7}(?![\d.,:/-]\d|\d)", "(hidden code)", x) for x in (title, text))
+            at = get(r"mCreationTimeMs=(\d+)")
+            if title or text:
+                out.append((names.get(app, app), title, text[:600], max(0, round((now - int(at) / 1000) / 60)) if at else None))
+        return sorted(dict.fromkeys(out), key=lambda n: n[3] if n[3] is not None else 9999)
+
+    def names(self):
+        if self.apps is None:
+            self.apps = self.ask("apps")["apps"]
+        return self.apps
+
+    def ring(self):
+        """Loud, also when the phone is silent, until somebody taps it: a timer that is over at once."""
+        if self.alive():
+            with contextlib.suppress(ValueError):
+                self.ask("loud")
+        else:
+            self.find()
+        self.shell("cmd", "activity", "start-activity", "-a", "android.intent.action.SET_TIMER", "--ei", "android.intent.extra.alarm.LENGTH", "1", "--es", "android.intent.extra.alarm.MESSAGE", "Here I am", "--ez", "android.intent.extra.alarm.SKIP_UI", "true")
+
     def open_app(self, name):
         label, package, activity = self.find_app(name)
         self.allowed(package, label)
-        self.shell("cmd", "activity", "start-activity", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{package}/{activity}")
+        self.launch_app(package, "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{package}/{activity}")
         end = time.time() + 6
         while time.time() < end:        # until it is really in front
             self.words = None
@@ -313,7 +480,7 @@ class Phone:
             time.sleep(0.15)
 
     def open(self, url):
-        self.shell("cmd", "activity", "start-activity", "-a", "android.intent.action.VIEW", "-d", url)
+        self.launch_app(None, "-a", "android.intent.action.VIEW", "-d", url)
         time.sleep(0.6)
         self.words = None
 

@@ -11,7 +11,7 @@ android = os.path.join(sdk, "platforms", "android-36", "android.jar")
 lambdas = os.path.join(tools, "core-lambda-stubs.jar")
 with tempfile.TemporaryDirectory() as t:
     subprocess.run([os.path.join(java, "javac"), "-nowarn", "-Xlint:-options", "-g:source,lines", "-source", "8", "-target", "8", "-encoding", "UTF-8", "-bootclasspath", android + os.pathsep + lambdas, "-d", t,
-                    os.path.join(HERE, "hand", "Hand.java"), os.path.join(HERE, "app", "src", "main", "java", "noca", "Screen.java")], check=True)
+                    os.path.join(HERE, "hand", "Hand.java"), os.path.join(HERE, "hand", "Shell.java"), os.path.join(HERE, "app", "src", "main", "java", "noca", "Screen.java")], check=True)
     subprocess.run([os.path.join(tools, bat("d8")), "--release", "--min-api", "26", "--lib", android, "--output", t,
                     *sorted(glob.glob(os.path.join(t, "noca", "*.class")))], check=True, env=dict(os.environ, PATH=java + os.pathsep + os.environ["PATH"]))
     out = os.path.join(sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(HERE), "hand.jar")

@@ -388,6 +388,12 @@ class App:
         doubt = set(said.split()) <= set(hinted.split()) if good else split_name(text, self.cfg["name"])[0]
         return "" if said and doubt and not write(self.fast, None, True) else text
 
+    def show_phone(self):
+        try:
+            skills.show_phone()
+        except ValueError:
+            self.voice.say("No phone is connected. Say: connect my phone.")
+
     def microphone(self):
         """Listen all the time, also while the app works or talks, and queue the clips of speech."""
         failed, way, silent, devices = 0, 0, set(), ()       # silent: the ways that gave no sound at all
@@ -1070,6 +1076,7 @@ class App:
             Item("Microphone off", mute, checked=lambda i: self.muted),
             Item("Type a command (Ctrl+Alt+J)", lambda: self.want_box.set()),
             Item("Only my voice", only_mine, checked=lambda i: self.only_me()),
+            Item("Show my phone", lambda: threading.Thread(target=self.show_phone, daemon=True).start()),
             Item("Start with Windows", autostart, checked=lambda i: os.path.exists(startup)),
             Item("Open today's log", open_log),
             Item("Save a problem report", lambda: threading.Thread(target=lambda: self.voice.say(self.make_report()), daemon=True).start()),

@@ -43,6 +43,8 @@ public final class Hand {
     static boolean mayTouch = true;             // some phones (Xiaomi) do not let a computer touch the screen without a further setting
     static Screen last = new Screen();
     static int width, height;
+    static int display = 0;                     // the screen it works on: 0 is the one the user sees
+    static Shell shell;
     static PrintStream out;
 
     public static void main(String[] a) throws Exception {
@@ -93,6 +95,7 @@ public final class Hand {
         } catch (Throwable e) {
             System.err.println("no context: " + whole(e));
         }
+        if (context != null) shell = new Shell(context);
         size();
         try {                                   // a finger that is taken away without having touched anything: only to see whether that is forbidden
             ui.injectInputEvent(touch(SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 0, 0), true);
@@ -104,7 +107,8 @@ public final class Hand {
     static void size() {
         Point p = new Point();
         if (context != null) {
-            Display d = context.getSystemService(DisplayManager.class).getDisplay(0);
+            Display d = context.getSystemService(DisplayManager.class).getDisplay(display);
+            if (d == null) throw new IllegalStateException("The second screen is gone.");
             d.getRealSize(p);
         }
         if (p.x == 0) {
@@ -146,13 +150,45 @@ public final class Hand {
             case "key": return key(q.getString("key"));
             case "apps": return apps();
             case "state": return state();
+            case "screen": return screen(q.getBoolean("own"));
+            case "clipboard":
+                if (q.has("text")) shell.clipboard(q.getString("text")); else r.put("text", shell.clipboard());
+                return r;
+            case "loud": shell.loud(); return r;
             default: throw new IllegalStateException("unknown: " + q.getString("do"));
         }
     }
 
+    /** own: from now on a second screen that nobody sees. Else back to the one the user sees, and what was open on the second one ends. */
+    static JSONObject screen(boolean own) throws Exception {
+        if (own && Build.VERSION.SDK_INT < 30) throw new IllegalStateException("This needs Android 11 or newer.");
+        if (own && display == 0) {
+            size();
+            display = shell.open(width, height, context.getResources().getDisplayMetrics().densityDpi);
+        } else if (!own && display != 0) {
+            display = 0;
+            shell.close();
+        }
+        last = new Screen();
+        size();
+        return new JSONObject().put("display", display).put("width", width).put("height", height);
+    }
+
+    static List<AccessibilityWindowInfo> windows() {
+        if (display == 0) return ui.getWindows();
+        List<AccessibilityWindowInfo> w = ui.getWindowsOnAllDisplays().get(display);
+        return w == null ? new ArrayList<>() : w;
+    }
+
+    static AccessibilityNodeInfo active() {
+        if (display == 0) return ui.getRootInActiveWindow();
+        for (AccessibilityWindowInfo w : windows()) if (w.isActive() || w.isFocused()) return w.getRoot();
+        return null;
+    }
+
     static JSONObject read() throws Exception {
         size();
-        last = Screen.read(ui.getWindows(), ui.getRootInActiveWindow(), width, height, "");
+        last = Screen.read(windows(), active(), width, height, "");
         JSONArray items = new JSONArray();
         for (Screen.Item i : last.items)
             items.put(new JSONArray().put(i.kind).put(i.name).put(i.value).put(i.box.left).put(i.box.top).put(i.box.right).put(i.box.bottom).put(i.secret));
@@ -170,7 +206,7 @@ public final class Hand {
     }
 
     static JSONObject shot(int high, int quality) throws Exception {
-        Bitmap b = ui.takeScreenshot();
+        Bitmap b = display == 0 ? ui.takeScreenshot() : shell.look();
         if (b == null) throw new IllegalStateException("The phone gives no picture of this screen.");
         if (b.getConfig() == Bitmap.Config.HARDWARE) b = b.copy(Bitmap.Config.ARGB_8888, false);
         int w = b.getWidth(), h = b.getHeight(), side = Math.max(w, h);
@@ -200,7 +236,16 @@ public final class Hand {
     static MotionEvent touch(long down, int what, float x, float y) {
         MotionEvent m = MotionEvent.obtain(down, SystemClock.uptimeMillis(), what, x, y, what == MotionEvent.ACTION_UP ? 0f : 1f, 1f, 0, 1f, 1f, 0, 0);
         m.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        return m;
+        return onto(m);
+    }
+
+    static <E extends android.view.InputEvent> E onto(E e) {
+        try {
+            Shell.onto(e, display);
+        } catch (ReflectiveOperationException x) {
+            throw new IllegalStateException("This phone does not let me touch a second screen.");
+        }
+        return e;
     }
 
     static void put(MotionEvent m) {
@@ -243,7 +288,7 @@ public final class Hand {
 
     static JSONObject scroll(int x, int y, String direction, int amount) throws Exception {
         AccessibilityNodeInfo part = null;
-        List<AccessibilityWindowInfo> all = new ArrayList<>(ui.getWindows());
+        List<AccessibilityWindowInfo> all = new ArrayList<>(windows());
         all.sort((a, b) -> b.getLayer() - a.getLayer());
         for (AccessibilityWindowInfo w : all)
             if (part == null && w.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) part = Screen.scrollable(w.getRoot(), x, y, 0);
@@ -272,7 +317,7 @@ public final class Hand {
 
     // ---- writing ----
     static AccessibilityNodeInfo field() {
-        return Screen.cursor(ui.getWindows(), ui.getRootInActiveWindow());
+        return Screen.cursor(windows(), active());
     }
 
     static JSONObject focus() throws Exception {
@@ -296,7 +341,7 @@ public final class Hand {
         }
         KeyEvent[] keys = mayTouch ? KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray()) : null;
         if (keys == null) throw new IllegalStateException("This field does not take the text.");
-        for (KeyEvent k : keys) ui.injectInputEvent(k, true);
+        for (KeyEvent k : keys) ui.injectInputEvent(onto(k), true);
         return new JSONObject().put("value", Screen.value(f, "Input"));
     }
 
@@ -313,6 +358,10 @@ public final class Hand {
             case "volume up": code = KeyEvent.KEYCODE_VOLUME_UP; break;
             case "volume down": code = KeyEvent.KEYCODE_VOLUME_DOWN; break;
             case "play": case "pause": code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; break;
+            case "answer call": code = KeyEvent.KEYCODE_CALL; break;
+            case "hang up": code = KeyEvent.KEYCODE_ENDCALL; break;
+            case "next": code = KeyEvent.KEYCODE_MEDIA_NEXT; break;
+            case "previous": code = KeyEvent.KEYCODE_MEDIA_PREVIOUS; break;
             case "wake": code = KeyEvent.KEYCODE_WAKEUP; break;
             case "tab": code = KeyEvent.KEYCODE_TAB; break;
             case "up": code = KeyEvent.KEYCODE_DPAD_UP; break;
@@ -340,7 +389,12 @@ public final class Hand {
                 Screen.write(f, "");
                 return new JSONObject();
             }
-            default: throw new IllegalStateException("The key " + key + " is not on a phone. There are: back, home, recents, notifications, quick settings, enter, backspace, ctrl+a, volume up, volume down, lock.");
+            default: throw new IllegalStateException("The key " + key + " is not on a phone. There are: back, home, recents, notifications, quick settings, enter, backspace, ctrl+a, volume up, volume down, play, next, previous, answer call, hang up, lock.");
+        }
+        if (display != 0 && global != 0) {      // those would act on the screen of the user
+            if (global != AccessibilityService.GLOBAL_ACTION_BACK) throw new IllegalStateException("On the second screen there is only: back, enter, backspace, ctrl+a. Use open_app to go somewhere else.");
+            global = 0;
+            code = KeyEvent.KEYCODE_BACK;
         }
         if (global != 0) {
             if (!ui.performGlobalAction(global)) throw new IllegalStateException("The phone did not do it.");
@@ -349,7 +403,7 @@ public final class Hand {
         long t = SystemClock.uptimeMillis();
         for (int act : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
             KeyEvent k = new KeyEvent(t, SystemClock.uptimeMillis(), act, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
-            if (!mayTouch || !ui.injectInputEvent(k, true)) throw new IllegalStateException(BLOCKED);
+            if (!mayTouch || !ui.injectInputEvent(onto(k), true)) throw new IllegalStateException(BLOCKED);
         }
         return new JSONObject();
     }

@@ -388,6 +388,9 @@ def find_named(there, name):
         pools = [items, there.elements(True)] if there.web else [items]     # what can be seen, then also what is further down and in lists
         exactly = lambda pool: [i for i in pool if i[1].lower() == want and i[0] in skills.CLICKABLE]
         hits = next((h for h in [exactly(p) for p in pools] + [skills.matching(p, name) for p in pools] if h), [])
+        buttons = [h for h in hits if h[0] != "Input"]
+        if there is my_phone and len({h[3] for h in buttons}) == 1:     # the button "Send message", not the field for it
+            return buttons[0], items
         if len({h[3] for h in hits}) == 1:
             return hits[0], items
         if hits or time.time() > end:
@@ -816,10 +819,12 @@ def work_behind(where: str = "browser"):
 
 
 @tool
-def use_phone(on: bool = True):
+def use_phone(on: bool = True, behind: bool = False):
     """Do the rest of this command on the user's Android phone: for "on my phone", "text ... from my phone", or an app that only the phone has.
     All other tools then work there: open_app with the name of the app, click_on, type_text (click the field first), scroll, read_window, do_steps, look.
     Keys there: back, home, recents, notifications, quick settings, enter, backspace, ctrl+a, volume up, volume down, lock. A right click is a long press.
+    behind=True: work on a second, invisible screen of the phone, so that the user can go on using it. Best whenever they only want the result (text somebody, look something
+    up, change a setting). behind=False when they want to see it on the phone (open, play, show), or if an app does not work there.
     The laptop stays free for the user. The next command starts on the laptop again. on=False: back to the laptop now."""
     began = signal()
     with lock:
@@ -833,23 +838,83 @@ def use_phone(on: bool = True):
         try:
             my_phone.start()
             my_phone.wake()
+            note = ""
+            try:
+                my_phone.go_behind(behind)
+            except ValueError as e:
+                note = f"It has no second screen ({e}), so this is the one the user sees."
+                my_phone.go_behind(False)
         except ValueError as e:
             place[:] = phone.Nowhere(str(e)), signal()[3]      # or the next steps would be done on the laptop
             raise
         place[:] = my_phone, signal()[3]
-        return view(True)
+        if behind and not my_phone.page.get("app"):
+            return "It is ready, and its second screen is still empty. Go on with open_app, phone_do or open_website."
+        out = view(True)
+        return out if not note else [note, *out] if isinstance(out, list) else f"{note}\n{out}"
+
+
+@tool
+def phone_do(what: str, name: str = "", number: str = "", text: str = "", time: str = ""):
+    """Short ways on the user's phone. After use_phone, `what` can be:
+    settings (name: display, dark theme, wifi, bluetooth, battery saver, sound, storage, location, apps, date and time, language, airplane mode, data usage, do not disturb, about phone, all),
+    or a form that is already filled in, where you check it and press the last button: contact (name, number), message (number, text), mail (number = address, name = subject, text),
+    call (number), event (name, time such as 2027-01-31 17:00, text). A number that you do not know is in the contacts of the phone.
+    These need no use_phone and disturb nobody: notifications (what the phone has to say), ring (find the phone: it rings until somebody taps it), show (the phone live in a window on the laptop, for the user),
+    copy (text, or if it is empty what was copied on the laptop, into the clipboard of the phone), paste (what was copied on the phone into the clipboard of the laptop)."""
+    if what in ("settings", "contact", "message", "mail", "call", "event"):
+        began = signal()
+        with lock:
+            check(began)
+            if away() is not my_phone:
+                raise ValueError("Call use_phone first.")
+            my_phone.form(what, name, number, text, time)
+            return view(True)
+    if what == "notifications":
+        all_ = my_phone.notifications()
+        return "\n".join(f"{app}{f', {ago} min ago' if ago is not None else ''}: {title}{': ' if title and words else ''}{words}" for app, title, words, ago in all_[:25]) or "There are none."
+    if what == "ring":
+        my_phone.ring()
+        return "It rings until somebody taps it."
+    if what == "show":
+        return skills.show_phone()
+    if what in ("copy", "paste"):
+        my_phone.start()
+        if what == "copy":
+            words = text or skills.clipboard()
+            if not words:
+                raise ValueError("Nothing is copied on the laptop.")
+            my_phone.ask("clipboard", text=words)
+            return "It is in the clipboard of the phone. A long press on a field there pastes it."
+        words = my_phone.ask("clipboard").get("text", "")
+        if not words:
+            return "Nothing is copied on the phone."
+        skills.clipboard(words)
+        return f"It is in the clipboard of the laptop ({len(words)} letters). Ctrl+V pastes it."
+    raise ValueError("what is one of: settings, contact, message, mail, call, event, notifications, ring, show, copy, paste.")
 
 
 @tool
 def set_up_phone(without_cable: bool = False) -> str:
-    """Connect the user's Android phone to this laptop, or say what is missing. For "connect my phone", and when use_phone says so.
-    without_cable=True: from now on over the Wi-Fi ("use my phone without the cable"); the cable must be plugged in for that once."""
+    """Connect the user's Android phone to this laptop, or say what is missing. For "connect my phone", and when use_phone says so. Without a cable it shows a code on the laptop,
+    which the phone scans; first tell the user in one sentence: on the phone open Developer options, Wireless debugging, and tap "Pair device with QR code".
+    without_cable=True: a phone that is on the cable now also over the Wi-Fi from now on."""
     if not phone.adb_path():
         answer = ask_user("Download adb from Google (8 MB)? It connects your phone to this laptop.")
         if not answer.startswith("User said YES"):
             return answer
         phone.get_adb()
-    my_phone.start()
+    try:
+        my_phone.start()
+    except ValueError as e:
+        if str(e) != phone.HELP["none"]:
+            raise
+        my_phone.pair()
+        my_phone.start()
+    if without_cable and my_phone.facts.get("sdk", 0) >= 30 and not phone.over_wifi(my_phone.serial):
+        my_phone.close()
+        my_phone.pair()
+        return "It works without the cable now, in this Wi-Fi, also after a restart, as long as Wireless debugging stays on in the phone."
     if without_cable:
         answer = ask_user("Let your phone accept this laptop over the Wi-Fi, until the phone restarts?")
         return my_phone.without_cable() if answer.startswith("User said YES") else answer

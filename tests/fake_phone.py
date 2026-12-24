@@ -5,7 +5,7 @@ from PIL import Image
 W, H = 1080, 2400
 here, chat, saver, did, off = "home", "", False, [], False
 APPS = [["Chat", "org.chat", ".Main"], ["Settings", "com.android.settings", ".Settings"], ["PhonePe", "com.phonepe.app", ".Main"], ["Bitwarden", "com.x8bit.bitwarden", ".Main"], ["Camera", "org.camera", ".Main"], ["Diary", "org.diary", ".Main"]]
-cursor = None
+cursor, clip = None, [""]
 
 
 def items():
@@ -67,6 +67,18 @@ def act(q):
         return {"apps": APPS}
     if do == "state":
         return {"on": True, "locked": off, "battery": 82}
+    if do == "screen":
+        did.append(f"screen {q['own']}")
+        if q["own"]:
+            here = ""
+        elif not here:
+            here = "home"
+        return {"display": 7 if q["own"] else 0, "width": W, "height": H}
+    if do == "clipboard":
+        if "text" in q:
+            clip[0] = q["text"]
+            return {}
+        return {"text": clip[0]}
     if do == "test open":                # what `adb shell cmd activity start-activity` does on a real one
         here, cursor = q["app"], None
         return {}

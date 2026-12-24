@@ -1,12 +1,12 @@
 """What the assistant can do without the mouse: files, reminders, memory, sound and power, and reading a window's own text.
 Faster and more exact than clicking. hands.py offers these to Claude; app.py uses some of them directly."""
-import ctypes, datetime, difflib, html, json, os, re, subprocess, threading, time, uuid, zipfile
+import ctypes, datetime, difflib, html, json, os, re, subprocess, sys, threading, time, uuid, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REMINDERS, MEMORY, PLAN = os.path.join(HERE, "reminders"), os.path.join(HERE, "memory.txt"), os.path.join(HERE, "task.json")
 SHORTCUTS, SHOW, ROUTINES = os.path.join(HERE, "shortcuts.json"), os.path.join(HERE, "show.json"), os.path.join(HERE, "routines.json")
 # The actions that answer with a picture. If a message holds several, only the last one of these sends it.
-WITH_PICTURE = {"look", "wait", "click", "type_text", "press_keys", "scroll", "drag", "click_on", "do_steps", "open_app", "open_file", "open_website", "work_behind", "use_phone"}
+WITH_PICTURE = {"look", "wait", "click", "type_text", "press_keys", "scroll", "drag", "click_on", "do_steps", "open_app", "open_file", "open_website", "work_behind", "use_phone", "phone_do"}
 HIDE = subprocess.CREATE_NO_WINDOW
 
 
@@ -584,6 +584,28 @@ def number(word):
     return float(word) if re.fullmatch(r"\d+(\.\d+)?", word) else NUMBERS.get(word)
 
 
+def clipboard(words=None):
+    """What was copied on this laptop, or put something there."""
+    run = lambda c, **k: subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::InputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8;" + c], capture_output=True, timeout=15, creationflags=0x08000000, **k)
+    if words is None:
+        return run("Get-Clipboard -Raw").stdout.decode("utf-8", "replace").rstrip("\r\n")
+    run("Set-Clipboard -Value ([Console]::In.ReadToEnd())", input=words.encode())
+
+
+mirror = [None]
+
+
+def show_phone():
+    """The phone live in a window of its own, for the user."""
+    import phone
+    if mirror[0] and mirror[0].poll() is None:
+        return "The window with the phone is open already."
+    phone.Phone().find()                # says what is missing
+    exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    mirror[0] = subprocess.Popen([exe if os.path.exists(exe) else sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mirror.py")], creationflags=0x08000000)
+    return "Here is your phone."
+
+
 def quick(text):
     """Do a plain everyday command at once. Returns what to say, or None if Claude should handle it."""
     t = re.sub(r"[^\w\s.%:']", " ", text.lower())
@@ -609,6 +631,15 @@ def quick(text):
     if re.fullmatch(r"(next song|next track|skip this song|skip the song|play the next song)", t):
         press(KEYS["next track"])
         return "Next one."
+    if re.fullmatch(r"(show|mirror|open)( me)? my phone( screen| here| live| on the (laptop|screen))*|show( me)? the screen of my phone", t) or re.fullmatch(r"(find|ring|call) my phone|where( is|'s) my phone|make my phone ring|let my phone ring", t):
+        import phone
+        try:
+            if t.startswith(("show", "mirror", "open")):
+                return show_phone()
+            phone.Phone().ring()
+            return "It is ringing."
+        except ValueError:
+            return None                 # it is not connected: then Claude helps
     m = re.fullmatch(r"(?:set |start )?(?:a |the )?timer (?:for |of )?(half an|[\w.]+) (second|minute|hour)s?|(?:set |start )?(?:a )?([\w.]+) (second|minute|hour) timer", t)
     if m:
         n, unit = number(m[1] or m[3]), m[2] or m[4]

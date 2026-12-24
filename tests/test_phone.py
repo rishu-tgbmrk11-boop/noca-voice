@@ -129,6 +129,61 @@ did()
 r = [run(h.open_app, "Chat"), run(h.click_on, ["Send"]), run(h.type_text, "x"), run(h.press_keys, ["enter"]), run(h.click, 5, 5), run(h.look), run(h.open_website, "https://example.org")]
 check("what was meant for the phone does not happen on the laptop", all("the phone is not ready" in x for x in r) and did() == [], r)
 P.wake = real
+
+# its own screen on the phone, which the user does not see
+open_there, moves, real_adb = [], [], P.adb
+def adb(*a, **k):
+    if a[1:] and a[1].startswith("cmd activity stack list"):
+        return "\n".join(f"RootTask id={n} bounds=[0,0][1080,2400] displayId={screen} userId=0\n  taskId={n}: {app}/.Main bounds=[0,0][1080,2400] userId=0 visible={'true' if seen else 'false'} topActivity=x" for n, screen, app, seen in open_there)
+    if a[1:] and "move-stack" in a[1]:
+        moves.append(a[1].split()[-2:])
+        open_there[:] = [(n, int(moves[-1][1]) if n == int(moves[-1][0]) else s, app, seen) for n, s, app, seen in open_there]
+    return ""
+P.adb, started = adb, P.shell
+def starts(*w):
+    open_there.append((90 + len(open_there), P.behind if "--display" in w else 0, w[w.index("-n") + 1].split("/")[0] if "-n" in w else "org.chat", True))
+    return started(*w)
+P.shell = starts
+command()
+did()
+r = run(h.use_phone, behind=True)
+check("it can work on a screen of its own", "second screen is still empty" in r and "screen True" in did(), r)
+open_there[:] = [(1, 0, "launcher", True), (2, 0, "org.chat", False)]
+r = run(h.open_app, "Chat")
+check("an app that is open already is moved there first, so it never comes up in front of the user", moves[:1] == [["2", "7"]] and "second screen" in r, (moves, r))
+check("there, too, sending needs a yes", "REFUSED" in run(h.click_on, ["send"]), "")
+open_there[:] = [(1, 0, "com.android.settings", True)]
+r = run(h.open_app, "Settings")
+check("an app that the user has open is left alone", "The user has this app open" in r, r)
+lost = P.shell
+P.shell = lambda *w: open_there.append((55, 0, "org.chat", True))      # an app that ignores where it was started
+open_there[:], moves[:] = [(1, 0, "launcher", True)], []
+P.launch_app("org.chat", "-n", "org.chat/.Main")
+check("one that comes up in front of the user is taken away at once", moves == [["55", "7"]], moves)
+P.shell = lost
+r = run(h.phone_do, "message", text="hi")
+check("a message needs a number", "number is missing" in r, r)
+r = run(h.phone_do, "dance")
+check("only what is there", "what is one of" in r, r)
+h.skills.clipboard, kept = (lambda w=None: kept.append(w) if w else "from the laptop"), []
+r = run(h.phone_do, "copy"), P.ask("clipboard")["text"], run(h.phone_do, "paste")
+check("the clipboard goes both ways, and the AI does not read it", r[1] == "from the laptop" and kept == ["from the laptop"] and "from the laptop" not in r[2], r)
+note = lambda app, title, words, more="": f"""NotificationRecord(0x1: pkg={app} user=UserHandle{{0}} id=1 key=0|{app}|1: Notification(channel=x flags={more} color=0))\r
+      mCreationTimeMs=1000\r
+      extras={{\r
+                android.title=String ({title})\r
+                android.reduced.images=Boolean (true)\r
+                android.text=String ({words})\r
+      }}\r
+"""
+P.adb = lambda *a, **k: "".join([note("org.chat", "Dad", "Are you (both) coming?"), note("org.chat", "Shop", "Your OTP is 482913"), note("com.phonepe.app", "PhonePe", "You got 500"), note("org.diary", "Diary", "SECRET"), note("org.chat", "2 new", "x", "GROUP_SUMMARY")])
+r = run(h.phone_do, "notifications")
+check("it reads the notifications aloud, without codes, money and hidden apps", "Dad: Are you (both) coming?" in r and "482913" not in r and "hidden code" in r and "500" not in r and "SECRET" not in r and "2 new" not in r, r)
+P.adb, P.shell = real_adb, started
+command()
+r = run(h.use_phone)
+check("and back to the screen of the user", "second screen" not in r and not P.behind, r)
+command()
 P.p.kill(); P.p.wait(); command()
 check("a lost connection is said, and then it connects again", "REFUSED" not in run(h.use_phone) or "REFUSED" not in run(h.use_phone))
 s = phone.Phone()
@@ -144,6 +199,17 @@ check("a cable comes first", s.serial == "ABC", s.serial)
 s.adb = lambda *a, **k: "List of devices attached\nadb-1a2b-Xy (2)._adb-tls-connect._tcp\tdevice"
 s.find(); s.start = lambda: None
 check("a phone linked by Android's own wireless debugging", s.serial.startswith("adb-1a2b-Xy (2)") and "already works without" in s.without_cable(), s.serial)
+said, told = iter(["", "", "{0}\t_adb-tls-pairing._tcp\t192.168.1.9:4711"]), []
+s = phone.Phone()
+class Window:
+    def __init__(self, a, **k): told.append(a[-1])
+    poll = kill = lambda self: None
+real_open, phone.subprocess.Popen = phone.subprocess.Popen, Window
+s.adb = lambda *a, **k: next(said).format(told[0].split(";")[1][2:]) if a[:2] == ("mdns", "services") else told.append(a) or "Successfully paired to x" if a[0] == "pair" else "List of devices attached\nadb-77-x._adb-tls-connect._tcp\tdevice"
+phone.time.sleep, real_sleep = (lambda t: None), phone.time.sleep
+s.pair()
+phone.subprocess.Popen, phone.time.sleep = real_open, real_sleep
+check("a phone that scans the code is linked", told[0].startswith("WIFI:T:ADB;S:noca-") and told[1] == ("pair", "192.168.1.9:4711", told[0].split("P:")[1].rstrip(";")) and s.serial.startswith("adb-77"), told)
 quoted = []
 s.adb = lambda *a, **k: quoted.append(a) or ""
 s.shell("am", "x'; reboot; '")
