@@ -919,7 +919,8 @@ def phone_do(what: str, name: str = "", number: str = "", text: str = "", time: 
 def set_up_phone(without_cable: bool = False) -> str:
     """Connect the user's Android phone to this laptop, or say what is missing. For "connect my phone", and when use_phone says so. Without a cable it shows a code on the laptop,
     which the phone scans; first tell the user in one sentence: on the phone open Developer options, Wireless debugging, and tap "Pair device with QR code".
-    without_cable=True: a phone that is on the cable now also over the Wi-Fi from now on."""
+    without_cable=True: a phone that is on the cable now also over the Wi-Fi from now on; or, if it is in the Wi-Fi already and Wireless debugging keeps switching itself off,
+    a second way in that does not need it, until the phone restarts."""
     if not phone.adb_path():
         answer = ask_user("Download adb from Google (8 MB)? It connects your phone to this laptop.")
         if not answer.startswith("User said YES"):
@@ -937,7 +938,9 @@ def set_up_phone(without_cable: bool = False) -> str:
         my_phone.pair()
         return "It works without the cable now, in this Wi-Fi, also after a restart, as long as Wireless debugging stays on in the phone."
     if without_cable:
-        answer = ask_user("Let your phone accept this laptop over the Wi-Fi, until the phone restarts?")
+        if my_phone.serial.endswith(":5555"):
+            return my_phone.without_cable()
+        answer = ask_user("Let your phone accept this laptop over the Wi-Fi, until the phone restarts? This line is not encrypted, so only for your Wi-Fi at home.")
         return my_phone.without_cable() if answer.startswith("User said YES") else answer
     note = "" if my_phone.facts["touch"] else (" It does not let a computer touch its screen, so only things with a name can be pressed. If the user wants more: developer options, "
                                               "USB debugging (Security settings), then connect it again.")

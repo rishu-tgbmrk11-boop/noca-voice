@@ -244,7 +244,17 @@ s.find()
 check("a cable comes first", s.serial == "ABC", s.serial)
 s.adb = lambda *a, **k: "List of devices attached\nadb-1a2b-Xy (2)._adb-tls-connect._tcp\tdevice"
 s.find(); s.start = lambda: None
-check("a phone linked by Android's own wireless debugging", s.serial.startswith("adb-1a2b-Xy (2)") and "already works without" in s.without_cable(), s.serial)
+check("a phone linked by Android's own wireless debugging", s.serial.startswith("adb-1a2b-Xy (2)"), s.serial)
+phone.json.dump({"linked": True, "last": "192.168.1.7:41234"}, open(phone.KNOWN, "w")); done = []
+s.adb = lambda *a, **k: done.append(a) or ("connected to 192.168.1.7:5555" if a[0] == "connect" else "")
+r = s.without_cable()
+check("a second way in, for when Wireless debugging switches itself off", ("tcpip", "5555") in done and ("connect", "192.168.1.7:5555") in done and phone.json.load(open(phone.KNOWN)) == {"linked": True, "last": "192.168.1.7:41234", "at": "192.168.1.7:5555"}, (r, done))
+s.serial = "192.168.1.7:5555"
+check("it is not opened twice", "already works" in s.without_cable())
+s.adb = lambda *a, **k: "List\nadb-1a2b-Xy\t_adb-tls-connect._tcp\t192.168.1.20:41999" if a[0] == "mdns" else "List of devices attached\nadb-1a2b-Xy._adb-tls-connect._tcp\tdevice"
+s.find()
+check("and follows the phone to a new address", phone.json.load(open(phone.KNOWN))["at"] == "192.168.1.20:5555")
+phone.json.dump({"linked": True}, open(phone.KNOWN, "w"))
 def failed(p, *a):
     try:
         p.find(*a)

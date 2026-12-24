@@ -140,6 +140,8 @@ class Phone:
                     port, ip = re.search(r"^(\d{4,5})\s*$", said, re.M), re.search(r"inet (\d+\.\d+\.\d+\.\d+)", said)
                     last = f"{ip[1]}:{port[1]}" if port and ip else None
                 now = {**known, "linked": True, **({"last": last} if last else {})}
+                if last and at:                                 # the router gave the phone another address
+                    now["at"] = last.split(":")[0] + ":5555"
                 if now != known:
                     json.dump(now, open(KNOWN, "w"))
 
@@ -589,11 +591,15 @@ class Phone:
         return f"{f['maker']} {f['model']}, Android {f['android']}, battery {s['battery']} percent, connected by {'Wi-Fi' if over_wifi(self.serial) else 'cable'}"
 
     def without_cable(self):
-        """From now on over the Wi-Fi. The phone then listens in the network until it restarts, but only answers computers that it knows."""
+        """From now on over the Wi-Fi, also when Wireless debugging switches itself off. The phone then listens in the network until it restarts, but only answers computers that it knows.
+        Needs USB debugging to be on. What goes over this line is not encrypted, so it is for the Wi-Fi at home."""
         self.start()
-        if over_wifi(self.serial):
+        if self.serial.endswith(":5555"):
             return "It already works without the cable."
-        at = re.search(r"\bsrc (\d+\.\d+\.\d+\.\d+)", self.adb("shell", "ip route get 1.1.1.1 2>/dev/null; ip route")) or re.search(r"inet (\d+\.\d+\.\d+\.\d+)", self.adb("shell", "ip -f inet addr show wlan0"))
+        known = {}
+        with contextlib.suppress(OSError, ValueError):
+            known = json.load(open(KNOWN))
+        at = re.search(r"^(\d+\.\d+\.\d+\.\d+):", known.get("last", "") if over_wifi(self.serial) else "") or re.search(r"\bsrc (\d+\.\d+\.\d+\.\d+)", self.adb("shell", "ip route get 1.1.1.1 2>/dev/null; ip route")) or re.search(r"inet (\d+\.\d+\.\d+\.\d+)", self.adb("shell", "ip -f inet addr show wlan0"))
         if not at:
             raise ValueError("The phone is not in a Wi-Fi. Ask the user to connect it to the same Wi-Fi as this laptop.")
         self.close()
@@ -602,8 +608,8 @@ class Phone:
         for _ in range(6):
             time.sleep(1)
             if "connected to" in self.adb("connect", at, seconds=8):
-                json.dump({"at": at}, open(KNOWN, "w"))         # and no longer by the code
-                return "It works without the cable now, in this Wi-Fi, until the phone is restarted. Then the cable is needed once more."
+                json.dump({**known, "at": at}, open(KNOWN, "w"))
+                return "It works without the cable now, in this Wi-Fi, until the phone is restarted. Then this has to be done once more."
         raise ValueError("The laptop does not reach the phone over the Wi-Fi. Both must be in the same one, and some guest networks do not allow it. The cable still works.")
 
     # ---- files ----
