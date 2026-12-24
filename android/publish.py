@@ -26,12 +26,13 @@ def main():
     java = os.path.join(os.environ["JAVA_HOME"], "bin", "java" + EXE)
     signer = [java, "-jar", os.path.join(tools, "lib", "apksigner.jar")]
     gradle = shutil.which("gradle") or os.path.join(HERE, "gradlew" + (".bat" if os.name == "nt" else ""))
-    run(gradle, "--console=plain", "-q", ":app:assembleRelease", cwd=HERE)
+    if "--built" not in sys.argv:                           # --built: take the one that is there
+        run(gradle, "--console=plain", "-q", ":app:assembleRelease", cwd=HERE)
     out = os.path.join(HERE, "app", "build", "outputs", "apk", "release")
     apk = os.path.join(out, "noca-voice.apk")
     run(os.path.join(tools, "zipalign" + EXE), "-f", "-p", "4", os.path.join(out, "app-release-unsigned.apk"), apk)
     old = os.environ.get("NOCA_KEY_BEFORE")                 # made with "apksigner rotate". Leave it in: somebody may still have a version from before
-    run(*signer, "sign", *(["--lineage", old, "--rotation-min-sdk-version", "28"] if old else []), "--ks", key, "--ks-pass", "file:" + word, apk)
+    run(*signer, "sign", *(["--lineage", old, "--rotation-min-sdk-version", "28", "--v1-signing-enabled", "false", "--v2-signing-enabled", "false"] if old else []), "--ks", key, "--ks-pass", "file:" + word, apk)
     print(run(*signer, "verify", "--print-certs", apk).splitlines()[1])
     about = run(os.path.join(tools, "aapt2" + EXE), "dump", "badging", apk)
     code, name = re.search(r"versionCode='(\d+)' versionName='([^']+)'", about).groups()

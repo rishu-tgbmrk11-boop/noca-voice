@@ -224,6 +224,10 @@ def start():
     asks = [said(q["messages"]) for q in ai.asked[-4:]]
     check("the plan and the command stand below every screen", "COMMAND: open the settings, then" in asks[1] and "NOW: open Settings | 2 open Battery" in asks[1], asks[1][-300:])
     check("it has to check its work before it says that it is done", "CHECK, before you tell the user" in asks[2] and "Now it is done." in answer(), (asks[2][:200], answer()))
+    P.adb("shell", "am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/raw_contact")       # a new phone first asks about an account here
+    if "add an account" in until("Create", seconds=4):
+        tap("CANCEL")
+        P.keys(["back"])
     ai.steps = [use(("open_settings", {"page": "display"})), use(("fill_form", {"kind": "contact", "name": "Form Test", "number": "5550199"})), use(("phone", {"do": "about"}), ("open_settings", {"page": "no such page"})), use(("press_key", {"key": "home"})), text("Seen.")]
     command("try the short ways")
     r = results()
