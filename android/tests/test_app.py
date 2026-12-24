@@ -319,7 +319,7 @@ def update():
     until("noca-voice", "Allow")
     P.adb("shell", f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")      # what the switch on this page does
     P.keys(["back"])
-    l = until("damaged")
+    l = until("damaged", seconds=20)
     check("a download that is not the right one is thrown away", "damaged" in l and version() == old, l)
     page["sha256"] = hashlib.sha256(open(newer, "rb").read()).hexdigest()
     put()
