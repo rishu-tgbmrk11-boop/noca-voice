@@ -1,19 +1,21 @@
-"""A QR code (version 4, up to 62 letters) without any library, and the small window that shows it while a phone is being connected."""
+"""A QR code (up to 106 letters) without any library, and the small window that shows it while a phone is being connected."""
 import sys
 
-N = 33
+KINDS = {4: (2, 32, 18), 5: (2, 43, 24), 6: (4, 27, 16)}        # version: blocks, words in each, words of help for each. Level M
 
 
 def matrix(text, mask=None):
     data = text.encode()
-    if len(data) > 62:
+    version = next((v for v, (blocks, each, _) in KINDS.items() if len(data) <= blocks * each - 2), None)
+    if not version:
         raise ValueError("too long")
+    (blocks, each, extra), N = KINDS[version], 17 + 4 * version
     bits = "0100" + f"{len(data):08b}" + "".join(f"{b:08b}" for b in data)
-    bits += "0000"[:512 - len(bits)]
+    bits += "0000"[:blocks * each * 8 - len(bits)]
     bits += "0" * (-len(bits) % 8)
     words = [int(bits[i:i + 8], 2) for i in range(0, len(bits), 8)]
-    words += [0xEC, 0x11] * 32
-    words = words[:64]
+    words += [0xEC, 0x11] * 60
+    words = words[:blocks * each]
     exp, log = [1] * 512, [0] * 256
     for i in range(1, 512):                     # counting in the field that QR codes use
         v = exp[i - 1] << 1
@@ -21,10 +23,10 @@ def matrix(text, mask=None):
     for i in range(255):
         log[exp[i]] = i
     gen = [1]
-    for i in range(18):                         # 18 words of help for each half, so that it can be read when a part is dirty
+    for i in range(extra):                      # words of help for each block, so that it can be read when a part is dirty
         gen = [(a if a else 0) ^ (exp[log[b] + i] if b else 0) for a, b in zip(gen + [0], [0] + gen)]
     def help_for(block):
-        rest = block + [0] * 18
+        rest = block + [0] * extra
         for i in range(len(block)):
             now = rest[i]
             if now:
@@ -32,8 +34,8 @@ def matrix(text, mask=None):
                     if g:
                         rest[i + j] ^= exp[log[g] + log[now]]
         return rest[len(block):]
-    a, b = words[:32], words[32:]
-    stream = [w for p in zip(a, b) for w in p] + [w for p in zip(help_for(a), help_for(b)) for w in p]
+    parts = [words[i * each:(i + 1) * each] for i in range(blocks)]
+    stream = [w for p in zip(*parts) for w in p] + [w for p in zip(*map(help_for, parts)) for w in p]
     stream = "".join(f"{w:08b}" for w in stream) + "0" * 7
     m, fixed = [[0] * N for _ in range(N)], [[False] * N for _ in range(N)]
     def put(y, x, v):
@@ -45,7 +47,7 @@ def matrix(text, mask=None):
                 put(top + y, left + x, 0 <= y <= 6 and 0 <= x <= 6 and (y in (0, 6) or x in (0, 6) or 2 <= y <= 4 and 2 <= x <= 4))
     for y in range(-2, 3):
         for x in range(-2, 3):
-            put(26 + y, 26 + x, max(abs(y), abs(x)) != 1)
+            put(N - 7 + y, N - 7 + x, max(abs(y), abs(x)) != 1)
     for i in range(8, N - 8):
         put(6, i, i % 2 == 0)
         put(i, 6, i % 2 == 0)
@@ -90,6 +92,18 @@ def matrix(text, mask=None):
     return masked(mask) if mask is not None else min((masked(k) for k in range(8)), key=ugly)
 
 
+def draw(parent, text, size=9):
+    """The code on a canvas, with the white edge that cameras need."""
+    import tkinter as tk
+    rows = matrix(text)
+    c = tk.Canvas(parent, width=(len(rows) + 8) * size, height=(len(rows) + 8) * size, bg="white", highlightthickness=0)
+    for y, row in enumerate(rows):
+        for x, v in enumerate(row):
+            if v:
+                c.create_rectangle((x + 4) * size, (y + 4) * size, (x + 5) * size, (y + 5) * size, fill="black", width=0)
+    return c
+
+
 def window(text):
     import tkinter as tk
     root = tk.Tk()
@@ -97,13 +111,7 @@ def window(text):
     root.configure(bg="white", padx=34, pady=26)
     root.attributes("-topmost", True)
     tk.Label(root, text="Scan this with your phone", font=("Segoe UI", 20, "bold"), bg="white", fg="#1d0d09").pack()
-    size = 9
-    c = tk.Canvas(root, width=(N + 8) * size, height=(N + 8) * size, bg="white", highlightthickness=0)
-    for y, row in enumerate(matrix(text)):
-        for x, v in enumerate(row):
-            if v:
-                c.create_rectangle((x + 4) * size, (y + 4) * size, (x + 5) * size, (y + 5) * size, fill="black", width=0)
-    c.pack()
+    draw(root, text).pack()
     tk.Label(root, justify="left", font=("Segoe UI", 12), bg="white", fg="#1d0d09", text="On the phone, in the same Wi-Fi as this laptop:\n1. Settings, Developer options (on Xiaomi under Additional settings)\n2. Switch on Wireless debugging, and tap these words\n3. Tap \"Pair device with QR code\"").pack(pady=(4, 0))
     root.after(180_000, root.destroy)
     root.mainloop()

@@ -24,11 +24,11 @@ def until(true, seconds=3):
 
 
 class Voice:
-    text, hushed = "", False
+    text, hushed, silent = "", False, False
     class speaker:
         close = staticmethod(lambda: None)
     def __init__(self): self.said = []
-    def say(self, t, part=False): self.said.append(t.strip()) if t.strip() else None
+    def say(self, t, part=False): self.said.append(t.strip()) if t.strip() and not self.silent else None
     def hush(self): pass
     def talking(self): return False
 
@@ -68,6 +68,7 @@ def new(state=app.AWAKE, near=0.15):
     a.me, a.lesson, a.told_stranger, a.taken, a.mouse = Me(), None, 0, False, takeover.TakeOver()
     a.save = lambda k, v: a.cfg.update({k: v})
     a.quiet_since, a.patience, a.starting, a.server, a.turn = time.time(), 20, threading.Lock(), None, threading.Lock()
+    a.remote = app.remote.Remote(a)
     return a
 
 
@@ -406,6 +407,37 @@ def started_with(**settings):
         core.subprocess.Popen = real
     return seen[2:seen.index("--tools")]
 
+
+# ---- commands from the phone ----
+app.remote.KNOWN = os.path.join(tempfile.mkdtemp(), "phones.bin")
+link, sent = {"up_topic": "x", "m": 0}, []
+def far(state=app.ASLEEP, answer="Sent to Meera."):
+    a = new(state); a.agent.answer, a.remote.locked, a.remote.links = answer, lambda: False, [link]
+    a.remote.send = lambda l, what: sent.append(what) or True
+    sent.clear()
+    return a
+a = far(); a.remote.do(link, 7, "say", {"text": "mail Meera"}); until(lambda: sent)
+same("a command from the phone: done without a word, answered on the phone, and asleep again", (a.agent.ran, a.voice.said, sent, a.state, a.voice.silent), (["mail Meera"], [], [{"of": 7, "say": "Sent to Meera.", "done": True}], app.ASLEEP, False))
+a = far(app.AWAKE, "Okay. SLEEP"); a.remote.do(link, 8, "say", {"text": "go to sleep"}); until(lambda: sent)
+same("signals of Claude are not shown", sent, [{"of": 8, "say": "Okay.", "done": True}])
+a = far(answer="IGNORE"); a.remote.do(link, 9, "say", {"text": "hmm"}); until(lambda: sent)
+same("also a command that makes no sense gets an answer", "did not sound like a command" in sent[0]["say"], True)
+a = far(); a.agent.run = lambda c: 1 / 0; a.remote.do(link, 10, "say", {"text": "x"}); until(lambda: sent)
+same("an error is told, too", ("Something went wrong" in sent[0]["say"], a.remote.now, a.voice.silent), (True, None, False))
+a = far(app.AWAKE); hear(a, "Jarvis, open Paint")
+same("a spoken command sends nothing to the phone, and is answered aloud", (sent, a.voice.said), ([], ["Sent to Meera."]))
+a = far(app.AWAKE); made = []; a.remote.pair = lambda: made.append(1) or {"text": "https://x/link#AAAA"}
+import phone
+phone.Phone.find = lambda self, patience=5: (_ for _ in ()).throw(ValueError("none"))
+for said in ("Jarvis, let my phone control this laptop.", "I want to control my laptop from my phone", "link my phone app", "use my phone as a remote control"):
+    a.state = app.AWAKE; hear(a, said)
+same("it shows the code when asked to", (len(made), a.agent.ran), (4, []))
+hear(a, "connect my phone")
+same("connecting the phone the other way round is something else", (len(made), a.agent.ran), (4, ["connect my phone"]))
+a = far(); a.remote.pair = lambda: made.append(1); a.remote.do(link, 11, "say", {"text": "let my phone control this laptop"}); until(lambda: sent)
+same("a phone cannot let another phone in", len(made), 4)
+a = far(app.AWAKE); a.remote.links = [link]; hear(a, "forget my phone")
+same("forgetting the phones", (a.remote.links, a.voice.said), ([], ["No phone can give me commands any more."]))
 
 same("the model and how long it may think are passed on", started_with(effort="medium"), ["--model", "claude-opus-5-6", "--effort", "medium"])
 same("without a setting the model decides", started_with(), ["--model", "claude-opus-5-6"])

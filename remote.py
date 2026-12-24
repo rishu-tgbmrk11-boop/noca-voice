@@ -1,0 +1,399 @@
+"""Commands for this laptop from the user's own phone, from anywhere.
+
+Neither side opens a door. Both only call out to a relay (ntfy, and it can be one's own) and leave messages there which only the other one can open:
+- Linking: the laptop shows a code with a secret in it. The phone answers under that secret, both agree on new keys (P-256), show the same six digits,
+  and the user confirms on the laptop. A photo of the code is worth nothing afterwards.
+- Every message is locked with AES-256-GCM, numbered and dated. What was changed, repeated or held back on the way is thrown away.
+- The relay sees that something is sent, when and how much, but not what.
+The rules are those of a spoken command: sending, paying and deleting need a yes, which then comes from the phone."""
+import base64, ctypes, hashlib, io, ipaddress, json, os, platform, re, secrets, struct, threading, time, urllib.parse
+import httpx
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+import brain
+from core import HERE, log
+
+RELAY = "https://ntfy.sh"
+PAGE = "https://rishu-tgbmrk11-boop.github.io/noca-voice/link#"     # what stands after the # never leaves the phone
+KNOWN = os.path.join(HERE, "creds", "phones.bin")
+APP = "io.github.rishu_tgbmrk11_boop.nocavoice"
+LATE = 120              # a command that took longer than this on the way is not carried out any more
+LONGEST = 2400          # the relay takes 4096 bytes, and locking makes it a third longer
+
+
+def b64(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def unb64(text):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        raise ValueError("not a message")
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def grow(secret, salt, name, size=32):
+    return HKDF(hashes.SHA256(), size, salt, b"noca-voice " + name).derive(secret)
+
+
+def lines(secret, salt):
+    """Both directions: where the messages lie, and the key for them."""
+    return {f"{way}_{what}": "nv" + grow(secret, salt, f"{way} topic".encode(), 15).hex() if what == "topic" else b64(grow(secret, salt, f"{way} key".encode()))
+            for way in ("up", "down") for what in ("topic", "key")}
+
+
+def seal(key, way, data):
+    nonce = secrets.token_bytes(12)
+    return nonce + AESGCM(unb64(key)).encrypt(nonce, data, way)
+
+
+def unseal(key, way, data):
+    """What is in it, or ValueError if it was not locked with this key for this purpose."""
+    try:
+        return AESGCM(unb64(key)).decrypt(data[:12], data[12:], way)
+    except InvalidTag:
+        raise ValueError("locked by somebody else")
+
+
+def digits(shared, salt):
+    n = int.from_bytes(grow(shared, salt, b"digits", 8), "big") % 1_000_000
+    return f"{n // 1000:03d} {n % 1000:03d}"
+
+
+def short(text, most):
+    """Not more than so many bytes, and no half letter at the end."""
+    data = text.encode()
+    return text if len(data) <= most else data[:most - 3].decode("utf-8", "ignore") + "..."
+
+
+class Relay:
+    """The post box between the two. It is not trusted with anything."""
+    def __init__(self, base=RELAY):
+        u = urllib.parse.urlsplit(base)
+        if u.scheme != "https" and not (u.scheme == "http" and near(u.hostname)):
+            raise ValueError("The relay needs an https address.")
+        self.base = base.rstrip("/")
+        self.http = httpx.Client(timeout=15, follow_redirects=False)
+
+    def leave(self, topic, text, keep=True):
+        """keep: it waits there for some hours, for a phone that has no connection right now."""
+        self.sent(self.http.post(f"{self.base}/{topic}", content=text, headers={"Firebase": "no", **({} if keep else {"Cache": "no"})}))
+
+    def leave_file(self, topic, data):
+        self.sent(self.http.put(f"{self.base}/{topic}", content=data, headers={"Filename": "p", "Firebase": "no"}, timeout=60))
+
+    @staticmethod
+    def sent(r):
+        if r.status_code == 429:
+            raise ValueError("The relay takes no more messages for now: its limit is used up.")
+        r.raise_for_status()
+
+    def read(self, topic, since=None):
+        """Every message as it comes. None now and then, when there is nothing new. Ends when the connection does."""
+        with self.http.stream("GET", f"{self.base}/{topic}/json", params={"since": since} if since else None, timeout=httpx.Timeout(15, read=60)) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                try:
+                    m = json.loads(line)
+                except ValueError:
+                    continue
+                yield m if isinstance(m, dict) and m.get("event") == "message" else None
+
+
+def near(host):
+    """An address at home."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return False
+
+
+def screen_locked():
+    """While Windows shows its lock screen, nothing can be seen or clicked."""
+    u = ctypes.windll.user32
+    u.OpenInputDesktop.restype = ctypes.c_void_p
+    desk = u.OpenInputDesktop(0, False, 1)
+    if not desk:
+        return True
+    try:
+        name = ctypes.create_unicode_buffer(64)
+        u.GetUserObjectInformationW(ctypes.c_void_p(desk), 2, name, 128, None)
+        return name.value.lower() != "default"
+    finally:
+        u.CloseDesktop(ctypes.c_void_p(desk))
+
+
+class Remote:
+    LOCKED = "Your laptop is locked. I can only work on it while it is unlocked."
+
+    def __init__(self, app, relay=None):
+        self.app, self.base = app, relay or RELAY
+        self.links, self.linking, self.now = [], None, None     # now: the command from a phone that is being carried out
+        self.lock, self.turn, self.relays = threading.RLock(), threading.Lock(), {}
+        self.locked = screen_locked
+
+    # ---- which phones ----
+    def begin(self):
+        try:
+            with open(KNOWN, "rb") as f:
+                self.links = json.loads(brain.locked(f.read(), False))["links"]
+        except (OSError, ValueError, KeyError):
+            self.links = []
+        for link in self.links:
+            threading.Thread(target=self.listen, args=(link,), daemon=True).start()
+
+    def save(self):
+        with self.lock:
+            if not self.links:
+                if os.path.exists(KNOWN):
+                    os.remove(KNOWN)
+                return
+            with open(KNOWN + ".new", "wb") as f:
+                f.write(brain.locked(json.dumps({"links": self.links}).encode()))
+            os.replace(KNOWN + ".new", KNOWN)
+
+    def forget(self):
+        """No phone may do anything any more."""
+        gone, self.links = self.links, []
+        self.save()
+        for link in gone:
+            self.send(link, {"bye": True})
+        log("APP", f"forgot {len(gone)} linked phone(s)")
+        return len(gone)
+
+    def relay(self, base):
+        with self.lock:
+            if base not in self.relays:
+                self.relays[base] = Relay(base)
+            return self.relays[base]
+
+    # ---- linking ----
+    def pair(self):
+        """Start linking a phone. The window shows self.linking: first the code, then the six digits."""
+        secret = secrets.token_bytes(16)
+        self.linking = L = {"text": PAGE + b64(secret) + ("" if self.base == RELAY else "." + b64(self.base.encode())), "secret": b64(secret), "state": "show", "phone": "", "digits": "",
+                            "end": time.time() + 300, "sure": threading.Event(), "yes": False}
+        threading.Thread(target=self.wait_for_phone, args=(L, secret), daemon=True).start()
+        return L
+
+    def confirm(self, yes):
+        L = self.linking
+        if L and L["state"] == "check":
+            L["yes"] = yes
+            L["sure"].set()
+
+    def cancel(self):
+        L, self.linking = self.linking, None
+        if L:
+            L["state"] = "over"
+            L["sure"].set()
+
+    def wait_for_phone(self, L, secret):
+        two, mine = lines(secret, b"link"), ec.generate_private_key(ec.SECP256R1())
+        pub = mine.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        relay = self.relay(self.base)
+        while self.linking is L and L["state"] == "show" and time.time() < L["end"]:
+            try:
+                for m in relay.read(two["up_topic"], since="5m"):
+                    if self.linking is not L or time.time() > L["end"]:
+                        return
+                    if m is None:
+                        continue
+                    try:
+                        d = json.loads(unseal(two["up_key"], b"link up", unb64(m["message"])))
+                        theirs = unb64(d["pub"])
+                        shared = mine.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), theirs)) + secret
+                        name = " ".join(re.sub(r"[^\w .()'-]", "", str(d["name"])).split())[:40] or "A phone"
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    # Only the first one that answers under the code gets a chance. If that was a stranger, the digits differ.
+                    salt = hashlib.sha256(pub + theirs).digest()
+                    answer = lambda **k: relay.leave(two["down_topic"], b64(seal(two["down_key"], b"link down", json.dumps(k).encode())))
+                    answer(pub=b64(pub))
+                    L.update(phone=name, digits=digits(shared, salt), state="check")
+                    L["sure"].wait(max(1, L["end"] - time.time()))
+                    if not L["yes"]:
+                        answer(ok=False)
+                        L["state"] = "over"
+                        log("APP", "linking a phone: not confirmed")
+                        return
+                    link = {"name": name, "relay": self.base, **lines(shared, salt), "n": 0, "m": 0}
+                    with self.lock:
+                        self.links.append(link)
+                        self.save()
+                    threading.Thread(target=self.listen, args=(link,), daemon=True).start()
+                    answer(ok=True, name=platform.node()[:40])
+                    L["state"] = "done"
+                    log("APP", "a phone was linked: it may give commands now")
+                    return
+            except (httpx.HTTPError, ValueError) as e:
+                L["trouble"] = "I can't reach the relay. Is this laptop on the internet?"
+                log("ERROR", f"linking a phone: {type(e).__name__}")
+                time.sleep(3)
+        if L["state"] == "show":
+            L["state"] = "over"
+
+    # ---- messages ----
+    def listen(self, link):
+        """Waits for messages of one phone, as long as it is linked."""
+        pause, silent = 1, False
+        while link in self.links:
+            try:
+                for m in self.relay(link["relay"]).read(link["up_topic"]):
+                    if silent:
+                        silent = False
+                        log("APP", "commands from the phone: the relay answers again")
+                    pause = 1
+                    if link not in self.links:
+                        return
+                    if m:
+                        self.got(link, m)
+            except (httpx.HTTPError, ValueError) as e:
+                if not silent and pause > 8:            # a short break is nothing special
+                    silent = True
+                    log("ERROR", f"commands from the phone: the relay does not answer ({type(e).__name__})")
+            time.sleep(pause)
+            pause = min(60, pause * 2)
+
+    def got(self, link, m):
+        try:
+            d = json.loads(unseal(link["up_key"], b"up", unb64(m["message"])))
+            n, sent, what = int(d["n"]), float(d["t"]) / 1000, str(d["do"])
+        except (ValueError, KeyError, TypeError):
+            return                                      # not from this phone
+        with self.lock:
+            if n < link["n"]:
+                return                                  # an old one, once more
+            again = n == link["n"]                      # the phone did not hear that it arrived
+            if not again:
+                link["n"] = n
+                self.save()
+        if again:
+            return self.send(link, {"re": n})
+        if abs(time.time() - sent) > LATE:
+            log("APP", "a command from the phone came too late, so it was not carried out")
+            return self.send(link, {"re": n, "late": round(time.time() - sent)})
+        self.send(link, {"re": n, "name": self.app.cfg["name"], "state": self.app.state, "line": short(self.app.line, 200)} if what == "hello" else {"re": n})
+        threading.Thread(target=self.do, args=(link, n, what, d), daemon=True).start()
+
+    def send(self, link, what):
+        """To the phone. False if that did not work."""
+        with self.lock:                                 # in the right order
+            link["m"] += 1
+            data = b64(seal(link["down_key"], b"down", json.dumps({"m": link["m"], "t": round(time.time() * 1000), **what}, ensure_ascii=False).encode()))
+            for wait in (1, 3, 0):
+                try:
+                    self.relay(link["relay"]).leave(link["down_topic"], data)
+                    return True
+                except (httpx.HTTPError, ValueError) as e:
+                    wrong = e
+                    time.sleep(wait)
+        log("ERROR", f"an answer to the phone could not be sent: {type(wrong).__name__}")
+        return False
+
+    # ---- what the phone wants ----
+    def do(self, link, n, what, d):
+        try:
+            if what == "say":
+                self.say(link, n, str(d.get("text", ""))[:2000].strip())
+            elif what == "stop":
+                self.app.stop()
+            elif what in ("yes", "no"):
+                now = self.now
+                if now and now["asked"] and now["asked"][0] == d.get("q"):
+                    now["asked"][1]["far"] = True
+                    self.app.answer(what == "yes")
+            elif what == "look":
+                self.look(link, n)
+            elif what == "bye":
+                with self.lock:
+                    self.links = [l for l in self.links if l is not link]
+                    self.save()
+                log("APP", "a phone ended its link")
+        except Exception as e:                          # the phone must not wait for nothing
+            log("ERROR", f"from the phone: {type(e).__name__} {e}")
+            self.send(link, {"of": n, "say": "Something went wrong on the laptop. The details are in its log.", "done": True})
+
+    def say(self, link, n, text):
+        app = self.app
+        if not text:
+            return
+        end = lambda words: self.send(link, {"of": n, "say": words, "done": True})
+        with self.turn:
+            if app.pending:
+                return end("First answer the question, please.")
+            if app.state == "working":
+                if not self.now:
+                    return end("Your laptop is busy with something else right now. Stop that first, or try again later.")
+                if app.agent.add(text):
+                    app.line = "You: " + text
+                    return self.send(link, {"of": n, "added": True})
+                for _ in range(100):                    # it was over a moment ago
+                    if app.state != "working" and not self.now:
+                        break
+                    time.sleep(0.05)
+            if not app.agent:
+                return end("Your laptop is still starting. Try again in a minute.")
+            if self.locked():
+                return end(self.LOCKED)
+            log("APP", "a command from the phone")
+            self.now = {"link": link, "n": n, "asked": None, "slept": app.state == "asleep", "told": time.time() - 12, "step": ""}
+            app.voice.silent = True                     # maybe nobody is there, or somebody sleeps next to it
+            if app.state == "asleep":
+                app.wake("from the phone", quiet=True)
+            app.last = time.time()
+            app.start(text)
+
+    # ---- called by the app ----
+    def step(self, text):
+        """What it is doing right now. Not each click: the relay allows a limited number of messages a day."""
+        now = self.now
+        if now and text != now["step"] and time.time() - now["told"] > 20:
+            now["told"], now["step"] = time.time(), text
+            threading.Thread(target=self.send, args=(now["link"], {"of": now["n"], "step": short(text, 300)}), daemon=True).start()
+
+    def ask(self, p):
+        """A question that needs the user's yes. True if the phone gets it."""
+        now = self.now
+        if not now:
+            return False
+        now["asked"] = (secrets.token_hex(6), p)
+        return self.send(now["link"], {"of": now["n"], "q": now["asked"][0], "ask": short(p["text"], 1500)})
+
+    def asked(self, p):
+        """It is answered, or nobody did. If that was not by the phone, its question has to go away."""
+        now = self.now
+        if now and now["asked"] and now["asked"][1] is p:
+            q, now["asked"] = now["asked"][0], None
+            if not p.get("far"):
+                self.send(now["link"], {"of": now["n"], "asked": q, "ok": bool(p["ok"])})
+
+    def finished(self, reply):
+        now, self.now = self.now, None
+        if not now:
+            return
+        if now["slept"] and self.app.state == "awake":
+            self.app.sleep(quiet=True)
+        self.app.voice.silent = False
+        self.send(now["link"], {"of": now["n"], "say": short(reply or "Done.", LONGEST), "done": True})
+
+    def look(self, link, n):
+        """The screen, with the hidden apps painted black, as in every picture the AI gets."""
+        from PIL import ImageGrab
+        import skills
+        if self.locked():
+            return self.send(link, {"of": n, "say": self.LOCKED, "done": True})
+        im = skills.cover(ImageGrab.grab(include_layered_windows=True)).convert("RGB")
+        im.thumbnail((1600, 1600))
+        jpg = io.BytesIO()
+        im.save(jpg, "JPEG", quality=55, optimize=True)
+        with self.lock:
+            link["m"] += 1
+            head = json.dumps({"m": link["m"], "t": round(time.time() * 1000), "of": n}).encode()
+            self.relay(link["relay"]).leave_file(link["down_topic"], seal(link["down_key"], b"picture", struct.pack(">I", len(head)) + head + jpg.getvalue()))
+        log("APP", "sent a picture of the screen to the phone")

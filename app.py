@@ -4,19 +4,22 @@ from multiprocessing.connection import Listener
 import ctypes, ctypes.wintypes
 import numpy as np
 import sounddevice as sd
-import brain, core, ears, hands, instant, microphone, natural, skills, speaker, takeover, voiceid
+import brain, core, ears, hands, instant, microphone, natural, qr, remote, skills, speaker, takeover, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
 CONFIG = os.path.join(HERE, "config.json")
 DEFAULTS = {"name": "Jarvis", "language": "en", "model": "sonnet", "effort": "", "auto_sleep_seconds": 120, "sounds": True,
-            "only_my_voice": True, "mouse_takeover": True, "voice": "joe"}      # the first of these works once it has learned your voice
+            "only_my_voice": True, "mouse_takeover": True, "voice": "joe", "stay_awake": False}      # the first of these works once it has learned your voice
 RATE, BLOCK = 16000, 512
 ASLEEP, AWAKE, WORKING = "asleep", "awake", "working"
 COLORS = {ASLEEP: "#6b7280", AWAKE: "#22c55e", WORKING: "#f59e0b"}
 NOISE = {"you", "thank you", "thanks for watching", "bye", "thank you for watching", "okay", "ok", "hmm", "yeah", "so", "oh"}
 FILLER = {"hey", "hi", "hello", "ok", "okay", "yo", "please", "bro"}
 WAKE = "wake up"
+_THIS = r"(?:this|my|the) (?:laptop|computer|pc)"
+LINK = re.compile(rf"(?:let|allow) my phone (?:to )?(?:control|use) {_THIS}|(?:i want to )?(?:control|use) {_THIS} (?:from|with|through|by) my phone|(?:link|pair) my phone(?: app)?(?: (?:to|with) {_THIS})?|use my phone as (?:a |my )?remote(?: control)?")
+UNLINK = re.compile(r"(?:forget|unlink|remove) (?:my |the |all )*(?:linked )?phones?")
 # Teaches Whisper the name. From unclear sounds it can repeat these words, so none of them may wake it or be a command.
 HINT = "{0}, hello. {0}, thanks. {0}, okay."
 REST = {"sleep", "rest", "jao", "ja"}
@@ -213,11 +216,12 @@ class Voice(threading.Thread):
         self.q, self.busy, self.cancel, self.quiet_until, self.text = queue.Queue(), False, False, 0, ""
         self.speaker = speaker.Speaker()
         self.hushed = False             # told to be quiet: the rest of this answer is not spoken either
+        self.silent = False             # it works for somebody who is not here
 
     def say(self, text, part=False):
         """part: a piece of an answer that is still being written."""
         text = speakable(text)
-        if text and not (part and self.hushed):
+        if text and not self.silent and not (part and self.hushed):
             self.q.put(text)
 
     def hush(self):
@@ -303,6 +307,7 @@ class App:
         self.ignored = 0                # how often it heard words while asleep that were not for it
         self.last, self.server, self.pending = time.time(), None, None
         self.starting = threading.Lock()
+        self.remote = remote.Remote(self, self.cfg.get("relay"))        # commands from the user's own phone
         self.me, self.lesson = voiceid.VoiceId(), None  # lesson: the clips so far, while it learns the user's voice
         self.told_stranger, self.taken = 0, False
         self.mouse = takeover.TakeOver()
@@ -478,6 +483,7 @@ class App:
             return
         log("APP", f"ready in {time.time() - began:.0f}s, speech on the {self.device}")
         self.line = f'Say "{self.cfg["name"]}, {WAKE}" to wake me'
+        self.remote.begin()
         self.voice.say(f"{self.cfg['name']} is ready. Say my name and {WAKE}.")
         if getattr(self, "crashed", False):
             log("APP", "the last run ended with a crash")
@@ -686,6 +692,17 @@ class App:
             return "I forgot your voice. Now I listen to everyone."
         return None
 
+    def stay_awake(self):
+        """A laptop that sleeps hears no phone. Only if the user wants it, and never on battery. The screen may still go dark."""
+        on = False
+        while True:
+            power = (ctypes.c_ubyte * 12)()
+            want = bool(self.cfg["stay_awake"] and self.remote.links and ctypes.windll.kernel32.GetSystemPowerStatus(power) and power[0] == 1)
+            if want != on:
+                on = want
+                ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
+            time.sleep(20)
+
     # ---- the mouse belongs to the user ----
     def watch_mouse(self):
         place, was = ctypes.wintypes.POINT(), None
@@ -827,6 +844,7 @@ class App:
                          "show_where": "Look at the orange box.", "close_up": "Looking closer...", "find_files": "Looking for files...", "read_file": "Reading...", "save_file": "Saving...", "scroll": "Scrolling...", "drag": "Dragging...", "look": "Looking..."}.get(name, "Working...")
         if name != "ask_permission":
             self.doing = self.line.strip(". ")
+            self.remote.step(self.progress or self.line)
 
     def wake(self, why, quiet=False):
         self.state, self.line, self.last = AWAKE, "Listening...", time.time()
@@ -866,6 +884,15 @@ class App:
         self.voice.say(f"Okay, my name is now {name}.")
 
     def work(self, command):
+        try:
+            reply = self.carry_out(command)
+        except BaseException:
+            self.remote.finished("Something went wrong. I saved the details in the log.")
+            raise
+        self.remote.finished(reply)
+
+    def carry_out(self, command):
+        """Do it, say what came of it, and return that."""
         self.wordless = False           # the action itself is the answer
         said = skills.plain(split_name(command, self.cfg["name"])[1])
         mine, saved = skills.shortcuts().get(said), skills.routines().get(said)
@@ -891,7 +918,7 @@ class App:
         if rest:                        # Claude understood that it should go to sleep
             self.voice.say(re.sub(r"\bSLEEP\W*$", "", left), part=True)
             self.sleep()
-            return
+            return re.sub(r"\bSLEEP\W*$", "", reply).strip() or "Okay."
         if self.state == WORKING:
             threading.Thread(target=self.agent.warm, daemon=True).start()
         if reply.strip(" .") == "IGNORE":       # it was not talking to us
@@ -901,12 +928,28 @@ class App:
                 self.voice.say(self.line)
             else:
                 self.line = f'I heard "{command[:120]}", but it did not sound like a command.'
-            return
+            return self.line
         self.state, self.line, self.last = AWAKE, reply, time.time() + min(len(reply), 500) / 14
         if left == "Stopped.":
             left = "Okay."              # "stopped" comes back through the microphone as a new "stop"
         if not self.wordless:
             self.voice.say(left, part=left != "Okay." and not self.taken)
+        return reply
+
+    def link_phone(self):
+        """Show the code that lets a phone give commands to this laptop."""
+        L = self.remote.pair()
+
+        def straight():                 # a phone that is connected to this laptop anyway needs no camera
+            import phone
+            try:
+                P = phone.Phone()
+                P.find(0)
+                P.shell("cmd", "activity", "start-activity", "-a", "android.intent.action.VIEW", "-d", "nocavoice://link/" + L["text"].split("#")[1], "-p", remote.APP)
+            except (ValueError, OSError):
+                pass
+        threading.Thread(target=straight, daemon=True).start()
+        return "Scan the code with the camera of your phone. The noca-voice app has to be on it."
 
     def make_report(self, command=None):
         """A text file on the Desktop that the user can send to whoever helps them."""
@@ -967,6 +1010,10 @@ class App:
             if re.fullmatch(r"(?:make|save|create|write)(?: me)? (?:a |the )?(?:problem |error |bug )?report(?: about (?:a |the )?(?:problem|error|bug))?", skills.plain(start)):
                 self.voice.say("One moment.")
                 return self.make_report(command)
+            if LINK.fullmatch(skills.plain(start)) and not self.remote.now:     # not from a phone: whoever has one could add another
+                return self.link_phone()
+            if UNLINK.fullmatch(skills.plain(start)):
+                return "No phone can give me commands any more." if self.remote.forget() else "No phone was linked."
             asked = self.agent.meter.asked(start)
             did = None if asked else instant.do(start)
             if asked:
@@ -1014,9 +1061,11 @@ class App:
                         p = {"text": c.recv(), "done": threading.Event(), "ok": False}
                         self.pending = p
                         log("ASK", p["text"])
-                        self.voice.say(f"{p['text']}. Say {self.cfg['name']} yes, or {self.cfg['name']} no.")
-                        p["done"].wait(90)
+                        if not self.remote.ask(p):
+                            self.voice.say(f"{p['text']}. Say {self.cfg['name']} yes, or {self.cfg['name']} no.")
+                        p["done"].wait(150 if self.remote.now else 90)
                         self.pending = None
+                        self.remote.asked(p)
                         log("ANSWER", "yes" if p["ok"] else "no")
                         c.send(p["ok"])
                 except Exception as e:
@@ -1077,6 +1126,9 @@ class App:
             Item("Type a command (Ctrl+Alt+J)", lambda: self.want_box.set()),
             Item("Only my voice", only_mine, checked=lambda i: self.only_me()),
             Item("Show my phone", lambda: threading.Thread(target=self.show_phone, daemon=True).start()),
+            Item("Control this laptop from my phone", lambda: self.link_phone()),
+            Item("Forget linked phones", lambda: threading.Thread(target=self.remote.forget, daemon=True).start(), visible=lambda i: bool(self.remote.links)),
+            Item("Stay awake for my phone when plugged in", lambda: self.save("stay_awake", not self.cfg["stay_awake"]), checked=lambda i: self.cfg["stay_awake"], visible=lambda i: bool(self.remote.links)),
             Item("Start with Windows", autostart, checked=lambda i: os.path.exists(startup)),
             Item("Open today's log", open_log),
             Item("Save a problem report", lambda: threading.Thread(target=lambda: self.voice.say(self.make_report()), daemon=True).start()),
@@ -1155,6 +1207,48 @@ class App:
             u.SetWindowDisplayAffinity(h, 0x11)
             root.after(8000, lambda: boxes.pop("ring").destroy() if boxes.get("ring") is w else None)
 
+        def linking():
+            """The window that links a phone: the code, then the six digits, which only the user can compare."""
+            L, w = self.remote.linking, boxes.get("link")
+            if w and (not L or w.about is not L or L["state"] == "over"):
+                boxes.pop("link").destroy()
+                w = None
+            if not L or L["state"] == "over":
+                self.remote.linking = None
+                return
+            now = (L["state"], L.get("trouble"))
+            if w and w.shows == now:
+                return
+            if not w:
+                w = boxes["link"] = tk.Toplevel(root, bg="white", padx=34, pady=24)
+                w.title("Control this laptop from your phone")
+                w.attributes("-topmost", True)
+                w.about = L
+                w.protocol("WM_DELETE_WINDOW", self.remote.cancel)
+                w.update()
+                u.SetWindowDisplayAffinity(u.GetParent(w.winfo_id()) or w.winfo_id(), 0x11)      # the code is a secret: not in any picture
+            w.shows = now
+            for c in w.winfo_children():
+                c.destroy()
+            say = lambda text, size=12, bold=False, **k: tk.Label(w, text=text, font=("Segoe UI", size, "bold" if bold else "normal"), bg="white", fg="#1d0d09", justify="left", wraplength=430).pack(anchor="w", **k)
+            if L["state"] == "show":
+                say("Scan this with your phone's camera", 19, True)
+                qr.draw(w, L["text"], 8).pack()
+                say(L.get("trouble") or "It opens the noca-voice app, which has to be on the phone. Then come back here and compare six digits.")
+                say("Only for your own phone: it can then give this laptop commands from anywhere.", pady=(8, 0))
+            elif L["state"] == "check":
+                say(f"{L['phone']} wants to control this laptop.", 15, True)
+                say("Does your phone show the same digits?", pady=(10, 0))
+                say(L["digits"], 40, True, pady=10)
+                row = tk.Frame(w, bg="white")
+                row.pack(anchor="w")
+                for t, ok in (("Yes, link it", True), ("No", False)):
+                    tk.Button(row, text=t, font=("Segoe UI", 12), padx=16, pady=4, command=lambda ok=ok: self.remote.confirm(ok)).pack(side="left", padx=(0, 12))
+            elif L["state"] == "done":
+                say("Linked.", 19, True)
+                say("Open noca-voice on the phone, tap My laptop, and tell it what to do. This laptop has to be on and unlocked.", pady=(6, 0))
+                root.after(9000, lambda: self.remote.linking is L and self.remote.cancel())
+
         def tick():
             if quitting.is_set():
                 self.stop()
@@ -1184,6 +1278,7 @@ class App:
                     root.deiconify()        # shown for a few seconds, then hidden again
                 root.after(4000 if hide else 0, lambda s=now: (root.withdraw() if hide else root.deiconify()) if shown[0] == s else None)
             point()
+            linking()
             if self.want_box.is_set():
                 self.want_box.clear()
                 if "type" not in boxes:
@@ -1255,6 +1350,7 @@ def main():
     threading.Thread(target=app.permissions, daemon=True).start()
     threading.Thread(target=app.brain, daemon=True).start()
     threading.Thread(target=app.watch_mouse, daemon=True).start()
+    threading.Thread(target=app.stay_awake, daemon=True).start()
     import keyboard
     keyboard.add_hotkey("f10", lambda: threading.Thread(target=app.stop).start())
     keyboard.add_hotkey("ctrl+alt+j", app.want_box.set)
