@@ -274,6 +274,12 @@ class MainActivity : Activity() {
             put(words("What it did", 21f, true), 26)
             put(words("The last 30 commands are kept on this phone only."), 2)
             put(button("Forget them", false) { store.forget(); go("home") }, 10, false)
+            put(words("Something does not work?", 21f, true), 26)
+            put(words("Share a report with whoever helps you. It says what happened and when, but nothing that you said or typed, and nothing from your screen."), 2)
+            put(button("Share a report", false) {
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "noca-voice report")
+                    .putExtra(Intent.EXTRA_TEXT, Diary.report(packageManager.getPackageInfo(packageName, 0).versionName)), null))
+            }, 10, false)
             put(words("Version ${packageManager.getPackageInfo(packageName, 0).versionName}. Free and open source, MIT licence.", 15f), 30)
             put(button("Open the project", false) { open("https://github.com/rishu-tgbmrk11-boop/noca-voice") }, 10, false)
         }

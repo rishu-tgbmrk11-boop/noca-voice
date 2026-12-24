@@ -319,7 +319,25 @@ def speech():
     hears("say hello")
     tap("Ask Jarvis")
     log = finished()
-    check("the phone itself understands, if it can", "hello" in said(ai.asked[-1]["messages"]) and "error" not in log, log)
+    check("the phone itself understands, if it can", "hello" in said(ai.asked[-1]["messages"]) and "error" not in log and "on the phone itself" in log, log)
+    ai.steps = [text("Hello again.")]
+    hears("!7", "say hello again")
+    tap("Ask Jarvis")
+    finished()
+    check("what it did not catch can be said again without a tap", "hello again" in said(ai.asked[-1]["messages"]), said(ai.asked[-1]["messages"])[:200])
+
+    def tap_again():
+        if any("Ask Jarvis" in l for l in lines()):
+            tap("Ask Jarvis")
+            return None
+        return tap_again
+    ai.steps = [lambda m: (time.sleep(5), text("Here I am."))[1]]
+    hears("think for a while")
+    tap("Ask Jarvis")
+    time.sleep(3)
+    log = finished(during=tap_again)
+    check("a second tap does not stop the command", "tapped while it works" in log and "Here I am." in answer(), (log, answer()))
+    P.adb("shell", "input keyevent KEYCODE_HOME")
 
     ai.steps = [use(("phone", {"do": "battery"})), text("It is full. Anything else?")]
     hears("!13", "Jarvis will the battery last until the evening")         # 13: the phone lacks the language; then the usual service has to do it
@@ -350,7 +368,7 @@ def speech():
 
     P.adb("shell", "am start -a android.settings.SETTINGS; cmd window user-rotation lock 1")       # the start page of a phone does not turn
     time.sleep(2.5)
-    P.loaded(1)
+    until("Ask Jarvis")
     at = [i[3] for i in P.elements() if i[1] == "Ask Jarvis"]
     wide, high = (round(v / P.k) for v in P.size)
     check("its button stays on the screen when the phone is turned", wide > high and at and at[0][1] >= 0 and at[0][3] <= high and at[0][2] <= wide, (P.size, at))

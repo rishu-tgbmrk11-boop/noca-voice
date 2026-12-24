@@ -25,7 +25,8 @@ class Speech(private val c: Context) {
         private fun itself(c: Context) = here && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)
         fun canHear(c: Context) = c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
             && (SpeechRecognizer.isRecognitionAvailable(c) || itself(c))
-        private const val NOTHING = "I did not hear anything."
+        private var misses = 0                          // how often in a row the phone itself understood nothing
+        const val NOTHING = "I did not hear anything."
         private val WRONG = mapOf(
             SpeechRecognizer.ERROR_NETWORK to "I need the internet to understand you.", SpeechRecognizer.ERROR_NETWORK_TIMEOUT to "I need the internet to understand you.",
             SpeechRecognizer.ERROR_AUDIO to "The microphone did not work. Maybe another app is using it.",
@@ -48,22 +49,27 @@ class Speech(private val c: Context) {
         if (none) voice = null                          // a phone without any voice says so before the line above is done
     }
 
-    /** heard: the words so far. done: all of them, or null and why not. */
-    fun listen(heard: (String) -> Unit, done: (String?, String) -> Unit) = listen(heard, done, 3)
+    /** ready: now it really hears. heard: the words so far. done: all of them, or null and why not. */
+    fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit) = listen(ready, heard, done, 3)
 
-    private fun listen(heard: (String) -> Unit, done: (String?, String) -> Unit, tries: Int) {
+    private fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit, tries: Int) {
         stop()
         val mine = turn
         // On the phone itself where it can, so that the voice goes nowhere.
         val own = itself(c)
         val e = if (own && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(c) else SpeechRecognizer.createSpeechRecognizer(c)
         ears = e
+        val began = android.os.SystemClock.uptimeMillis()
+        fun after() = "after ${android.os.SystemClock.uptimeMillis() - began} ms${if (own) ", on the phone itself" else ""}"
         var over = false
         fun finish(words: String?, wrong: String = NOTHING) {
             if (over) return
             over = true
             if (ears === e) ears = null
             e.destroy()
+            if (words != null) misses = 0
+            else if (own && wrong == NOTHING && ++misses > 1 && SpeechRecognizer.isRecognitionAvailable(c)) here = false      // it does not know this language or voice well
+            Diary.add(if (words != null) "heard ${words.split(' ').size} words ${after()}" else "heard nothing ${after()}")
             done(words, wrong)
         }
         e.setRecognitionListener(object : RecognitionListener {
@@ -71,7 +77,7 @@ class Speech(private val c: Context) {
             override fun onResults(b: Bundle?) = finish(best(b).ifEmpty { null })
             override fun onPartialResults(b: Bundle?) { best(b).let { if (it.isNotEmpty() && !over) heard(it) } }
             override fun onError(code: Int) {
-                android.util.Log.i("noca", "speech: error $code${if (own) " on the phone itself" else ""}")
+                Diary.add("speech: error $code${if (own) " on the phone itself" else ""}")
                 // Many phones say that they can do it themselves, but were never given the language. Then the usual service does it.
                 if (own && code !in WRONG && (code !in BUSY || tries < 3) && SpeechRecognizer.isRecognitionAvailable(c)) here = false
                 // Either of them may still be busy with the last time, and needs a moment.
@@ -79,12 +85,12 @@ class Speech(private val c: Context) {
                     over = true
                     if (ears === e) ears = null
                     e.destroy()
-                    main.postDelayed({ if (turn == mine) listen(heard, done, tries - 1) }, 400)
+                    main.postDelayed({ if (turn == mine) listen(ready, heard, done, tries - 1) }, 400)
                     return
                 }
                 finish(null, WRONG[code] ?: OTHER)
             }
-            override fun onReadyForSpeech(b: Bundle?) {}
+            override fun onReadyForSpeech(b: Bundle?) { if (!over) { Diary.add("ready ${after()}"); ready() } }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(v: Float) {}
             override fun onBufferReceived(b: ByteArray?) {}

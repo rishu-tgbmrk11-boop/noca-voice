@@ -81,7 +81,7 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
                 continue
             }
             val ms = SystemClock.uptimeMillis() - began
-            android.util.Log.i("noca", "$next: $code after $ms ms")
+            Diary.add("$next: $code after $ms ms")
             if (code == 200) took(next, ms)
             if (code == 200) {
                 try {

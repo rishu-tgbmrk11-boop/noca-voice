@@ -21,7 +21,7 @@ class Store(c: Context) {
         val brains = Rules.BRAINS.map { Brain(it[0], it[1], it[2], it[3], it.drop(4)) }
     }
 
-    private val p = c.applicationContext.getSharedPreferences("noca", Context.MODE_PRIVATE)
+    private val p = c.applicationContext.getSharedPreferences("noca", Context.MODE_PRIVATE).also { Diary.p = it }
     var name by Text("name", "Jarvis")
     var kind by Text("kind", "")
     var address by Text("address", "")
@@ -76,5 +76,5 @@ class Store(c: Context) {
         p.edit().putString("past", JSONArray(all.map { x -> JSONObject().put("you", x.first).put("it", x.second) }).toString()).apply()
     }
 
-    fun forget() = p.edit().remove("past").apply()
+    fun forget() = p.edit().remove("past").remove("diary").apply()
 }

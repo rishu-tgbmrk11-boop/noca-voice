@@ -3,7 +3,6 @@ package noca
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Base64
-import android.util.Log
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -114,7 +113,7 @@ object Agent {
                         for (rest in n + 1 until calls.length()) messages.put(answer(calls.getJSONObject(rest).also { if (it.optString("id").isEmpty()) it.put("id", "call_${round}_$rest") }, "Not done, because the step before failed."))
                         break
                     }
-                    Log.i("noca", f.optString("name") + if ("ERROR" in result) " failed" else "")       // never what was typed or read: other programs may see this log
+                    Diary.add(f.optString("name") + if ("ERROR" in result) " failed" else "")       // never what was typed or read: other programs may see this log
                     if (last.isNotEmpty()) return last          // it worked and nothing is left to do, so there is no need to ask the AI again
                     messages.put(answer(c, result))
                 }
@@ -128,7 +127,7 @@ object Agent {
         } catch (e: Problem) {
             return e.message!!
         } finally {
-            Log.i("noca", "${mind.requests} requests, ${(SystemClock.uptimeMillis() - began) / 1000.0} s, ${mind.model}")
+            Diary.add("${mind.requests} requests, ${(SystemClock.uptimeMillis() - began) / 1000.0} s, ${mind.model}")
             ai = null
             working.set(false)
         }

@@ -2,7 +2,6 @@ package noca
 
 import android.media.AudioManager
 import android.os.SystemClock
-import android.util.Log
 import android.view.KeyEvent
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -74,7 +73,7 @@ object Instant {
         for (r in rules) {
             val m = r.words.matchEntire(said) ?: continue
             val reply = try { r.act(hands, store, m.groupValues) } catch (e: Problem) { return e.message } catch (e: RuntimeException) { null } ?: return null
-            Log.i("noca", "0 requests, ${(SystemClock.uptimeMillis() - began) / 1000.0} s, at once")
+            Diary.add("0 requests, ${(SystemClock.uptimeMillis() - began) / 1000.0} s, at once")
             return reply
         }
         return null

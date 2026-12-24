@@ -107,7 +107,10 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
             }
             true
         }
-        button.setOnClickListener { if (Agent.busy) cancel() else listen() }
+        button.setOnClickListener {                     // a second tap must not stop what the first one started: Stop has a button of its own
+            Diary.add(if (Agent.busy) "tapped while it works" else "tapped")
+            if (!Agent.busy) listen() else if (!asking) put(head)
+        }
     }
 
     fun hide() {
@@ -141,7 +144,21 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         if (on) android.os.SystemClock.sleep(35)
     }
 
+    private var head = ""
+    private var command = ""
+    private var since = 0L
+    private var round = 0                               // stopping ends the one it is in
+    private val tick = object : Runnable {              // so that nobody has to wonder whether it took the command
+        override fun run() {
+            if (!Agent.busy) return
+            val s = (android.os.SystemClock.uptimeMillis() - since) / 1000
+            if (!asking && s > 1) text.text = "$head\n$s s"
+            hands.main.postDelayed(this, 1000)
+        }
+    }
+
     private fun put(words: String, question: Boolean = false, stoppable: Boolean = !question) {
+        head = words
         hands.main.removeCallbacks(gone)                // meant for what was shown before
         text.text = words
         yes.visibility = if (question) View.VISIBLE else View.GONE
@@ -151,6 +168,8 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     }
 
     private fun cancel() {
+        Diary.add("Stop was pressed")
+        round++
         wave.live = false
         speech.stop()
         if (asking) answers.offer(false)
@@ -158,41 +177,51 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     }
 
     // ---- one command ----
-    fun listen() {
+    fun listen(again: Int = 2) {
         if (Agent.busy) return
+        val mine = ++round
         if (!store.ready) return put("First open the app and choose an AI.", stoppable = false).also { fade(4000) }
         if (!speech.canHear) {
             hands.startActivity(android.content.Intent(hands, MainActivity::class.java).putExtra("type", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
-        wave.live = true
-        put("Listening")
-        speech.listen({ text.text = it }) { words, wrong ->
+        put(if (again == 2 || again == 0) "One moment" else "I did not catch that. Please say it again.")
+        speech.listen({
+            wave.live = true
+            if (head == "One moment") put("Listening")
+            button.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        }, { text.text = it }) { words, wrong ->
             wave.live = false
-            if (words == null) { put(wrong, stoppable = false); fade(1500 + 50L * wrong.length) } else run(words)
+            if (words != null) run(words)
+            else if (wrong == Speech.NOTHING && again > 0) hands.main.postDelayed({ if (round == mine) listen(again - 1) }, 300)
+            else { put(wrong, stoppable = false); fade(1500 + 50L * wrong.length) }
         }
     }
 
     fun run(said: String) {
         if (Agent.busy) return
-        val command = said.trim().replace(Regex("^(hey |ok |okay )?${Regex.escape(store.name)}\\b[ ,.!]*", RegexOption.IGNORE_CASE), "").ifEmpty { said }
-        put(command)
+        command = said.trim().replace(Regex("^(hey |ok |okay )?${Regex.escape(store.name)}\\b[ ,.!]*", RegexOption.IGNORE_CASE), "").ifEmpty { said }
+        put("\u201c$command\u201d")
+        since = android.os.SystemClock.uptimeMillis()
+        val command = command
         Thread {
-            val reply = try { Agent.run(hands, store, command, this) } catch (e: Exception) { android.util.Log.e("noca", "run", e); "Something went wrong: ${e.message}" }
+            val reply = try { Agent.run(hands, store, command, this) } catch (e: Exception) { android.util.Log.e("noca", "run", e); Diary.add("crashed: ${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull { "noca" in it.className }}"); "Something went wrong: ${e.message}" }
             store.add(command, reply.ifEmpty { "Done." })
             hands.main.post {
                 if (reply.isEmpty()) { card.visibility = View.GONE; return@post }
                 put(reply, stoppable = false)
                 val more = reply.trimEnd().endsWith("?") && speech.canHear      // it asked something back
-                if (store.speaks) speech.say(reply) { if (more) listen() else fade(2500) } else fade(6000)
+                if (store.speaks) speech.say(reply) { if (more) listen(0) else fade(2500) } else fade(6000)
             }
         }.start()
+        hands.main.removeCallbacks(tick)
+        hands.main.postDelayed(tick, 1000)
     }
 
     private val gone = Runnable { if (!Agent.busy && !wave.live) card.visibility = View.GONE }
     private fun fade(ms: Long) = hands.main.postDelayed(gone, ms)
 
-    override fun step(text: String) { hands.main.post { put(text) } }
+    override fun step(text: String) { hands.main.post { put("\u201c$command\u201d\n$text") } }
 
     override fun ask(question: String): Boolean {
         asking = true
@@ -210,8 +239,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
 
     private fun hear() {
         if (!speech.canHear) return
-        wave.live = true
-        speech.listen({}) { words, _ ->
+        speech.listen({ wave.live = true }, {}) { words, _ ->
             wave.live = false
             when (Answers.of(words)) {
                 true -> answer(true)
