@@ -25,7 +25,10 @@ class Speech(private val c: Context) {
         private fun itself(c: Context) = here && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)
         fun canHear(c: Context) = c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
             && (SpeechRecognizer.isRecognitionAvailable(c) || itself(c))
+        private var mix = true                          // false after the phone turned out to lack one of the two languages
         private var misses = 0                          // how often in a row the phone itself understood nothing
+        private const val PAUSE = 1400L                 // so long without a new word, and the sentence is over. The phone itself often waits 3 to 6 seconds
+        private val GOES_ON = Regex(".*\\b(and|or|to|the|a|an|for|with|that|of|in|on|at|my|is|say|saying|aur|ki|ko|ka|ke|se|mein|और|कि|को|का|के|से|में)$", RegexOption.IGNORE_CASE)
         const val NOTHING = "I did not hear anything."
         private val WRONG = mapOf(
             SpeechRecognizer.ERROR_NETWORK to "I need the internet to understand you.", SpeechRecognizer.ERROR_NETWORK_TIMEOUT to "I need the internet to understand you.",
@@ -37,34 +40,79 @@ class Speech(private val c: Context) {
     }
 
     val canHear get() = canHear(c)
+    val canSpeak get() = voice != null
 
     init {
         var none = false
         voice = TextToSpeech(c) { ok ->
             ready = ok == TextToSpeech.SUCCESS
             none = !ready
+            if (ready) voice?.setSpeechRate(1.1f)
             if (none) voice = null
             next?.let { (t, then) -> next = null; if (ready) say(t, then) else then() }
         }
         if (none) voice = null                          // a phone without any voice says so before the line above is done
     }
 
+    /** What else it may have been, best first: the AI often knows better what makes sense. */
+    var others = emptyList<String>()
+        private set
+    var apps: () -> List<String> = { emptyList() }      // their names are hard to understand without a hint
+    private val store = Store(c)
+
+    /** The AI itself listens: the best at mixed languages, but the recording of the command goes to it. */
+    private fun record(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit) {
+        val mine = turn
+        Thread {
+            val began = android.os.SystemClock.uptimeMillis()
+            var wrong = NOTHING
+            if (c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) java.io.File(c.filesDir, "voice.pcm").let { if (it.exists()) Ears.pretend = it.inputStream() }
+            val said = try {
+                Ears.record({ main.post { if (turn == mine) ready() } }) { turn == mine }?.let { wav ->
+                    main.post { if (turn == mine) heard("...") }
+                    Ai(store.brain ?: throw Problem("First choose an AI in the app."), store.key, store).hear(wav, apps())
+                }.orEmpty()
+            } catch (e: Exception) {
+                wrong = if (e is Problem || e is Refused) e.message!! else OTHER
+                ""
+            }
+            main.post {
+                if (turn != mine) return@post
+                Diary.add("${if (said.isEmpty()) "heard nothing" else "heard ${said.split(' ').size} words"} after ${android.os.SystemClock.uptimeMillis() - began} ms, by the AI")
+                done(said.ifEmpty { null }, wrong)
+            }
+        }.start()
+    }
+
     /** ready: now it really hears. heard: the words so far. done: all of them, or null and why not. */
-    fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit) = listen(ready, heard, done, 3)
+    fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit) : Unit {
+        others = emptyList()
+        if (store.hears == "ai") { stop(); record(ready, heard, done) } else listen(ready, heard, done, 3)
+    }
+
+    /** For a yes or a no: always the phone itself, which is faster. */
+    fun listenShort(ready: () -> Unit, done: (String?, String) -> Unit) = listen(ready, {}, done, 3)
 
     private fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit, tries: Int) {
         stop()
         val mine = turn
         // On the phone itself where it can, so that the voice goes nowhere.
         val own = itself(c)
-        val e = if (own && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(c) else SpeechRecognizer.createSpeechRecognizer(c)
+        val e = try { if (own && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(c) else SpeechRecognizer.createSpeechRecognizer(c) } catch (x: UnsupportedOperationException) {
+            here = false                                // some phones say that they can do it, and then cannot
+            SpeechRecognizer.createSpeechRecognizer(c)
+        }
+        val mixed = mix && store.hears == "mixed" && Build.VERSION.SDK_INT >= 34
         ears = e
         val began = android.os.SystemClock.uptimeMillis()
         fun after() = "after ${android.os.SystemClock.uptimeMillis() - began} ms${if (own) ", on the phone itself" else ""}"
         var over = false
+        var last = ""
+        lateinit var enough: Runnable
         fun finish(words: String?, wrong: String = NOTHING) {
             if (over) return
             over = true
+            main.removeCallbacks(enough)
             if (ears === e) ears = null
             e.destroy()
             if (words != null) misses = 0
@@ -72,16 +120,34 @@ class Speech(private val c: Context) {
             Diary.add(if (words != null) "heard ${words.split(' ').size} words ${after()}" else "heard nothing ${after()}")
             done(words, wrong)
         }
+        enough = Runnable {
+            if (over || turn != mine) return@Runnable
+            e.stopListening()                           // it gives its last word now, or else we take what we have
+            main.postDelayed({ if (!over && turn == mine) finish(last) }, 700)
+        }
         e.setRecognitionListener(object : RecognitionListener {
             private fun best(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-            override fun onResults(b: Bundle?) = finish(best(b).ifEmpty { null })
-            override fun onPartialResults(b: Bundle?) { best(b).let { if (it.isNotEmpty() && !over) heard(it) } }
+            override fun onResults(b: Bundle?) {
+                val all = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase().filter { c -> c.isLetterOrDigit() } }
+                others = all.drop(1).take(3)
+                finish(all.firstOrNull())
+            }
+            override fun onPartialResults(b: Bundle?) {
+                val now = best(b)
+                if (now.isEmpty() || now == last || over) return
+                last = now
+                heard(now)
+                main.removeCallbacks(enough)
+                main.postDelayed(enough, if (GOES_ON.matches(now)) PAUSE * 2 else PAUSE)
+            }
             override fun onError(code: Int) {
+                if (last.isNotEmpty() && !over) return finish(last)          // it had understood something before
                 Diary.add("speech: error $code${if (own) " on the phone itself" else ""}")
+                if (mixed && code !in WRONG && code !in BUSY) mix = false
                 // Many phones say that they can do it themselves, but were never given the language. Then the usual service does it.
-                if (own && code !in WRONG && (code !in BUSY || tries < 3) && SpeechRecognizer.isRecognitionAvailable(c)) here = false
+                if (own && !mixed && code !in WRONG && (code !in BUSY || tries < 3) && SpeechRecognizer.isRecognitionAvailable(c)) here = false
                 // Either of them may still be busy with the last time, and needs a moment.
-                if (!over && tries > 0 && (own && !here || code in BUSY)) {
+                if (!over && tries > 0 && (own && !here || mixed && !mix || code in BUSY)) {
                     over = true
                     if (ears === e) ears = null
                     e.destroy()
@@ -98,7 +164,11 @@ class Speech(private val c: Context) {
             override fun onEvent(n: Int, b: Bundle?) {}
         })
         e.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, c.packageName))
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, c.packageName).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 4).apply {
+                if (Build.VERSION.SDK_INT >= 33) putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(apps().take(100) + store.name))
+                if (mixed && Build.VERSION.SDK_INT >= 34) putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_HIGH_PRECISION)
+                    .putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf("en-IN", "hi-IN"))
+            })
     }
 
     fun say(text: String, then: () -> Unit = {}) {

@@ -27,6 +27,13 @@ class Store(c: Context) {
     var address by Text("address", "")
     var model by Text("model", "")
     var pace by Text("pace", "")                        // how fast the models were: see Ai.kt
+    var update by Text("update", "{}")                  // what the website said about the newest version
+    private var lookedAt by Text("looked", "0")
+    var looked: Long
+        get() = lookedAt.toLongOrNull() ?: 0
+        set(v) { lookedAt = v.toString() }
+    var hears by Text("hears", "phone")                 // phone, mixed (Hindi and English), or ai (the AI gets the recording)
+    var was by Text("was", "")                          // the version that ran last
     var speaks by Flag("speaks", true)
     var agreed by Flag("agreed", false)
     var hidden: Set<String>

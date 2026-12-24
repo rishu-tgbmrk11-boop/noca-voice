@@ -28,6 +28,7 @@ def number(messages, what):
 
 class Server:
     def __init__(self, port=8765):
+        self.hears = lambda wav: "NOTHING"
         self.steps, self.asked, self.model, self.port, self.status = [], [], None, port, []
         me = self
 
@@ -57,7 +58,8 @@ class Server:
 
     def answer(self, q):
         if not q.get("tools"):
-            return text("ready")
+            sound = [p for m in q["messages"] if isinstance(m["content"], list) for p in m["content"] if p["type"] == "input_audio"]
+            return text(self.hears(base64.b64decode(sound[0]["input_audio"]["data"])) if sound else "ready")
         if self.model:
             return claude(q, self.model)
         step = self.steps.pop(0) if self.steps else (lambda m: text("The script is over."))

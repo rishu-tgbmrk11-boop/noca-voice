@@ -35,6 +35,7 @@ def tap(name, seconds=6, kinds=("Button", "Item", "Checkbox", "Option", "Input")
             raise SystemExit(f"Not there: {name!r}. The screen: {lines()}")
         if time.time() > end - seconds / 2:
             P.scroll(270, 700, "down", 4)
+            time.sleep(0.6)             # a touch while the page still glides only stops it, as for people
 
 
 def until(*words, seconds=6):
@@ -66,7 +67,7 @@ def switch_on():
 
 
 def set_up(address, model="test"):
-    P.adb("shell", f"pm grant {APP} android.permission.RECORD_AUDIO")
+    P.adb("shell", f"pm grant {APP} android.permission.RECORD_AUDIO; pm grant {APP} android.permission.POST_NOTIFICATIONS")
     switch_on()
     show()
     tap("Choose")
@@ -94,6 +95,14 @@ def show():
         P.read()
         if P.page["app"] == APP:
             return
+
+
+def settings():
+    show()
+    if "What should I do?" not in until("What should I do?", seconds=2):
+        P.keys(["back"])                # it was left on another page
+        until("What should I do?")
+    tap("Settings")
 
 
 def message_app():
@@ -151,7 +160,7 @@ asked = []
 
 def start():
     """Installing, setting up, and a few commands."""
-    out = P.adb("install", "-r", sys.argv[1], seconds=90)
+    out = P.adb("install", "-r", "-d", sys.argv[1], seconds=90)
     assert "Success" in out, out
     P.adb("shell", f"settings put secure enabled_accessibility_services ''; pm clear {APP}; pm clear com.android.deskclock")      # alarms of the last run
     show()
@@ -197,19 +206,45 @@ def start():
     command("open settings and turn on the flashlight")
     check("two things at once are for the AI", len(ai.asked) == asked_before + 1 and "two things" in answer(), answer())
     ai.steps = [use(("phone", {"do": "volume", "number": 50, "say": "Aadha volume kar diya."})), text("one question too many")]
-    command("volume half and that is all I need")
+    command("make the volume half as loud")
     check("no second question to the AI when nothing is left to do", "Aadha volume" in answer(), answer())
+
+    ai.steps = [use(("plan", {"steps": "open Settings; open Battery; say it", "done": 0}), ("open_app", {"name": "Settings"})), text("All done."), use(("plan", {"steps": "open Settings; open Battery; say it", "done": 3}), ("scroll", {"direction": "down"})), text("Now it is done.")]
+    command("open the settings, then the battery page, and say that it is done")
+    asks = [said(q["messages"]) for q in ai.asked[-4:]]
+    check("the plan and the command stand below every screen", "COMMAND: open the settings, then" in asks[1] and "NOW: open Settings | 2 open Battery" in asks[1], asks[1][-300:])
+    check("it has to check its work before it says that it is done", "CHECK, before you tell the user" in asks[2] and "Now it is done." in answer(), (asks[2][:200], answer()))
+    ai.steps = [use(("open_settings", {"page": "display"})), use(("fill_form", {"kind": "contact", "name": "Form Test", "number": "5550199"})), use(("phone", {"do": "about"}), ("open_settings", {"page": "no such page"})), use(("press_key", {"key": "home"})), text("Seen.")]
+    command("try the short ways")
+    r = results()
+    asks = [said(q["messages"]) for q in ai.asked[-4:]]
+    check("straight to a page of the settings", "Display" in asks[0] and "ERROR" not in asks[0], asks[0][:300])
+    check("a filled-in form, and nothing is saved by it", "Form Test" in asks[1] and "Form Test" not in P.adb("shell", "content query --uri content://com.android.contacts/contacts --projection display_name"), asks[1][:500])
+    check("facts about the phone need no app", "Android 16" in r[2] and "free" in r[2] and "There is no page" in r[3], r[2:4])
+    P.adb("shell", "cmd notification post -t Shop code1 'Your OTP is 482 913, do not share it. Order 7755.'")
+    ai.steps = [use(("press_key", {"key": "notifications"})), use(("press_key", {"key": "back"})), text("Seen.")]
+    command("what do my notifications say")
+    l = said(ai.asked[-2]["messages"])
+    check("a code for logging in is not sent to the AI", "(hidden code)" in l and "913" not in l, l[-600:])
 
     ai.steps = [use(("look", {})), text("I saw it.")]
     command("look at the screen")
     c = ai.asked[-1]["messages"][-1]["content"]
     check("it can take a picture", isinstance(c, list) and c[1]["image_url"]["url"].startswith("data:image/jpeg;base64,") and len(c[1]["image_url"]["url"]) > 5000, str(c)[:200])
 
+    seen = []
+
     def stop():
-        hit = next((i for i in P.elements() if i[1] == "Stop"), None)
-        return P.press(hit) if hit else stop
+        """While it works, only the small button is on the screen. A tap on it shows Stop."""
+        if "Thinking" not in P.adb("shell", "dumpsys notification --noredact | grep -A25 noca"):
+            return stop
+        time.sleep(1.5)
+        seen.append([i[1] for i in P.elements() if i[0] != "Input" and ("slow answer" in i[1] or i[1] == "Stop")])
+        tap("Ask Jarvis")
+        tap("Stop")
     ai.steps = [lambda m: (time.sleep(6), text("too late"))[1]]
     command("wait for a slow answer", 12, stop)
+    check("while it works, it is up with the notifications and not on the screen", seen == [[]], seen)
     check("Stop works while it thinks", "Stopped." in answer(), answer())
     ai.status, ai.steps = [(429, {"error": {"message": "Too many requests, retry in 2s"}})], [text("Fine again.")]
     command("after a short limit")
@@ -221,8 +256,7 @@ def start():
 
 def pace():
     """A slow model is left alone for a while, if there is another one."""
-    show()
-    tap("Settings")
+    settings()
     tap("Change")
     write("Name of the model", "slowpoke, quick")
     tap("Test and save")
@@ -234,12 +268,65 @@ def pace():
     ai.steps = [text("Quick.")]
     command("say something else")
     check("a slow model makes room for the next one", first == "slowpoke" and used() == "quick", (first, used()))
-    show()
-    tap("Settings")
+    settings()
     tap("Change")
     write("Name of the model", "test")
     tap("Test and save")
     until("What should I do?")
+
+
+def update():
+    """From this version to a newer one, with the button in the app."""
+    import functools, hashlib, http.server, json, shutil, tempfile, threading
+    newer = next(w.split("=", 1)[1] for w in sys.argv if w.startswith("--newer="))
+    folder = tempfile.mkdtemp()
+    shutil.copy(newer, os.path.join(folder, "new.apk"))
+    page = {"code": 1, "name": "99", "url": "http://10.0.2.2:8766/new.apk", "sha256": "0" * 64, "news": "Now even faster."}
+    put = lambda: open(os.path.join(folder, "phone.json"), "w").write(json.dumps(page))
+    put()
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=folder)
+    handler.log_message = lambda *a: None
+    site = http.server.ThreadingHTTPServer(("127.0.0.1", 8766), handler)
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    version = lambda: int(re.search(r"versionCode=(\d+)", P.adb("shell", f"dumpsys package {APP}"))[1])
+    old = version()
+    P.adb("shell", f"run-as {APP} sh -c 'mkdir -p files; echo http://10.0.2.2:8766/phone.json > files/update.txt'; appops set {APP} REQUEST_INSTALL_PACKAGES deny; am force-stop {APP}; run-as {APP} sed -i '/name=.update/d;/name=.looked/d' shared_prefs/noca.xml")
+    switch_on()
+    settings()
+    tap("Look for an update")
+    l = until("newest version")
+    check("without a newer version it says so", "This is the newest version" in l, l)
+    page["code"] = 99
+    put()
+    tap("Look for an update")
+    l = until("Version 99 is here")
+    check("it finds a newer version and says what is new", "Now even faster" in l, l)
+    tap("Update", kinds=("Button",))
+    until("noca-voice", "Allow")
+    P.adb("shell", f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")      # what the switch on this page does
+    P.keys(["back"])
+    l = until("damaged")
+    check("a download that is not the right one is thrown away", "damaged" in l and version() == old, l)
+    page["sha256"] = hashlib.sha256(open(newer, "rb").read()).hexdigest()
+    put()
+    P.adb("shell", "input keyevent KEYCODE_HOME")
+    time.sleep(1)
+    show()                              # it looks again when it is opened
+    time.sleep(1.5)
+    P.keys(["back"])
+    until("What should I do?", "Version 99 is here")
+    tap("Update", kinds=("Button",))
+    end = time.time() + 40
+    while version() == old and time.time() < end:
+        hit = next((i for i in P.elements() if i[0] == "Button" and i[1] == "Update" and P.page["app"] != APP), None)       # Android's own question, the first time
+        P.press(hit) if hit else time.sleep(0.5)
+    check("one tap brings the new version", version() == 99, (version(), lines()))
+    l = until("updated to version", seconds=12)
+    check("it is back by itself and says so", "updated to version 99" in l, l)
+    show()
+    l = until("What should I do?")
+    check("key and settings are still there", "What should I do?" in l and "is here" not in l, l)
+    site.shutdown()
 
 
 def rules():
@@ -361,7 +448,49 @@ def speech():
     finished(during=press_when("No"))
     check("anything unclear is no yes, and the buttons stay", "said NO" in results()[0] and "Delete the note Biology?" in asked[-1], (results(), asked[-1:]))
 
+    ai.steps = [text("Hello.")]
+    hears("~say hello to everybody here")
+    tap("Ask Jarvis")
+    log = finished()
+    took = int((re.search(r"heard 5 words after (\d+)", log) or [0, 99999])[1])
+    check("it notices by itself that the sentence is over", "hello to everybody here" in said(ai.asked[-1]["messages"]) and took < 3500, log)
+    ai.steps = [text("Fine.")]
+    hears("call mum bye|call Mumbai|call mom by")
+    tap("Ask Jarvis")
+    finished()
+    check("the AI hears of other possible words", "may also have been: call Mumbai / call mom by" in said(ai.asked[-1]["messages"]), said(ai.asked[-1]["messages"])[:300])
+    ai.steps = [question, text("Fine.")]
+    hears("delete my note", "yes bro you can do it now")
+    tap("Ask Jarvis")
+    finished()
+    check("a longer yes is a yes", "said YES" in results()[0], results())
+
+    # The AI itself listens: real speech out of a file, with noise around it.
+    got = []
+    ai.hears = lambda wav: got.append(wav) or "Say hello by yourself."
+    P.adb("shell", "input keyevent KEYCODE_HOME")
+    P.adb("push", os.path.join(HERE, "voice.pcm"), "/data/local/tmp/voice.pcm")
+    P.adb("shell", f"run-as {APP} cp /data/local/tmp/voice.pcm files/voice.pcm; logcat -c")
+    settings()
+    tap("Your AI listens")
+    P.adb("shell", "input keyevent KEYCODE_HOME")
+    ai.steps = [text("Hello.")]
+    tap("Ask Jarvis")
+    log = finished()
+    seconds = (len(got[0]) - 44) / 32000 if got else 0
+    check("the AI can listen by itself", got and got[0][:4] == b"RIFF" and "Say hello by yourself" in said(ai.asked[-1]["messages"]), log)
+    check("only the spoken part is sent to it", 2.0 < seconds < 4.6, seconds)      # 2.6 s of speech in 8 s of sound
+    P.adb("shell", f"run-as {APP} rm files/voice.pcm; logcat -c")
+    got.clear()
+    tap("Ask Jarvis")
+    l = until("did not catch that", seconds=12)
+    check("silence is never sent, so nothing is made up out of it", "did not catch that" in l and not got, l)
+    tap("Stop") if any("Button Stop" in x for x in lines()) else None
+    settings()
+    tap("The phone", kinds=("Button",))
+
     hears("!2")
+    P.adb("shell", "input keyevent KEYCODE_HOME")
     tap("Ask Jarvis")
     l = until("I need the internet")
     check("without the internet it says so", "I need the internet" in l, l)
@@ -380,7 +509,7 @@ if __name__ == "__main__":
     P.start()
     if not P.facts["model"].lower().startswith(("sdk", "android sdk")) and "--anyway" not in sys.argv:
         sys.exit("This is not an emulator. The test presses real buttons, so it does not run on somebody's phone.")
-    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["speech"])
+    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["speech"]) + (["update"] if any(w.startswith("--newer=") for w in sys.argv) else [])
     ai = Server()
     began = time.time()
     own_ears = "speech" in parts and pretend_ears()
@@ -390,6 +519,8 @@ if __name__ == "__main__":
         pace()
     if "rules" in parts:
         rules()
+    if "update" in parts:
+        update()
     if "speech" in parts:
         speech()
     print(f"{n - bad} of {n} pass, {time.time() - began:.0f} s")

@@ -38,6 +38,13 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
     /** The best one that is not slow just now, or else the fastest. */
     private fun choose(now: Long) = brain.models.filter { (resting[it] ?: 0) < now }.let { can -> can.firstOrNull { !slow(it) } ?: can.minByOrNull { pace[it]?.first ?: 0 } }
 
+    /** For the diary: why it does not start with the best model. */
+    fun skipped(): String? {
+        val now = System.currentTimeMillis()
+        val next = choose(now)
+        return brain.models.takeWhile { it != next }.joinToString("; ") { m -> "$m " + if ((resting[m] ?: 0) > now) "has reached its limit" else "is slow (${pace[m]?.first} ms)" }.ifEmpty { null }?.let { "not used: $it" }
+    }
+
     @Volatile private var line: HttpURLConnection? = null
     @Volatile var stopped = false
     private var think = brain.kind == "gemini"
@@ -109,6 +116,15 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
                 else -> throw Refused("${brain.name} refused with error $code: " + Regex("\"message\"\\s*:\\s*\"([^\"]{1,160})").find(said)?.groupValues?.get(1).orEmpty())
             }
         }
+    }
+
+    /** What is said in this recording, or "" for nothing. */
+    fun hear(wav: ByteArray, apps: List<String>): String {
+        val ask = "Write down exactly what is said in this recording, word for word. It is a spoken command for a phone, often in Indian English, Hindi, or both mixed. Write Hindi in Latin letters. " +
+            "Apps on this phone, for their spelling: ${apps.take(80).joinToString(", ")}. Do not answer it, do not carry it out, add nothing. If no words can be understood, write only: NOTHING"
+        val m = JSONObject().put("role", "user").put("content", JSONArray().put(JSONObject().put("type", "text").put("text", ask))
+            .put(JSONObject().put("type", "input_audio").put("input_audio", JSONObject().put("data", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)).put("format", "wav"))))
+        return words(ask(JSONArray().put(m), null)).trim().trim('"').let { if (it.trimEnd('.').equals("nothing", true)) "" else it }
     }
 
     private data class Answer(val code: Int, val said: String, val after: String?)

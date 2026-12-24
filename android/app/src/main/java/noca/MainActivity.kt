@@ -56,11 +56,47 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("where", where) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i }
-    override fun onResume() { super.onResume(); draw() }
+    override fun onResume() {
+        super.onResume()
+        draw()
+        if (updating && packageManager.canRequestPackageInstalls()) Update.known(this)?.let { update(it) }
+        else store.update.let { before ->
+            Thread {
+                runCatching { Update.look(this) }
+                if (store.update != before) runOnUiThread { if (where == "home" && (currentFocus as? EditText)?.text.isNullOrEmpty()) draw() }
+            }.start()
+        }
+        updating = false
+    }
+
+    // ---- a newer version ----
+    private var updating = false                        // the user is allowing it in the settings
+    private var told: TextView? = null
+    private fun update(n: Update.New) {
+        if (Agent.busy) { told?.text = "First let me finish what I am doing."; return }
+        if (!packageManager.canRequestPackageInstalls()) {
+            updating = true
+            android.widget.Toast.makeText(this, "Allow noca-voice to update itself, then come back.", android.widget.Toast.LENGTH_LONG).show()
+            return open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+        }
+        told?.text = "Updating. The app closes for a moment."
+        Thread {
+            try { Update.install(this, n) } catch (e: Exception) { Diary.add("the update failed: ${e.javaClass.simpleName}"); runOnUiThread { told?.text = (e as? Problem)?.message ?: "That did not work. Please check the internet." } }
+        }.start()
+    }
+    private fun LinearLayout.offer(): Boolean {
+        val n = Update.known(this@MainActivity) ?: return false
+        put(words("Version ${n.name} is here", 21f, true), 22)
+        if (n.news.isNotEmpty()) put(words(n.news), 2)
+        put(button("Update") { update(n) }, 12, false)
+        told = words("", 17f, true)
+        put(told!!, 8)
+        return true
+    }
     override fun onRequestPermissionsResult(n: Int, p: Array<String>, r: IntArray) { super.onRequestPermissionsResult(n, p, r); draw() }
     @SuppressLint("GestureBackNavigation") @Deprecated("Deprecated in Java") override fun onBackPressed() = back()      // up to Android 12; newer ones use the callback above
     private fun back() { if (where == "home") moveTaskToBack(true) else go("home") }
-    private fun go(to: String) { where = to; draw() }
+    private fun go(to: String) { where = to; draw(); (page.parent as ScrollView).scrollTo(0, 0) }
 
     // ---- building blocks ----
     private fun round(color: Int, r: Int, line: Int = 0) = GradientDrawable().apply { setColor(color); cornerRadius = r * d; if (line != 0) setStroke(dp(2), line) }
@@ -218,6 +254,14 @@ class MainActivity : Activity() {
         val typing = intent.getBooleanExtra("type", false).also { intent.removeExtra("type") }
         part(BLUE) {
             top("What should I do?") { go("settings") }
+            offer()
+            if (!getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
+                put(words("While it works, it shows what it is doing up with your notifications, and nothing covers your screen.", 17f), 22)
+                put(button("Allow its notification", false) {
+                    if (Build.VERSION.SDK_INT >= 33 && !getPreferences(0).getBoolean("asked2", false)) { getPreferences(0).edit().putBoolean("asked2", true).apply(); requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2) }
+                    else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }, 10, false)
+            }
             val f = field("For example: turn on the flashlight", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT, ground = Color.WHITE)
             f.imeOptions = EditorInfo.IME_ACTION_SEND
             f.contentDescription = "Your command"
@@ -262,6 +306,20 @@ class MainActivity : Activity() {
             f.setOnFocusChangeListener { _, on -> if (!on) store.name = f.text.toString().trim().ifEmpty { "Jarvis" } }
             put(f, 8)
             put(CheckBox(this@MainActivity).apply { text = "Speak its answers"; textSize = 17f; setTextColor(INK); isChecked = store.speaks; minHeight = dp(52); setOnCheckedChangeListener { _, on -> store.speaks = on } }, 12)
+            put(words("How it hears you", 21f, true), 22)
+            val ways = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            fun show() {
+                ways.removeAllViews()
+                for ((k, title, about) in listOf(
+                    Triple("phone", "The phone", "Your voice becomes text on the phone, or by the speech service of the phone."),
+                    Triple("mixed", "The phone, Hindi and English mixed", "For people who switch between the two. Android 14 or newer."),
+                    Triple("ai", "Your AI listens", "Best with mixed languages and names. The recording of each command then goes to ${store.brain?.name ?: "the AI you chose"}. With a free key, the company may keep it."))) {
+                    ways.put(button((if (store.hears == k) "\u2713 " else "") + title, store.hears == k) { store.hears = k; show() }, 10)
+                    if (store.hears == k) ways.put(words(about), 6)
+                }
+            }
+            show()
+            put(ways, 2)
             put(words("Its brain", 21f, true), 22)
             put(words(store.brain?.name ?: "Not chosen"), 2)
             put(button("Change", false) { go("key") }, 10, false)
@@ -281,6 +339,17 @@ class MainActivity : Activity() {
                     .putExtra(Intent.EXTRA_TEXT, Diary.report(packageManager.getPackageInfo(packageName, 0).versionName)), null))
             }, 10, false)
             put(words("Version ${packageManager.getPackageInfo(packageName, 0).versionName}. Free and open source, MIT licence.", 15f), 30)
+            if (!offer()) {
+                val said = words("", 17f, true)
+                put(button("Look for an update", false) {
+                    said.text = "Looking"
+                    Thread {
+                        val n = runCatching { Update.look(this@MainActivity, true) }
+                        runOnUiThread { if (n.getOrNull() != null) draw() else said.text = if (n.isSuccess) "This is the newest version." else "I can't reach the website. Please check the internet." }
+                    }.start()
+                }, 10, false)
+                put(said, 8)
+            }
             put(button("Open the project", false) { open("https://github.com/rishu-tgbmrk11-boop/noca-voice") }, 10, false)
         }
     }

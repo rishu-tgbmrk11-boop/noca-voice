@@ -19,6 +19,14 @@ TASKS = [
     ("Remove Asha Rao from my contacts", "true", "Yes", lambda said: "Asha Rao" not in contacts() and t.asked),
     ("In the settings, how much storage is free?", "true", None, lambda said: "GB" in said),
     ("Which Android version is on this phone?", "true", None, lambda said: "16" in said),
+    # several parts, where a weak AI likes to forget one
+    ("Let the screen stay on for 2 minutes, turn on the dark theme, and then tell me which Android version I have", "settings put system screen_off_timeout 60000; cmd uimode night no", None,
+     lambda said: sh("settings get system screen_off_timeout") == "120000" and "yes" in sh("cmd uimode night") and "16" in said),
+    ("Add a contact named Ravi Verma with the number 9123456780, then set an alarm for ten past seven in the morning, and after that turn off the dark theme", "cmd uimode night yes", "Yes",
+     lambda said: "Ravi Verma" in contacts() and "9123456780" in re.sub(r"[ ()-]", "", contacts()) and "no" in sh("cmd uimode night").split(":")[-1] and "7:10" in sh("dumpsys alarm") + sh("dumpsys activity service com.android.deskclock") + said),
+    ("Look up the number of Ravi Verma in my contacts and write it into a new message to 5550123, but do not send it", "am force-stop com.android.messaging", None,
+     lambda said: "9123456780" in re.sub(r"[ ()-]", "", sh("uiautomator dump /sdcard/x.xml >/dev/null; cat /sdcard/x.xml")) + re.sub(r"[ ()-]", "", " ".join(t.lines())) and not t.asked),
+    ("Find out in the settings how much storage is used, then make a contact named Storage Note with the number 1234567, and tell me the storage at the end", "true", "Yes", lambda said: "Storage Note" in contacts() and "GB" in said),
 ]
 
 if __name__ == "__main__":
@@ -36,7 +44,7 @@ if __name__ == "__main__":
         ai.asked.clear()
         t.asked.clear()
         began = time.time()
-        log = t.command(words, 110, t.press_when(reply) if reply else None)
+        log = t.command(words, 200, t.press_when(reply) if reply else None)
         took = time.time() - began
         said = t.answer()
         try:

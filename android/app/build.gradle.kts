@@ -7,8 +7,8 @@ android {
         applicationId = "io.github.rishu_tgbmrk11_boop.nocavoice"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = (findProperty("code") as String?)?.toInt() ?: 3        // -Pcode=99: for testing updates
+        versionName = if (hasProperty("code")) "99" else "0.3"
     }
     buildTypes {
         release {

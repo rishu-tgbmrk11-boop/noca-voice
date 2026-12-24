@@ -10,7 +10,7 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import java.io.File
 
-/** Pretend ears for the tests, because an emulator has none. Each time it listens, it "hears" the next line of files/ears.txt. A line like "!13" is an error with that number. */
+/** Pretend ears for the tests, because an emulator has none. Each time it listens, it "hears" the next line of files/ears.txt. A line like "!13" is an error with that number, and after "~" it never notices that the sentence is over. */
 class Parrot : RecognitionService() {
     private val main = Handler(Looper.getMainLooper())
 
@@ -23,9 +23,13 @@ class Parrot : RecognitionService() {
         c.readyForSpeech(Bundle())
         fun later(ms: Long, act: () -> Unit) = main.postAtTime({ runCatching(act) }, c, SystemClock.uptimeMillis() + ms)
         if (line.startsWith("!")) { later(150) { c.error(line.drop(1).toInt()) }; return }
-        fun words(s: String) = Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(s)) }
+        if (line.startsWith("~")) {                     // one that never notices the end of a sentence
+            later(300) { c.partialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(line.drop(1))) }) }
+            return
+        }
+        fun words(s: String) = Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, ArrayList(s.split("|"))) }
         c.beginningOfSpeech()
-        later(300) { c.partialResults(words(line.substringBefore(' '))) }
+        later(300) { c.partialResults(words(line.substringBefore('|').substringBefore(' '))) }
         later(900) { c.endOfSpeech(); c.results(words(line)) }
     }
 

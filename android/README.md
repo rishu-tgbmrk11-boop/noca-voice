@@ -8,10 +8,13 @@ Say it, and your phone does it: this app opens apps, taps, types and scrolls for
 
 - Tap the small button at the edge of the screen, in any app, and speak. Or type the command in the app.
 - To call it by holding the power or home button, or the button of your earbuds, choose it as your phone's digital assistant (in its settings).
-- If it did not catch you, it says so and listens again. While it works, it shows what it understood and how long it has been at it; tap Stop to end it.
+- If it did not catch you, it says so and listens again. While it works, nothing covers your screen: what it is doing stands up with your notifications, with a Stop button. A tap on the small button shows it, too.
+- For a command with several parts it writes down a plan first, and checks its work before it says that it is done. If it gets stuck, it takes a picture of the screen, with a number on every button, and tries another way.
+- It opens pages of the settings directly, and new contacts, messages, mails and events already filled in. For YouTube, Maps, WhatsApp and some more it knows links that lead straight to the result.
 - It reads the names on the screen, asks the AI you chose for the next step, does it, and looks again. Only if the names say too little does it take a picture.
 - Everyday things are done at once, without the AI: the battery, the flashlight, the volume, alarms, timers, the time, opening an app, back, home, a screenshot, music.
 - Free AIs can be slow. It measures how long each model takes, and goes on with the next one when one is slow.
+- New versions come inside the app: it looks once a day and shows an Update button. The first time, Android asks you to allow it.
 
 ## Its rules, checked in the code
 
@@ -25,7 +28,7 @@ The rules are written by [build_rules.py](build_rules.py) out of the files of th
 
 ## What is sent where
 
-What is on the screen while it works on a command goes to the AI you chose, with your own key, and to nobody else. There is no server of ours. Your voice is turned into text by the speech recognition of your phone: on the phone itself where the phone can do that, otherwise by the service it uses for that, such as Google's. The key is encrypted with Android's key store. The last 30 commands stay on the phone, and so does a log for finding problems, without words, texts or names; you can share that in the settings.
+What is on the screen while it works on a command goes to the AI you chose, with your own key, and to nobody else. There is no server of ours. Once a day it asks this project's website on GitHub whether there is a newer version, and sends nothing about you with it. Your voice is turned into text by the speech recognition of your phone: on the phone itself where the phone can do that, otherwise by the service it uses for that, such as Google's. In the settings you can also let the AI itself listen, which is best for mixed languages: then the recording of each command goes to it, too. Codes in messages, such as those for logging in, are left out of what the AI gets to read. The key is encrypted with Android's key store. The last 30 commands stay on the phone, and so does a log for finding problems, without words, texts or names; you can share that in the settings.
 
 With a **free** Google Gemini key, Google may use what is sent to improve its products, and people may read it. So keep private things off the screen, or use a paid key.
 
@@ -64,7 +67,10 @@ python tests/tasks.py haiku                  # everyday tasks with a real AI; us
 | `Instant.kt` | What needs no AI |
 | `Gate.kt`, `Rules.java` | What needs a yes |
 | `Ai.kt` | Talks to the AI, with limits and errors |
-| `Bubble.kt`, `Speech.kt` | The floating button, the yes-or-no question, ears and voice |
+| `Update.kt` | New versions: finds, checks and installs them |
+| `Ways.kt`, `Doors.kt` | Links, pages and filled-in forms that save steps, and hints for often used apps |
+| `Bubble.kt`, `Status.kt` | The floating button, the yes-or-no question, and the notification while it works |
+| `Speech.kt`, `Ears.kt` | Its ears and its voice |
 | `MainActivity.kt` | Setting it up, typing a command, settings |
 | `Diary.kt` | What happened and when, for problem reports, without anything private |
 | `Store.kt` | What it remembers, only on the phone |
