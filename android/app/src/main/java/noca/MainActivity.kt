@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var page: LinearLayout
     private var where = "home"
+    private val SAVES = Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")
     private val d get() = resources.displayMetrics.density
     private fun dp(n: Int) = (n * d).toInt()
 
@@ -92,7 +93,9 @@ class MainActivity : Activity() {
         build()
         page.addView(this, LinearLayout.LayoutParams(-1, -2, if (fill) 1f else 0f))
     }
-    private fun open(link: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+    private fun open(link: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+    /** Not every phone has every page of the settings. */
+    private fun open(i: Intent) = try { startActivity(i) } catch (e: Exception) { if (i.action != Intent.ACTION_VIEW) startActivity(Intent(Settings.ACTION_SETTINGS)) else Unit }
 
     // ---- what it still needs ----
     private val mayHear get() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -129,15 +132,15 @@ class MainActivity : Activity() {
         }
         part(Color.WHITE, true) {
             step("Choose its brain", "It thinks with an AI of your choice. A free key from Google Gemini or OpenRouter is enough to start.", store.ready, store.brain?.name ?: "", "Choose") { go("key") }
-            step("Let it hear you", "The microphone is used only after you tap its button. You can also type instead.", mayHear, "Allowed", "Allow microphone") {
-                if (!mayHear && getPreferences(0).getBoolean("asked", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            step("Let it hear you", "The microphone is used only after you tap its button, and the speech recognition of your phone turns it into text. You can also type instead.", mayHear, "Allowed", "Allow microphone") {
+                if (!mayHear && getPreferences(0).getBoolean("asked", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 else { getPreferences(0).edit().putBoolean("asked", true).apply(); requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
             }
             step("Let it use the phone", "Switch on noca-voice in the accessibility settings. This is how it sees buttons and presses them.", hasHands, "On", "Switch on") { explain() }
             if (!hasHands && Build.VERSION.SDK_INT >= 33) {
                 put(words("Does Android say \"Restricted setting\"?", 17f, true), 26)
                 put(words("That happens with every app that is not from the Play Store. Open the app info, tap the three dots at the top right, and choose \"Allow restricted settings\". The three dots only appear after you tried to switch it on once."), 6)
-                put(button("Open app info", false) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, 12, false)
+                put(button("Open app info", false) { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, 12, false)
             }
         }
     }
@@ -156,7 +159,7 @@ class MainActivity : Activity() {
                 "\u2022 What is on the screen then goes to the AI you chose (${store.brain?.name ?: "not chosen yet"}), sometimes as a picture. Nobody else gets it, and there is no server of ours.\n" +
                 "\u2022 Password and money apps are blocked, and password fields are never typed into.\n" +
                 "\u2022 It can make mistakes. Watch it, and tap Stop if something looks wrong.\n\nIn the next list, choose noca-voice and switch it on.")
-            .setPositiveButton("Agree and continue") { _, _ -> store.agreed = true; startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .setPositiveButton("Agree and continue") { _, _ -> store.agreed = true; open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             .setNegativeButton("Not now", null).show()
     }
 
@@ -223,10 +226,10 @@ class MainActivity : Activity() {
             put(f, 20)
             val row = LinearLayout(this@MainActivity)
             row.addView(button("Do it") { send() })
-            if (mayHear && Speech(this@MainActivity).run { canHear.also { close() } }) row.addView(button("Speak", false) { Hands.me?.bubble?.listen() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+            if (Speech.canHear(this@MainActivity)) row.addView(button("Speak", false) { Hands.me?.bubble?.listen() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
             put(row, 14)
             if (typing) { f.requestFocus(); f.postDelayed({ getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0) }, 200) }
-            if (Hands.me == null) put(words("Android has paused it. Switch noca-voice off and on again in the accessibility settings.", 17f, true), 16)
+            if (Hands.me == null) put(words("Android has paused it. Switch noca-voice off and on again in the accessibility settings." + if (SAVES) " If it happens again: open the app info, allow Autostart, and set the battery saver to No restrictions. Phones of this brand switch apps off to save power." else "", 17f, true), 16)
         }
         part(Color.WHITE, true) {
             val past = store.past()
@@ -264,7 +267,7 @@ class MainActivity : Activity() {
             put(button("Change", false) { go("key") }, 10, false)
             put(words("Call it with a button", 21f, true), 26)
             put(words("Choose noca-voice as your phone's digital assistant. Then hold the power or home button, or the button of your earbuds, and speak."), 2)
-            put(button("Choose the assistant", false) { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }, 10, false)
+            put(button("Choose the assistant", false) { open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }, 10, false)
             put(words("Apps it must not look into", 21f, true), 26)
             put(words("Password and money apps are always hidden from it." + if (store.hidden.isEmpty()) "" else " You hid ${store.hidden.size} more."), 2)
             put(button("Choose apps", false) { go("hide") }, 10, false)

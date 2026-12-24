@@ -2,7 +2,7 @@
 
 Say it, and your phone does it: this app opens apps, taps, types and scrolls for you. No laptop needed.
 
-**It is new and an experiment.** It passes its tests on a virtual phone with Android 16. Very few real phones have tried it yet.
+**It is new and an experiment.** It passes its tests on a virtual phone with Android 16, but nobody has tried it on a real phone yet. If you do, please [say how it went](https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose).
 
 ## What it does
 
@@ -35,6 +35,8 @@ Android 9 or newer. There is no finished version to download yet; until then you
 2. In the app: choose an AI and paste its key, allow the microphone, and switch on noca-voice in the accessibility settings.
 3. If Android says "Restricted setting": open the app info, tap the three dots, choose "Allow restricted settings", and switch it on again. Android does this with every app that is not from the Play Store.
 
+Xiaomi, Redmi and Poco phones switch apps off to save power. If it stops working there, open its app info, allow Autostart, and set the battery saver to "No restrictions".
+
 Phones in Google's Advanced Protection do not allow apps like this one. Google Play does not allow them either, so it will not be there.
 
 ## Build and test
@@ -46,7 +48,8 @@ It needs Java 17 and the Android SDK (`JAVA_HOME`, `ANDROID_HOME`).
 python build_rules.py                        # after a change to gate.py, phone.py or brain.py
 python build_hand.py                         # hand.jar, the helper for the laptop version
 
-# on an emulator without personal things on it: these press real buttons
+# on an emulator without personal things on it: these press real buttons. Emulators have no speech recognition,
+# so the test version brings pretend ears (app/src/debug), which are not in the real app
 python tests/test_app.py app/build/outputs/apk/debug/app-debug.apk
 python tests/tasks.py haiku                  # everyday tasks with a real AI; uses your own Claude limit
 ```

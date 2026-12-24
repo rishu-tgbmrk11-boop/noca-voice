@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Carries out one command: asks the AI, does what it says, shows it the new screen, until it is done. */
 object Agent {
@@ -38,8 +39,8 @@ object Agent {
     }
 
     @Volatile private var ai: Ai? = null
-    @Volatile var busy = false
-        private set
+    private val working = AtomicBoolean()
+    val busy get() = working.get()
 
     fun stop() { ai?.stop() }
 
@@ -51,9 +52,8 @@ object Agent {
     /** Run on a thread of its own. Returns what to say. */
     fun run(hands: Hands, store: Store, command: String, watch: Watcher): String {
         val brain = store.brain ?: return "First choose an AI in the app."
-        if (busy) return "I am still working on something."
         if (hands.locked) return "Unlock the phone first."
-        busy = true
+        if (!working.compareAndSet(false, true)) return "I am still working on something."
         left = 0; no = false; last = null to 0L
         val mind = Ai(brain, store.key)
         ai = mind
@@ -98,16 +98,17 @@ object Agent {
                                 if (n < calls.length() - 1) shown = hands.read()
                             }
                         }
-                    } catch (e: Problem) {
-                        result = "ERROR: ${e.message}"
+                    } catch (e: JSONException) {
+                        result = "ERROR: these were not valid arguments. Nothing was done."
+                    } catch (e: Exception) {            // also what Android itself refuses, such as an address that no app opens
+                        if (e is Stopped || e is Refused) throw e
+                        result = "ERROR: " + if (e is Problem) e.message else "the phone refused this (${e.javaClass.simpleName})."
                         if (n < calls.length() - 1 || f.optString("name") in ACTIONS) result += "\n" + runCatching { screen(hands, store) }.getOrDefault("")
                         messages.put(answer(c, result))
                         for (rest in n + 1 until calls.length()) messages.put(answer(calls.getJSONObject(rest).also { if (it.optString("id").isEmpty()) it.put("id", "call_${round}_$rest") }, "Not done, because the step before failed."))
                         break
-                    } catch (e: JSONException) {
-                        result = "ERROR: these were not valid arguments. Nothing was done."
                     }
-                    Log.i("noca", "${f.optString("name")} ${f.optString("arguments").take(200)} -> ${result.lineSequence().first().take(200)}")
+                    Log.i("noca", f.optString("name") + if ("ERROR" in result) " failed" else "")       // never what was typed or read: other programs may see this log
                     messages.put(answer(c, result))
                 }
                 picture?.let { messages.put(JSONObject().put("role", "user").put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "(The picture.)")).put(image(it)))) }
@@ -122,7 +123,7 @@ object Agent {
         } finally {
             Log.i("noca", "${mind.requests} requests, ${(SystemClock.uptimeMillis() - began) / 1000.0} s, ${mind.model}")
             ai = null
-            busy = false
+            working.set(false)
         }
     }
 
@@ -180,7 +181,7 @@ object Agent {
                 allow(Gate.click(i.kind, i.name, around(i), hands.label(shown.app) + " " + shown.title, shown.asksPermission), i.name) { hands.press(i, a.optBoolean("long")) }
             }
             "tap_at" -> {
-                val k = hands.resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels, shown.items.maxOfOrNull { i -> i.box.bottom } ?: 0) / 1200.0 }.coerceAtLeast(1.0)
+                val k = hands.scale
                 val x = (a.getDouble("x") * k).toInt()
                 val y = (a.getDouble("y") * k).toInt()
                 val here = shown.at(x, y)               // things may lie on top of each other

@@ -47,6 +47,11 @@ class Hands : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    override fun onConfigurationChanged(c: android.content.res.Configuration) {
+        super.onConfigurationChanged(c)
+        if (me === this) main.post { bubble.turned() }
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
         Agent.stop()
         me = null
@@ -56,6 +61,9 @@ class Hands : AccessibilityService() {
 
     private val size get() = resources.displayMetrics.let { getSystemService(android.view.WindowManager::class.java).run {
         if (Build.VERSION.SDK_INT >= 30) maximumWindowMetrics.bounds else Rect(0, 0, it.widthPixels, it.heightPixels) } }
+
+    /** How many pixels of the phone one pixel of a picture stands for. */
+    val scale get() = size.let { max(1f, max(it.width(), it.height()) / 1200f) }
 
     val locked get() = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
 

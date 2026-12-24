@@ -77,7 +77,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     private var up = false
     private val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
     private val small = WindowManager.LayoutParams(dp(56), dp(56), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.END or Gravity.TOP; x = dp(6); y = hands.resources.displayMetrics.heightPixels * 6 / 10 }
-    private val wide = WindowManager.LayoutParams(-1, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(44); width = hands.resources.displayMetrics.widthPixels - dp(24) }
+    private val wide = WindowManager.LayoutParams(-1, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(44); width = minOf(hands.resources.displayMetrics.widthPixels - dp(24), dp(560)) }
 
     private fun choice(name: String, act: () -> Unit) = TextView(hands).apply {
         text = name
@@ -118,6 +118,14 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         runCatching { windows.removeView(button) }
     }
 
+    /** The phone was turned or unfolded: stay on the screen. */
+    fun turned() {
+        val m = hands.resources.displayMetrics
+        small.y = small.y.coerceIn(dp(40), maxOf(dp(40), m.heightPixels - dp(120)))
+        wide.width = minOf(m.widthPixels - dp(24), dp(560))
+        if (up) for ((v, p) in listOf(card to wide, button to small)) runCatching { windows.updateViewLayout(v, p) }
+    }
+
     /** Out of the way for a touch or a picture. Called from the thread that works. */
     fun aside(on: Boolean) {
         val done = java.util.concurrent.CountDownLatch(1)
@@ -134,6 +142,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     }
 
     private fun put(words: String, question: Boolean = false, stoppable: Boolean = !question) {
+        hands.main.removeCallbacks(gone)                // meant for what was shown before
         text.text = words
         yes.visibility = if (question) View.VISIBLE else View.GONE
         no.visibility = yes.visibility
@@ -152,15 +161,15 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     fun listen() {
         if (Agent.busy) return
         if (!store.ready) return put("First open the app and choose an AI.", stoppable = false).also { fade(4000) }
-        if (!speech.canHear || hands.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (!speech.canHear) {
             hands.startActivity(android.content.Intent(hands, MainActivity::class.java).putExtra("type", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         wave.live = true
         put("Listening")
-        speech.listen({ text.text = it }) { words ->
+        speech.listen({ text.text = it }) { words, wrong ->
             wave.live = false
-            if (words == null) { put("I did not hear anything.", stoppable = false); fade(2000) } else run(words)
+            if (words == null) { put(wrong, stoppable = false); fade(1500 + 50L * wrong.length) } else run(words)
         }
     }
 
@@ -179,7 +188,8 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         }.start()
     }
 
-    private fun fade(ms: Long) = hands.main.postDelayed({ if (!Agent.busy && !wave.live) card.visibility = View.GONE }, ms)
+    private val gone = Runnable { if (!Agent.busy && !wave.live) card.visibility = View.GONE }
+    private fun fade(ms: Long) = hands.main.postDelayed(gone, ms)
 
     override fun step(text: String) { hands.main.post { put(text) } }
 
@@ -198,9 +208,9 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     }
 
     private fun hear() {
-        if (!speech.canHear || hands.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (!speech.canHear) return
         wave.live = true
-        speech.listen({}) { words ->
+        speech.listen({}) { words, _ ->
             wave.live = false
             when (Answers.of(words)) {
                 true -> answer(true)

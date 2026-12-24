@@ -14,40 +14,76 @@ import android.speech.tts.UtteranceProgressListener
 /** Its ears and its voice, both from the phone itself. Use it only on the main thread. */
 class Speech(private val c: Context) {
     private var ears: SpeechRecognizer? = null
+    private var turn = 0                                // which time it listens; stopping ends it
     private var voice: TextToSpeech? = null
     private var ready = false
     private var next: Pair<String, () -> Unit>? = null
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
-    val canHear get() = SpeechRecognizer.isRecognitionAvailable(c)
-
-    init {
-        voice = TextToSpeech(c) { ok ->
-            ready = ok == TextToSpeech.SUCCESS
-            next?.let { (t, then) -> next = null; if (ready) say(t, then) else then() }
-            if (!ready) voice = null
-        }
+    companion object {
+        private var here = true                         // whether the phone itself understands speech; false after it turned out that it lacks the language
+        private fun itself(c: Context) = here && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)
+        fun canHear(c: Context) = c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            && (SpeechRecognizer.isRecognitionAvailable(c) || itself(c))
+        private const val NOTHING = "I did not hear anything."
+        private val WRONG = mapOf(
+            SpeechRecognizer.ERROR_NETWORK to "I need the internet to understand you.", SpeechRecognizer.ERROR_NETWORK_TIMEOUT to "I need the internet to understand you.",
+            SpeechRecognizer.ERROR_AUDIO to "The microphone did not work. Maybe another app is using it.",
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to "The speech recognition of your phone may not use the microphone. Allow it in the settings of that app, such as Google.",
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT to NOTHING, SpeechRecognizer.ERROR_NO_MATCH to NOTHING)
+        private val BUSY = setOf(SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 11)       // 11: disconnected
+        private const val OTHER = "The speech recognition of your phone did not work. Try again, or type it in the app."
     }
 
-    /** heard: the words so far. done: all of them, or null if nothing was understood. */
-    fun listen(heard: (String) -> Unit, done: (String?) -> Unit) {
+    val canHear get() = canHear(c)
+
+    init {
+        var none = false
+        voice = TextToSpeech(c) { ok ->
+            ready = ok == TextToSpeech.SUCCESS
+            none = !ready
+            if (none) voice = null
+            next?.let { (t, then) -> next = null; if (ready) say(t, then) else then() }
+        }
+        if (none) voice = null                          // a phone without any voice says so before the line above is done
+    }
+
+    /** heard: the words so far. done: all of them, or null and why not. */
+    fun listen(heard: (String) -> Unit, done: (String?, String) -> Unit) = listen(heard, done, 3)
+
+    private fun listen(heard: (String) -> Unit, done: (String?, String) -> Unit, tries: Int) {
         stop()
+        val mine = turn
         // On the phone itself where it can, so that the voice goes nowhere.
-        val e = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)) SpeechRecognizer.createOnDeviceSpeechRecognizer(c) else SpeechRecognizer.createSpeechRecognizer(c)
+        val own = itself(c)
+        val e = if (own && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(c) else SpeechRecognizer.createSpeechRecognizer(c)
         ears = e
         var over = false
-        fun finish(words: String?) {
+        fun finish(words: String?, wrong: String = NOTHING) {
             if (over) return
             over = true
             if (ears === e) ears = null
             e.destroy()
-            done(words)
+            done(words, wrong)
         }
         e.setRecognitionListener(object : RecognitionListener {
             private fun best(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
             override fun onResults(b: Bundle?) = finish(best(b).ifEmpty { null })
             override fun onPartialResults(b: Bundle?) { best(b).let { if (it.isNotEmpty() && !over) heard(it) } }
-            override fun onError(code: Int) = finish(null)
+            override fun onError(code: Int) {
+                android.util.Log.i("noca", "speech: error $code${if (own) " on the phone itself" else ""}")
+                // Many phones say that they can do it themselves, but were never given the language. Then the usual service does it.
+                if (own && code !in WRONG && (code !in BUSY || tries < 3) && SpeechRecognizer.isRecognitionAvailable(c)) here = false
+                // Either of them may still be busy with the last time, and needs a moment.
+                if (!over && tries > 0 && (own && !here || code in BUSY)) {
+                    over = true
+                    if (ears === e) ears = null
+                    e.destroy()
+                    main.postDelayed({ if (turn == mine) listen(heard, done, tries - 1) }, 400)
+                    return
+                }
+                finish(null, WRONG[code] ?: OTHER)
+            }
             override fun onReadyForSpeech(b: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(v: Float) {}
@@ -61,7 +97,12 @@ class Speech(private val c: Context) {
 
     fun say(text: String, then: () -> Unit = {}) {
         val v = voice ?: return then()
-        if (!ready) { next = text to then; return }
+        if (!ready) {                                   // it is still starting. If that takes too long, go on without a voice
+            val wait = text to then
+            next = wait
+            main.postDelayed({ if (next === wait) { next = null; then() } }, 4000)
+            return
+        }
         v.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             override fun onDone(id: String?) { main.post(then) }
@@ -73,6 +114,7 @@ class Speech(private val c: Context) {
     fun quiet() { voice?.stop() }
 
     fun stop() {
+        turn++
         ears?.destroy()
         ears = null
         quiet()

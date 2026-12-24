@@ -1,4 +1,4 @@
-"""The Android app on an emulator, with a scripted AI: setting it up, what needs a yes, what is off limits, stopping, limits of a key.
+"""The Android app on an emulator, with a scripted AI and pretend ears: setting it up, what needs a yes, what is off limits, stopping, limits of a key, speaking.
 Start an emulator without personal things on it, then: python android/tests/test_app.py path/to/app-debug.apk"""
 import os, re, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,12 +57,17 @@ def write(field, words):
     P.type(words)
 
 
-def set_up(address, model="test"):
-    P.adb("shell", f"pm grant {APP} android.permission.RECORD_AUDIO")
-    for _ in range(4):                  # what a person does in the accessibility settings
+def switch_on():
+    """What a person does in the accessibility settings. The app starts anew."""
+    for _ in range(4):
         P.adb("shell", f"settings put secure enabled_accessibility_services ''; sleep 0.5; settings put secure enabled_accessibility_services {APP}/noca.Hands; settings put secure accessibility_enabled 1; sleep 2")
         if "noca-voice" in P.adb("shell", "dumpsys accessibility | grep 'Bound services'"):
             break
+
+
+def set_up(address, model="test"):
+    P.adb("shell", f"pm grant {APP} android.permission.RECORD_AUDIO")
+    switch_on()
     show()
     tap("Choose")
     tap("Another address")
@@ -82,8 +87,21 @@ def set_up(address, model="test"):
 
 
 def show():
-    P.adb("shell", f"am start -n {APP}/noca.MainActivity")
-    time.sleep(1)
+    for _ in range(4):                  # on a slow machine, something that was opened before may come up later and cover it
+        P.adb("shell", f"am start -n {APP}/noca.MainActivity")
+        time.sleep(1)
+        P.loaded(1)
+        P.read()
+        if P.page["app"] == APP:
+            return
+
+
+def message_app():
+    """A chat to a number that does not exist. A new phone first says that its message app is old."""
+    P.adb("shell", "am start -a android.intent.action.SENDTO -d sms:5550123")
+    if "older version of Android" in until("Send message", seconds=4):
+        tap("OK")
+        until("Send message")
 
 
 def command(words, seconds=40, during=None):
@@ -93,6 +111,10 @@ def command(words, seconds=40, during=None):
     until("What should I do?")
     write("Your command" if any("Your command" in l for l in lines()) else "For example", words)
     tap("Do it")
+    return finished(seconds, during)
+
+
+def finished(seconds=40, during=None):
     end = time.time() + seconds
     while time.time() < end:
         if during:
@@ -186,9 +208,7 @@ def start():
 
 def rules():
     """What needs a yes, and what is never done."""
-    P.adb("shell", "am start -a android.intent.action.SENDTO -d sms:5550123")        # so that there is a chat
-    until("Send message", seconds=5)
-    chat = [use(("open_link", {"url": "https://example.org"}))]
+    message_app()
     write_it = lambda words: use(("type", {"name": "Send message", "text": words, "replace": True}))
     send = use(("tap", {"name": "Send Message"}))
     question = use(("ask_permission", {"question": "Send it to 555-0123?"}))
@@ -197,8 +217,7 @@ def rules():
     def in_chat(*steps):
         """The app goes home first, because it covers the screen; then back into the chat."""
         def opened(m):
-            P.adb("shell", "am start -a android.intent.action.SENDTO -d sms:5550123")
-            time.sleep(1.5)
+            message_app()
             return use(("wait", {"seconds": 0.5}))
         return [opened, *steps, text("Done with it.")]
 
@@ -232,17 +251,91 @@ def rules():
         check("nothing of the key can be read in its settings", "secret-key" not in kept and "10.0.2.2" in kept, kept)
 
 
+def pretend_ears():
+    """The pretend ears of the test version become those of the phone. Needs a phone that lets us be root, as the bare Android of an emulator does."""
+    P.close()
+    P.adb("root")
+    time.sleep(2)
+    P.adb("wait-for-device", seconds=30)
+    ears = f"{APP}/noca.Parrot"
+    P.adb("shell", f"settings put secure voice_recognition_service {ears}; cmd overlay fabricate --target android --name nocaears android:string/config_defaultOnDeviceSpeechRecognitionService string {ears}; cmd overlay enable --user 0 com.android.shell:nocaears")
+    own = "Parrot" in P.adb("shell", "cmd overlay lookup android android:string/config_defaultOnDeviceSpeechRecognitionService")
+    P.adb("unroot")
+    time.sleep(2)
+    P.adb("wait-for-device", seconds=30)
+    P.start()
+    return own
+
+
+def hears(*lines):
+    words = "\n".join(lines).encode()
+    P.adb("shell", f"run-as {APP} sh -c 'mkdir -p files; cat > files/ears.txt'", data=words)
+    P.adb("shell", f"service call speech_recognition 2 i32 1 s16 {APP} s16 noca.Parrot")      # Android's own switch for tests: the phone itself uses these ears for a minute
+    P.adb("shell", "logcat -c")
+
+
+def speech():
+    """Speaking to it, and answering its question by voice."""
+    check("this virtual phone can have pretend ears", own_ears)
+    P.adb("shell", f"am force-stop {APP}; input keyevent KEYCODE_HOME")      # it may have learned that the phone cannot do it itself
+    switch_on()
+    ai.steps = [text("Hello.")]
+    hears("say hello")
+    tap("Ask Jarvis")
+    log = finished()
+    check("the phone itself understands, if it can", "hello" in said(ai.asked[-1]["messages"]) and "error" not in log, log)
+
+    ai.steps = [use(("phone", {"do": "battery"})), text("It is full. Anything else?")]
+    hears("!13", "Jarvis how full is the battery")         # 13: the phone lacks the language; then the usual service has to do it
+    tap("Ask Jarvis")
+    log = finished()
+    first = said([m for m in ai.asked[-1]["messages"] if "Command:" in str(m.get("content"))])
+    check("a phone without its own language pack still understands", "error 13 on the phone itself" in log and "Command: how full is the battery" in first, (log, first[:200]))
+    l = until("I did not hear anything")
+    check("after a question of its own it listens again", "I did not hear anything" in l, l)
+
+    question = use(("ask_permission", {"question": "Delete the note Biology?"}))
+    for words, wanted in (("yes please", "said YES"), ("nahi", "said NO")):
+        ai.steps = [question, text("Fine.")]
+        hears("delete my note", words)
+        tap("Ask Jarvis")
+        finished()
+        check(f"{words!r} counts as an answer", wanted in results()[0], results())
+    ai.steps = [question, text("Fine.")]
+    hears("delete my note", "maybe the other one")
+    tap("Ask Jarvis")
+    finished(during=press_when("No"))
+    check("anything unclear is no yes, and the buttons stay", "said NO" in results()[0] and "Delete the note Biology?" in asked[-1], (results(), asked[-1:]))
+
+    hears("!2")
+    tap("Ask Jarvis")
+    l = until("I need the internet")
+    check("without the internet it says so", "I need the internet" in l, l)
+
+    P.adb("shell", "am start -a android.settings.SETTINGS; cmd window user-rotation lock 1")       # the start page of a phone does not turn
+    time.sleep(2.5)
+    P.loaded(1)
+    at = [i[3] for i in P.elements() if i[1] == "Ask Jarvis"]
+    wide, high = (round(v / P.k) for v in P.size)
+    check("its button stays on the screen when the phone is turned", wide > high and at and at[0][1] >= 0 and at[0][3] <= high and at[0][2] <= wide, (P.size, at))
+    P.adb("shell", "cmd window user-rotation lock 0")
+    time.sleep(1)
+
+
 if __name__ == "__main__":
     P.start()
     if not P.facts["model"].lower().startswith(("sdk", "android sdk")) and "--anyway" not in sys.argv:
         sys.exit("This is not an emulator. The test presses real buttons, so it does not run on somebody's phone.")
-    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "rules"]
+    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "rules"] + ([] if "--release" in sys.argv else ["speech"])
     ai = Server()
     began = time.time()
+    own_ears = "speech" in parts and pretend_ears()
     if "start" in parts:
         start()
     if "rules" in parts:
         rules()
+    if "speech" in parts:
+        speech()
     print(f"{n - bad} of {n} pass, {time.time() - began:.0f} s")
     P.close()
     sys.exit(bool(bad))
