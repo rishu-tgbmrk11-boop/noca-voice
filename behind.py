@@ -1,6 +1,6 @@
 """Works in a window that stays behind the others, so the user keeps the mouse, the keyboard and the window in front.
 Buttons are pressed and fields are filled the way screen readers do it (Windows UI Automation), and the window is photographed by itself."""
-import ctypes, threading, time
+import collections, ctypes, threading, time
 from ctypes import wintypes
 import numpy as np
 from PIL import Image
@@ -89,7 +89,7 @@ def process(hwnd):
     return pid.value
 
 
-keeping = {"until": 0.0, "app": 0, "thread": None}      # app: process id
+keeping = {"until": 0.0, "app": 0, "thread": None, "given back": 0, "folded": 0, "trace": collections.deque(maxlen=20)}      # app: process id
 
 
 def switching():
@@ -108,15 +108,22 @@ def keep_front(hwnd, seconds=3):
     def watch():
         mine, me = u32.GetForegroundWindow(), ctypes.windll.kernel32.GetCurrentThreadId()
         u32.PeekMessageW(ctypes.byref(wintypes.MSG()), None, 0, 0, 0)       # gives this thread the message queue that attaching needs
-        switched = 0.0
+        switched, refused, yours = 0.0, 0, [mine]     # yours: the windows the user was in, the last one at the end
         while time.time() < keeping["until"]:
             now = u32.GetForegroundWindow()
             keeping["app"] = keeping["app"] or browser.own()        # it is just being started
             if switching():
                 switched = time.time()
             if now and now != mine:
-                if process(now) != keeping["app"] or not mine or process(mine) == keeping["app"] or time.time() - switched < 0.6 or not u32.IsWindow(mine):
+                while yours and not (yours[-1] and u32.IsWindow(yours[-1]) and u32.IsWindowVisible(yours[-1])):
+                    yours.pop()                         # closed meanwhile, such as a small message
+                mine = yours[-1] if yours else None
+                if now != mine and (process(now) != keeping["app"] or not mine or process(mine) == keeping["app"] or time.time() - switched < 0.6):
+                    keeping["trace"].append(f"the user is in {class_of(now)} of {process(now)} (own: {keeping['app']})")
                     mine = now                          # the user went there
+                    yours.append(now)
+                elif now == mine:
+                    pass
                 else:
                     both = [u32.GetWindowThreadProcessId(w, None) for w in (now, mine)]
                     for t in both:                      # Windows refuses this unless it belongs to both
@@ -124,6 +131,18 @@ def keep_front(hwnd, seconds=3):
                     u32.SetForegroundWindow(mine)
                     for t in both:
                         u32.AttachThreadInput(me, t, False)
+                    time.sleep(0.03)
+                    still = u32.GetForegroundWindow()
+                    refused = refused + 1 if still != mine and process(still) == keeping["app"] else 0
+                    keeping["given back"] += not refused
+                    keeping["trace"].append(f"{class_of(now)} came forward, " + ("sent back" if not refused else "refused"))
+                    if refused >= (1 if keeping["folded"] else 3):      # some computers never allow it. Folding a window up is always allowed, and brings the next one forward
+                        keeping["folded"] += 1
+                        u32.ShowWindow(still, 6)
+                        time.sleep(0.05)
+                        u32.ShowWindow(still, 4)        # unfold it again without making it the active one, behind the others
+                        u32.SetWindowPos(still, 1, 0, 0, 0, 0, 0x13)
+                        refused = 0
             time.sleep(0.015)
     keeping["thread"] = threading.Thread(target=watch, daemon=True)
     keeping["thread"].start()

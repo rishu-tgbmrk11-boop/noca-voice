@@ -151,9 +151,12 @@ command(); h.away()
 app.kill()
 over.set()
 if mine:
-    same("your window stayed in front", len(fronts) < 80, True)   # an app may flash up for a moment, and is sent back at once
+    time.sleep(0.5)                     # an app may flash up for a moment, and is sent back at once
+    same("your window stayed in front", (u.GetForegroundWindow() == mine, len(fronts) < 80 + 40 * behind.keeping["folded"]), (True, True))
 now = u.GetForegroundWindow()
-print(f"    {len(fronts)} of the looks, each 0.005 s, saw one of them in front; in the end: {h.owner(now) if now else 'nothing'} {behind.class_of(now) if now else ''}")
+print(f"    {len(fronts)} of the looks, each 0.005 s, saw one of them in front; in the end: {h.owner(now) if now else 'nothing'} {behind.class_of(now) if now else ''}; given back {behind.keeping['given back']} times, folded {behind.keeping['folded']} times")
+if os.environ.get("CI") or bad:
+    print("   ", "\n    ".join(behind.keeping["trace"]))
 
 # ---- what Claude never sees ----
 im = Image.new("RGB", (200, 100), "white")
