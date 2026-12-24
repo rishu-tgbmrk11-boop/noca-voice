@@ -219,7 +219,7 @@ def start():
     r = results()
     asks = [said(q["messages"]) for q in ai.asked[-4:]]
     check("straight to a page of the settings", "Display" in asks[0] and "ERROR" not in asks[0], asks[0][:300])
-    check("a filled-in form, and nothing is saved by it", "Form Test" in asks[1] and "Form Test" not in P.adb("shell", "content query --uri content://com.android.contacts/contacts --projection display_name"), asks[1][:500])
+    check("a filled-in form, and nothing is saved by it", "= Form" in asks[1] and "= Test" in asks[1] and "555-0199" in asks[1] and "Form Test" not in P.adb("shell", "content query --uri content://com.android.contacts/contacts --projection display_name"), asks[1][:500])
     check("facts about the phone need no app", "Android 16" in r[2] and "free" in r[2] and "There is no page" in r[3], r[2:4])
     P.adb("shell", "cmd notification post -t Shop code1 'Your OTP is 482 913, do not share it. Order 7755.'")
     ai.steps = [use(("press_key", {"key": "notifications"})), use(("press_key", {"key": "back"})), text("Seen.")]
@@ -256,7 +256,7 @@ def start():
 
 def pace():
     """A slow model is left alone for a while, if there is another one."""
-    settings()
+    settings()                          # right after an answer: its card must not catch the touch
     tap("Change")
     write("Name of the model", "slowpoke, quick")
     tap("Test and save")

@@ -1,7 +1,8 @@
 """Makes a finished version of the Android app, so that the Update button in the app finds it.
     python android/publish.py "What is new, in one or two sentences"            builds and signs it, and shows what would be published
     python android/publish.py "..." --really                                    also puts it on GitHub as a release; then push website/phone.json
-It needs JAVA_HOME, ANDROID_HOME, the GitHub program gh, and the signing key: NOCA_KEY (file) and NOCA_KEY_PASS (a file with its password). Whoever loses that key can never update the app again."""
+It needs JAVA_HOME, ANDROID_HOME, the GitHub program gh, and the signing key: NOCA_KEY (file), NOCA_KEY_PASS (a file with its password) and NOCA_KEY_BEFORE
+(the proof that this key follows the one of the first test versions). Whoever loses that key can never update the app again."""
 import hashlib, json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,8 +30,8 @@ def main():
     out = os.path.join(HERE, "app", "build", "outputs", "apk", "release")
     apk = os.path.join(out, "noca-voice.apk")
     run(os.path.join(tools, "zipalign" + EXE), "-f", "-p", "4", os.path.join(out, "app-release-unsigned.apk"), apk)
-    old = os.environ.get("NOCA_KEY_BEFORE")                 # a proof, made with "apksigner rotate", that this key follows the one before
-    run(*signer, "sign", *(["--lineage", old] if old else []), "--ks", key, "--ks-pass", "file:" + word, apk)
+    old = os.environ.get("NOCA_KEY_BEFORE")                 # made with "apksigner rotate". Leave it in: somebody may still have a version from before
+    run(*signer, "sign", *(["--lineage", old, "--rotation-min-sdk-version", "28"] if old else []), "--ks", key, "--ks-pass", "file:" + word, apk)
     print(run(*signer, "verify", "--print-certs", apk).splitlines()[1])
     about = run(os.path.join(tools, "aapt2" + EXE), "dump", "badging", apk)
     code, name = re.search(r"versionCode='(\d+)' versionName='([^']+)'", about).groups()

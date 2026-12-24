@@ -139,7 +139,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         val done = java.util.concurrent.CountDownLatch(1)
         hands.main.post {
             for ((v, p) in listOf(card to wide, button to small)) {
-                p.flags = if (on) flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else flags
+                p.flags = if (on || v === card && through) flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else flags
                 v.alpha = if (on) 0f else 1f
                 if (up) runCatching { windows.updateViewLayout(v, p) }
             }
@@ -164,7 +164,14 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         no.visibility = yes.visibility
         stop.visibility = if (stoppable) View.VISIBLE else View.GONE
         card.visibility = View.VISIBLE
+        val now = !question && !stoppable               // without a button on it, touches go through to the app below
+        if (now != through) {
+            through = now
+            wide.flags = if (through) flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else flags
+            if (up) runCatching { windows.updateViewLayout(card, wide) }
+        }
     }
+    private var through = false
 
     fun cancel() {
         Diary.add("Stop was pressed")
