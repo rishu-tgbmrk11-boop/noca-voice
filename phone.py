@@ -6,7 +6,7 @@ import base64, contextlib, difflib, hashlib, io, json, os, queue, re, secrets, s
 HERE = os.path.dirname(os.path.abspath(__file__))
 HIDE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 JAR = os.path.join(HERE, "hand.jar")
-KNOWN = os.path.join(HERE, "creds", "phone.json")           # its address in the Wi-Fi
+KNOWN = os.path.join(HERE, "creds", "phone.json")           # its address in the Wi-Fi, or that it was linked by a code
 ADB = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
 HIGH = 1200                                                 # pictures are this high; all places are pixels in them
 
@@ -23,6 +23,8 @@ HELP = {
             "Settings, About phone, tap Build number seven times (on Xiaomi: MIUI or OS version). Phones before Android 11 need a USB cable and USB debugging instead.",
     "unauthorized": "The phone is waiting for the user: it asks 'Allow USB debugging?' on its own screen. Ask the user to unlock the phone, tick 'Always allow from this computer' and tap Allow. Then try again.",
     "offline": "The phone does not answer. Ask the user to unplug it and plug it in again.",
+    "asleep": "The user's phone is linked with this laptop, but it is not in the Wi-Fi right now. Mostly it only sleeps: ask the user to unlock it, then try again. If that does not help, it is in another Wi-Fi, "
+              "or Wireless debugging is off (Settings, Developer options). It need not be set up again.",
     "locked": "The phone is locked. Ask the user to unlock it, then try again. Never ask for the PIN and never type it.",
 }
 
@@ -98,27 +100,36 @@ class Phone:
     def devices(self):
         return dict(re.findall(r"^([^\t\n]+)\t(device|unauthorized|offline)\b", self.adb("devices"), re.M))
 
-    def find(self):
+    def find(self, patience=5):
         """The phone to use: a cable first, else the one known from the Wi-Fi."""
         self.serial, wanted = None, os.environ.get("NOCA_VOICE_PHONE")
-        found = self.devices()
-        if not any(s == "device" for s in found.values()) and os.path.exists(KNOWN):
-            at = json.load(open(KNOWN))["at"]
-            if found.get(at) != "unauthorized":
-                self.adb("connect", at, seconds=6)
-                found = self.devices()
-        if not found:                                           # one that was linked by a code before, and is in the Wi-Fi
+        found, known = self.devices(), {}
+        with contextlib.suppress(OSError, ValueError):
+            known = json.load(open(KNOWN))
+        at = known.get("at")
+        if at and not any(s == "device" for s in found.values()) and found.get(at) != "unauthorized":
+            self.adb("connect", at, seconds=6)
+            found = self.devices()
+        end = time.time() + (patience if known.get("linked") else 0)
+        while not found:                                        # one that was linked by a code before, and is in the Wi-Fi; it needs a moment when it wakes up
             for at in re.findall(r"_adb-tls-connect\S*\s+(\S+:\d+)", self.adb("mdns", "services"))[:4]:
                 self.adb("connect", at, seconds=5)
             found = self.devices()
+            if time.time() >= end:
+                break
+            time.sleep(0.5)
         ready = sorted((s for s, state in found.items() if state == "device" and (not wanted or s == wanted)), key=over_wifi)
         if not ready:
-            raise ValueError(HELP["unauthorized" if "unauthorized" in found.values() else "offline" if found else "none"])
+            raise ValueError(HELP["unauthorized" if "unauthorized" in found.values() else "offline" if found else "asleep" if known.get("linked") else "none"])
         self.serial = ready[0]
+        if over_wifi(self.serial) and not self.serial.endswith(":5555") and not known.get("linked"):
+            with contextlib.suppress(OSError):
+                json.dump({**known, "linked": True}, open(KNOWN, "w"))
 
     def pair(self, seconds=170):
         """Show a code on the laptop for the phone to scan. From then on it is linked over the Wi-Fi, also after a restart, and only with this laptop."""
         name, word = "noca-" + secrets.token_hex(4), secrets.token_hex(6)
+        look = time.time() + 3
         window, end = subprocess.Popen([sys.executable, os.path.join(HERE, "qr.py"), f"WIFI:T:ADB;S:{name};P:{word};;"], creationflags=HIDE), time.time() + seconds
         try:
             while time.time() < end:
@@ -131,6 +142,12 @@ class Phone:
                             return self.find()
                         time.sleep(1)
                     raise ValueError("The phone took the code but does not answer. Ask the user to leave Wireless debugging switched on, and try once more.")
+                if time.time() > look:                          # linked before, and only its Wireless debugging was off: then there is nothing to scan
+                    look = time.time() + 3
+                    with contextlib.suppress(ValueError):
+                        self.find(0)
+                        if over_wifi(self.serial):
+                            return
                 if window.poll() is not None:
                     raise ValueError("The window with the code was closed. No phone was connected.")
                 time.sleep(0.8)
@@ -376,10 +393,11 @@ class Phone:
 
     def launch_app(self, package, *words):
         """Start something, on the screen that it works on. An app that is open already would come up in front of the user, so it is moved first."""
-        if not package:                         # which app will take it? A link can open an app as well
-            m = re.search(r"^([\w.]+)/", self.shell("cmd", "package", "resolve-activity", "--brief", *words), re.M)
-            package = m[1] if m else None
-            self.allowed(package or "")
+        if not package:
+            package = self.taker(*words)
+            if package:
+                self.allowed(package)
+                words = (*words, "-p", package)
         if not self.behind:
             self.shell("cmd", "activity", "start-activity", *words)
             self.words = None
@@ -411,6 +429,19 @@ class Phone:
                     self.move(number)
         raise ValueError("This app does not want to open on the second screen. Call use_phone with behind=False and open it there, if the user agrees.")
 
+    USUAL = ("com.google.android.gm", "com.google.android.calendar", "com.xiaomi.calendar", "com.android.calendar", "com.google.android.apps.messaging", "com.android.chrome")
+
+    def taker(self, *words):
+        """Which app will open this? A link can open an app as well. Where several could, phones like Xiaomi's ask first: then a usual one, else None and the phone asks."""
+        first = lambda what: re.findall(r"^\s*([\w.]+)/([\w.$]+)", self.shell("cmd", "package", what, "--brief", *words), re.M)
+        found = first("resolve-activity")
+        if not found:
+            return None
+        if "Resolver" not in found[0][1] and found[0][0] != "android":
+            return found[0][0]
+        can = {package for package, _ in first("query-activities")}
+        return next((p for p in self.USUAL if p in can), can.pop() if len(can) == 1 else None)
+
     def speaks(self):
         """After a move, Android sometimes no longer says what is on the page. Then it has to be opened once more, from there."""
         end = time.time() + 1.5
@@ -434,7 +465,10 @@ class Phone:
             page = next((v for k, v in self.PAGES.items() if k == name.lower().strip()), None)
             if not page:
                 raise ValueError("The pages are: " + ", ".join(self.PAGES))
-            return self.launch_app("com.android.settings", "-a", "android.settings." + page)
+            package = self.taker("-a", "android.settings." + page)
+            if not package:
+                raise ValueError("This phone has no direct way to that page. Open the settings (name \"all\") and look for it there, with the search field on top.")
+            return self.launch_app(package, "-a", "android.settings." + page)       # not always the settings app: Xiaomi has the notifications elsewhere
         if kind in ("message", "call") and not number:
             raise ValueError("The number is missing. Look it up in the contacts of the phone.")
         if kind == "contact":
@@ -534,7 +568,7 @@ class Phone:
         for _ in range(6):
             time.sleep(1)
             if "connected to" in self.adb("connect", at, seconds=8):
-                json.dump({"at": at}, open(KNOWN, "w"))
+                json.dump({"at": at}, open(KNOWN, "w"))         # and no longer by the code
                 return "It works without the cable now, in this Wi-Fi, until the phone is restarted. Then the cable is needed once more."
         raise ValueError("The laptop does not reach the phone over the Wi-Fi. Both must be in the same one, and some guest networks do not allow it. The cable still works.")
 

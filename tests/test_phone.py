@@ -187,6 +187,14 @@ def refused(package, label=""):
     except ValueError as e:
         return "money app" in str(e)
 check("an app that takes payments is blocked, also if nobody knows its name", refused("org.unknown", "Sunny") and not refused("com.whatsapp", "WhatsApp") and not refused("org.chat", "Chat"))
+says = {"resolve-activity": "priority=0\nandroid/com.android.internal.app.MiuiResolverActivity\n", "query-activities": "  com.other.mail/.Write\n  com.google.android.gm/.ComposeActivityGmail\n"}
+P.adb = lambda *a, **k: next((v for w, v in says.items() if w in str(a)), "")
+check("where the phone would ask which app, a usual one is taken", P.taker("-d", "mailto:a@example.com") == "com.google.android.gm")
+says["query-activities"] = "  com.other.mail/.Write\n  com.third.mail/.Write\n"
+check("and if none is usual, the phone asks", P.taker("-d", "mailto:a@example.com") is None)
+P.adb = lambda *a, **k: ""
+r = run(P.form, "settings", "data usage")
+check("a page that this phone does not have is said, with the way to find it", "REFUSED" in r and "search" in r, r)
 P.adb = lambda *a, **k: "org.unknown/.Pay\n"
 try:
     P.open("https://sunny.example/pay"); opened = True
@@ -204,6 +212,8 @@ check("and back to the screen of the user", "second screen" not in r and not P.b
 command()
 P.p.kill(); P.p.wait(); command()
 check("a lost connection is said, and then it connects again", "REFUSED" not in run(h.use_phone) or "REFUSED" not in run(h.use_phone))
+import tempfile
+phone.KNOWN = os.path.join(tempfile.mkdtemp(), "phone.json")
 s = phone.Phone()
 s.adb = lambda *a, **k: "List of devices attached\nABC\tunauthorized"
 try:
@@ -217,6 +227,23 @@ check("a cable comes first", s.serial == "ABC", s.serial)
 s.adb = lambda *a, **k: "List of devices attached\nadb-1a2b-Xy (2)._adb-tls-connect._tcp\tdevice"
 s.find(); s.start = lambda: None
 check("a phone linked by Android's own wireless debugging", s.serial.startswith("adb-1a2b-Xy (2)") and "already works without" in s.without_cable(), s.serial)
+def failed(p, *a):
+    try:
+        p.find(*a)
+    except ValueError as e:
+        return next(k for k, v in phone.HELP.items() if v == str(e))
+calls = []
+def sleeping(*a, **k):
+    calls.append(a)
+    if a == ("mdns", "services") and sum(c == a for c in calls) >= 3:
+        return "List\nadb-1a2b-Xy\t_adb-tls-connect._tcp\t192.168.1.7:41234"
+    return "List of devices attached" + ("\n192.168.1.7:41234\tdevice" if ("connect", "192.168.1.7:41234") in calls else "")
+s = phone.Phone(); s.adb = lambda *a, **k: "List of devices attached"
+check("a linked phone that sleeps is not to be set up again", failed(s, 0) == "asleep" and "need not be set up again" in phone.HELP["asleep"])
+s.adb = sleeping
+check("when it wakes up, it is found", failed(s) is None and s.serial == "192.168.1.7:41234", s.serial)
+os.remove(phone.KNOWN); s.adb = lambda *a, **k: "List of devices attached"
+check("one that was never here has to be set up", failed(s) == "none")
 said, told = iter(["", "", "{0}\t_adb-tls-pairing._tcp\t192.168.1.9:4711"]), []
 s = phone.Phone()
 class Window:

@@ -907,7 +907,7 @@ def set_up_phone(without_cable: bool = False) -> str:
     try:
         my_phone.start()
     except ValueError as e:
-        if str(e) != phone.HELP["none"]:
+        if str(e) not in (phone.HELP["none"], phone.HELP["asleep"]):
             raise
         my_phone.pair()
         my_phone.start()
