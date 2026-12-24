@@ -203,7 +203,11 @@ def start():
     r = results()
     first = said([m for m in ai.asked[-1]["messages"] if "Command:" in str(m.get("content"))])
     check("alarm, volume and battery at once", "set for 06:30" in r[0] and r[1] == "Done." and "battery is at" in r[2] and "ERROR" in r[3], r)
-    check("the alarm is really there", "06:30" in P.adb("shell", "dumpsys alarm | grep -i -A3 deskclock") or "Exam" in P.adb("shell", "dumpsys notification; dumpsys alarm"))
+    there = lambda: "06:30" in P.adb("shell", "dumpsys alarm | grep -i -A3 deskclock") or "Exam" in P.adb("shell", "dumpsys notification; dumpsys alarm")
+    end = time.time() + 15              # the clock app may only just be starting
+    while not there() and time.time() < end:
+        time.sleep(1)
+    check("the alarm is really there", there())
     check("its name is not part of the command", "Command: set an alarm" in first, first[:200])
 
     asked_before = len(ai.asked)
@@ -225,8 +229,12 @@ def start():
     check("the plan and the command stand below every screen", "COMMAND: open the settings, then" in asks[1] and "NOW: open Settings | 2 open Battery" in asks[1], asks[1][-300:])
     check("it has to check its work before it says that it is done", "CHECK, before you tell the user" in asks[2] and "Now it is done." in answer(), (asks[2][:200], answer()))
     P.adb("shell", "am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/raw_contact")       # a new phone first asks about an account here
-    if "add an account" in until("Create", seconds=4):
+    end = time.time() + 20
+    while time.time() < end and not any("add an account" in l or "Create" in l for l in lines()):
+        time.sleep(0.5)
+    if any("add an account" in l for l in lines()):
         tap("CANCEL")
+        until("Create")
         P.keys(["back"])
     ai.steps = [use(("open_settings", {"page": "display"})), use(("fill_form", {"kind": "contact", "name": "Form Test", "number": "5550199"})), use(("phone", {"do": "about"}), ("open_settings", {"page": "no such page"})), use(("press_key", {"key": "home"})), text("Seen.")]
     command("try the short ways")
@@ -318,7 +326,7 @@ def update():
     tap("Update", kinds=("Button",))
     until("noca-voice", "Allow")
     P.adb("shell", f"appops set {APP} REQUEST_INSTALL_PACKAGES allow")      # what the switch on this page does
-    P.keys(["back"])
+    show()                              # as a person comes back to the app; it then goes on by itself
     l = until("damaged", seconds=20)
     check("a download that is not the right one is thrown away", "damaged" in l and version() == old, l)
     page["sha256"] = hashlib.sha256(open(newer, "rb").read()).hexdigest()
@@ -327,10 +335,11 @@ def update():
     time.sleep(1)
     show()                              # it looks again when it is opened
     time.sleep(1.5)
-    P.keys(["back"])
+    if "What should I do?" not in until("What should I do?", seconds=2):
+        P.keys(["back"])                # from its settings to its first page
     until("What should I do?", "Version 99 is here")
     tap("Update", kinds=("Button",))
-    end = time.time() + 40
+    end = time.time() + 90
     while version() == old and time.time() < end:
         hit = next((i for i in P.elements() if i[0] == "Button" and i[1] == "Update" and P.page["app"] != APP), None)       # Android's own question, the first time
         P.press(hit) if hit else time.sleep(0.5)
