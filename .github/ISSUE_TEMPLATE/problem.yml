@@ -1,0 +1,36 @@
+name: Something does not work
+description: It does not install, does not hear you, or does the wrong thing
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this. Please leave out names, keys, private pictures and the files in `logs/`: they hold what you said and typed.
+  - type: dropdown
+    id: which
+    attributes:
+      label: Which version?
+      options: [On the Windows laptop, My phone from the laptop, The app on the phone]
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you say or do, and what happened?
+      placeholder: I said "open Calculator". It said "Done", but nothing opened.
+    validations: {required: true}
+  - type: input
+    id: device
+    attributes:
+      label: Your laptop or phone
+      placeholder: Windows 11, RTX 4050, microphone of the laptop / Redmi 13, Android 15
+    validations: {required: true}
+  - type: dropdown
+    id: brain
+    attributes:
+      label: Which AI?
+      options: [Claude, Google Gemini, OpenRouter, Another one, It was not set up yet]
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: Say "check yourself", then "make a report". That puts a file without anything private on your Desktop. Paste its text here.
+      render: text

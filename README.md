@@ -4,6 +4,11 @@
 
 **Say its name, tell it what to do, and it uses your Windows laptop for you**
 
+**[Website](https://rishu-tgbmrk11-boop.github.io/noca-voice/)** · [Install](#install) · [What you can say](#use) · [Read this first](#read-this-first)
+
+[![Fresh Windows machine](https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/test.yml/badge.svg)](https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/test.yml)
+[![Fresh Android phone](https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/android.yml/badge.svg)](https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/android.yml)
+
 <img src="https://img.shields.io/badge/Windows-11-0078D4?style=flat-square" alt="Windows: 11"/>
 <img src="https://img.shields.io/badge/ears-faster--whisper,%20local-111827?style=flat-square" alt="ears: faster-whisper, local"/>
 <img src="https://img.shields.io/badge/brain-Claude%20Code-D97757?style=flat-square" alt="brain: Claude Code"/>
@@ -89,6 +94,14 @@ powershell -ExecutionPolicy Bypass -File setup.ps1 -DesktopIcon
 ```
 
 From then on it starts by itself whenever you sign in to Windows, also after a restart or shutdown. It starts asleep: the microphone is on, but what it hears stays on your computer until it hears its name. To turn this off, right-click its icon near the clock and untick "Start with Windows".
+
+### Remove it
+
+```powershell
+irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/uninstall.ps1 | iex
+```
+
+It shows what it will delete and asks first: the app with everything it remembers, its links, and, if you want, the speech models. Files that it saved for you stay, and so do Git, uv and Claude Code. If you installed it by hand, run `uninstall.ps1` in its folder.
 
 ### Free key
 
@@ -192,10 +205,15 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 - It works best with Claude. With a [free key](#free-key) it makes more mistakes. Working without the internet is possible with Ollama, but needs a strong computer.
 - Some laptops have a noise remover that also removes your voice. The app goes around it, and tries another way after 10 seconds of pure silence. Which way it uses is in the log ("microphone: speech").
 
+## Help and problems
+
+Say "check yourself" first: it finds most problems and says how to fix them. If that does not help, say "make a report" and [open an issue](https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose) with that file. Found a way around the safety rules? See [SECURITY.md](SECURITY.md). Want to change something? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Files
 
 | File | Job |
 |---|---|
+| `install.ps1`, `setup.ps1`, `uninstall.ps1` | Put it on a laptop, and take it off again |
 | `app.py` | Tray app: microphone, wake word, speech, permission |
 | `ears.py` | Finds where a sentence starts and ends, also with a fan, music or people in the background |
 | `core.py` | Starts NOCA's controller and runs Claude Code |
@@ -219,9 +237,7 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 
 ## Tests
 
-[![Fresh Windows machine](https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/test.yml/badge.svg)](https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/test.yml)
-
-After every change, it is installed on a brand-new Windows machine at GitHub, tested and started there.
+After every change, it is installed on a brand-new Windows machine at GitHub, tested, started and removed there. The phone app is built and tested on a virtual phone.
 
 **Twenty everyday tasks** with the real AI and the real tools, on pretend pages and files (`tests/tasks.py`): filling in forms, answering a mail, booking, finding a file, corrections halfway, saying no, and a mail that tries to give the AI orders. It compares each run with the last one. You can go on working meanwhile.
 

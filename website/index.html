@@ -8,7 +8,13 @@
 <meta property="og:title" content="noca-voice: say it, and your laptop does it">
 <meta property="og:description" content="A free, open-source voice agent that uses your Windows laptop for you. Phone versions are being built.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://rishu-tgbmrk11-boop.github.io/noca-voice/">
+<link rel="canonical" href="https://rishu-tgbmrk11-boop.github.io/noca-voice/">
+<meta name="theme-color" content="#ff6242">
 <meta property="og:image" content="https://rishu-tgbmrk11-boop.github.io/noca-voice/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="noca-voice: say it, and your laptop does it">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,7 +37,7 @@
         <button role="tab" id="t-both" aria-controls="offer" aria-selected="false" data-to="both" tabindex="-1"><b>Phone, from your laptop</b><span>Being built</span></button>
         <button role="tab" id="t-phone" aria-controls="offer" aria-selected="false" data-to="phone" tabindex="-1"><b>Phone on its own</b><span>Being built</span></button>
       </div>
-      <div id="offer" role="tabpanel" aria-labelledby="t-laptop" aria-live="polite"></div>
+      <div id="offer" role="tabpanel" aria-labelledby="t-laptop" aria-live="polite"><div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex</code></div><ol><li>On your Windows laptop, open <kbd>PowerShell</kbd> from the Start menu.</li><li>Paste the line and press <kbd>Enter</kbd>. It shows what it will do and asks first.</li><li>When it is ready, say "Jarvis, wake up".</li></ol></div>
     </div>
     <div class="show">
       <p class="said" id="said"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><q id="words"></q></p>
@@ -112,6 +118,7 @@
     <details><summary>Does it need a strong laptop?</summary><p>No. An NVIDIA graphics card makes it understand speech in under a second. Without one it uses a smaller speech model and takes about two seconds.</p></details>
     <details><summary>Will there be an iPhone version?</summary><p>No. Apple does not let one app use other apps, so this cannot be built for the iPhone.</p></details>
     <details><summary>When are the phone versions ready?</summary><p>When they pass the same kind of tests as the laptop version. To be told, open the project on GitHub and choose Watch, Custom, Releases.</p></details>
+    <details><summary>How do I update it, or remove it?</summary><p>To update, run the line from the top of this page again. To remove it, paste this into PowerShell. It shows what it will delete and asks first:</p><p><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/uninstall.ps1 | iex</code></p></details>
     <details><summary>Can I call it something other than Jarvis?</summary><p>Yes. Say "change your name to Nova", or any name you like.</p></details>
   </div>
 </section>
