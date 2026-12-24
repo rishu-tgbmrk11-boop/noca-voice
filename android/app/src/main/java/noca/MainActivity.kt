@@ -59,23 +59,22 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         draw()
-        if (updating && packageManager.canRequestPackageInstalls()) Update.known(this)?.let { update(it) }
+        if (System.currentTimeMillis() - wanted < 600_000 && packageManager.canRequestPackageInstalls()) { wanted = 0; Update.known(this)?.let { update(it) } }
         else Update.known(this)?.code.let { before ->   // drawn anew only if there is something new: a tap at that moment would be lost
             Thread {
                 runCatching { Update.look(this) }
                 if (Update.known(this)?.code != before) runOnUiThread { if (where == "home" && (currentFocus as? EditText)?.text.isNullOrEmpty()) draw() }
             }.start()
         }
-        updating = false
     }
 
     // ---- a newer version ----
-    private var updating = false                        // the user is allowing it in the settings
+    companion object { private var wanted = 0L }        // when the user tapped Update and went to allow it in the settings: go on by itself afterwards
     private var told: TextView? = null
     private fun update(n: Update.New) {
         if (Agent.busy) { told?.text = "First let me finish what I am doing."; return }
         if (!packageManager.canRequestPackageInstalls()) {
-            updating = true
+            wanted = System.currentTimeMillis()
             android.widget.Toast.makeText(this, "Allow noca-voice to update itself, then come back.", android.widget.Toast.LENGTH_LONG).show()
             return open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
         }

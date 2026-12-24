@@ -249,7 +249,11 @@ class Hands : AccessibilityService() {
             "lock" -> GLOBAL_ACTION_LOCK_SCREEN
             else -> throw Problem("There is no key $name. There are: back, home, recents, notifications, quick settings, lock.")
         }
+        val before = rootInActiveWindow?.windowId
         if (!performGlobalAction(number)) throw Problem("The phone did not do it.")
+        // A slow phone needs a moment before the panel or the other page is there. At home already, nothing changes.
+        val end = SystemClock.uptimeMillis() + when (name) { "notifications", "quick settings", "recents" -> 2500; "home" -> 900; else -> 0 }
+        while (SystemClock.uptimeMillis() < end && rootInActiveWindow?.windowId.let { it == null || it == before }) SystemClock.sleep(60)
     }
 
     /** A screenshot for the user, without our own button on it. */
