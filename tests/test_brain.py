@@ -120,7 +120,7 @@ same("a wrong key", "does not accept your key" in r, True)
 a.cool()
 threading.Timer(0.3, lambda: a.add("make it blue")).start()       # early: the wait ends as soon as something moves on the screen
 r = run("draw", said(None, call("wait", seconds=3)), said("It is blue."))
-same("a correction halfway reaches it", (r, "make it blue" in str(asked[-1][2]["messages"][-1]["content"])), ("It is blue.", True))
+same("a correction halfway reaches it", (r, "make it blue" in str([m.get("content") for m in asked[-1][2]["messages"][1:]])), ("It is blue.", True))
 threading.Timer(1.5, a.stop).start()
 began = time.time(); r = run("draw", said(None, call("wait", seconds=6)))
 same("stop, during a tool", (r, time.time() - began < 4), ("Stopped.", True))

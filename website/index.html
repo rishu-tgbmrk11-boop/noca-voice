@@ -36,7 +36,7 @@
         <button role="tab" id="t-laptop" aria-controls="offer" aria-selected="true" data-to="laptop"><b>Laptop</b><span>Ready</span></button>
         <button role="tab" id="t-both" aria-controls="offer" aria-selected="false" data-to="both" tabindex="-1"><b>Phone, from your laptop</b><span>Ready</span></button>
         <button role="tab" id="t-phone" aria-controls="offer" aria-selected="false" data-to="phone" tabindex="-1"><b>Phone on its own</b><span>Ready</span></button>
-        <button role="tab" id="t-remote" aria-controls="offer" aria-selected="false" data-to="remote" tabindex="-1"><b>Laptop, from your phone</b><span>Being built</span></button>
+        <button role="tab" id="t-remote" aria-controls="offer" aria-selected="false" data-to="remote" tabindex="-1"><b>Laptop, from your phone</b><span>Ready</span></button>
       </div>
       <div id="offer" role="tabpanel" aria-labelledby="t-laptop" aria-live="polite"><div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex</code></div><ol><li>On your Windows laptop, open <kbd>PowerShell</kbd> from the Start menu.</li><li>Paste the line and press <kbd>Enter</kbd>. It shows what it will do and asks first.</li><li>When it is ready, say "Jarvis, wake up".</li></ol></div>
     </div>
@@ -73,16 +73,16 @@
     <a class="btn" href="#top" data-go="phone">Get the Android app</a>
   </article>
   <article class="w4">
-    <div><h2>Your laptop, from your phone</h2><p class="state">Being built now</p>
-    <p>You are in another room, and the laptop is on your desk. Say it to your phone, and the laptop does it. What it wants to ask you, and what came out, shows up on the phone.</p></div>
-    <ul><li>The laptop version, and an Android phone</li><li>Sending, paying and deleting still need your yes, on the phone</li><li>The laptop has to be switched on</li></ul>
-    <a class="btn" href="#top" data-go="remote">See how it will work</a>
+    <div><h2>Your laptop, from your phone</h2><p class="state">Ready, with both versions together</p>
+    <p>You are in another room or in another town, and the laptop is on your desk. Say it to your phone, and the laptop does it. What it wants to ask you, and what came out, shows up on the phone.</p></div>
+    <ul><li>The laptop version, and the Android app, which needs no AI key for this</li><li>Works from anywhere: both only need the internet</li><li>The laptop has to be on, awake and unlocked</li></ul>
+    <a class="btn" href="#top" data-go="remote">Link phone and laptop</a>
   </article>
 </section>
 
 <section class="say band" id="say">
   <h2>Things you can say</h2>
-  <p class="lead">All of these work on the laptop today.</p>
+  <p class="lead">All of these work on the laptop today, and most of them also when you say them to your phone.</p>
   <dl id="list"></dl>
 </section>
 
@@ -124,8 +124,9 @@
     <details><summary>Does it always listen?</summary><p>The microphone is on while the app runs, so that it can hear its name. Until you wake it, speech is understood on your laptop only and is not saved. If you say its name without clearly waking it, the text of that one sentence goes to the AI to find out what you meant. The phone app listens only after you tap its button.</p></details>
     <details><summary>Does it need a strong laptop?</summary><p>No. An NVIDIA graphics card makes it understand speech in under a second. Without one it uses a smaller speech model and takes about two seconds.</p></details>
     <details><summary>Will there be an iPhone version?</summary><p>No. Apple does not let one app use other apps, so this cannot be built for the iPhone.</p></details>
-    <details><summary>What should I know before I install the phone app?</summary><p>It is new, and it can make mistakes, so watch it while it works. It opens apps, taps, types, searches and sets alarms, and it asks before anything is sent. Every version is tested on a virtual phone, and it works on the first real ones, but there are many kinds of phones that nobody has tried yet. While it works on a command, what is on your screen goes to the AI you chose. The version where your laptop uses your phone is still being built.</p></details>
+    <details><summary>What should I know before I install the phone app?</summary><p>It is new, and it can make mistakes, so watch it while it works. It opens apps, taps, types, searches and sets alarms, and it asks before anything is sent. Every version is tested on a virtual phone, and it works on the first real ones, but there are many kinds of phones that nobody has tried yet. While it works on a command, what is on your screen goes to the AI you chose.</p></details>
     <details><summary>What should I know before I connect my phone to the laptop?</summary><p>For this you switch on Wireless debugging or USB debugging in the phone. Either lets a computer that you allowed do nearly everything on it, so allow only your own laptop, and switch it off when you stop using this. The same rules hold as on the laptop: sending, calling and deleting need your yes. Password apps and the money apps that it recognizes, UPI apps too, are neither opened nor read. It is tested on a virtual phone and used on a first real one, a Xiaomi with Android 14. On other phones, some things may still go wrong, and a few apps do not like the second screen.</p></details>
+    <details><summary>What should I know before my phone controls my laptop?</summary><p>Whoever holds your unlocked phone can then give your laptop commands. If you lose it, say "forget my phone" to the laptop, or choose "Forget linked phones" in the menu of its icon. Sending, paying and deleting still need a yes, which then comes from the phone.</p><p>Phone and laptop meet at a free public relay, ntfy.sh. Everything is locked before it leaves either of them, with keys that only these two have. So the relay sees when something is sent, how much, and from which internet address, but not what. It allows 250 messages a day, which is about 50 commands.</p></details>
     <details id="blocked"><summary>My phone blocks the app. Why?</summary><p>It uses Android's accessibility service to read the screen and to tap for you. Google does not allow such apps in its store, and in some countries, such as India, Google Play Protect may block them when they come from a browser. Please do not switch Play Protect off for this. </p><p>Instead, install it with a cable from any Windows laptop. Paste this line into PowerShell there. It shows what it will do, asks first, and tells you each step on the phone:</p><p><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install-phone.ps1 | iex</code></p></details>
     <details><summary>How do I update it, or remove it?</summary><p>The phone app shows an Update button when there is a new version, and is removed like any other app. On the laptop, run the line from the top of this page again to update. To remove it there, paste this into PowerShell. It shows what it will delete and asks first:</p><p><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/uninstall.ps1 | iex</code></p></details>
     <details><summary>Can I call it something other than Jarvis?</summary><p>Yes. Say "change your name to Nova", or any name you like.</p></details>

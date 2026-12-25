@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s), body = document.body, lap = $('#lap'),
 const REPO = 'https://github.com/rishu-tgbmrk11-boop/noca-voice';
 const LINE = 'irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex';
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches, android = /Android/i.test(navigator.userAgent), onPhone = android || /iPhone|iPad/i.test(navigator.userAgent);
-const APK = REPO + '/releases/download/phone-v0.6/noca-voice.apk';       // phone.json knows the newest one, see below
+const APK = REPO + '/releases/download/phone-v0.7/noca-voice.apk';       // phone.json knows the newest one, see below
 
 const COPY = `<div class="line"><code id="line">${LINE}</code><button id="copy">Copy</button></div>`;
 const MODES = {
@@ -14,10 +14,14 @@ const MODES = {
     ? `<p>Here your laptop does the work, so open this page there to install it. Then it shows a code, and this phone scans it.</p><button class="btn" id="share">Send the link to my laptop</button>`
     : `${COPY}<ol><li>Run this line in <kbd>PowerShell</kbd>, also if you have the laptop version already: it updates it.</li><li>Say "Jarvis, wake up", then "connect my phone".</li><li>On the phone, open Developer options, Wireless debugging, "Pair device with QR code", and scan the code on the laptop.</li></ol><p class="note">For Android 11 or newer. Older phones need a cable. <a href="${REPO}#your-android-phone-too">All steps</a></p>` },
   phone: { title: 'Say it, and your phone does it.', offer: android
-    ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Open the file and allow the install.</li><li>Choose an AI and paste its key. A free one is enough to start.</li><li>Switch noca-voice on, as the app shows you. Then tap its button and speak.</li></ol><p class="note">Version <span data-version>0.6</span>, for Android 9 or newer. <a href="#blocked">Is the install blocked?</a></p>`
+    ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Open the file and allow the install.</li><li>Choose an AI and paste its key. A free one is enough to start.</li><li>Switch noca-voice on, as the app shows you. Then tap its button and speak.</li></ol><p class="note">Version <span data-version>0.7</span>, for Android 9 or newer. <a href="#blocked">Is the install blocked?</a></p>`
     : onPhone ? `<p>This app needs an Android phone. Apple does not let one app use other apps.</p>`
-    : `<div class="scan"><img src="qr.svg" alt="QR code that opens this page on a phone" width="164" height="164"><div><p><b>Point your Android phone's camera here.</b> This page opens on the phone, and you install the app there.</p><p class="note">Version <span data-version>0.6</span>, for Android 9 or newer. <a data-apk href="${APK}">Or get the file here</a>.</p></div></div>` },
-  remote: { title: 'Say it to your phone, and your laptop does it.', offer: `<p>Being built now. It will come as an update to the laptop version and the phone app.</p><a class="btn" href="${REPO}">Follow it on GitHub</a>` },
+    : `<div class="scan"><img src="qr.svg" alt="QR code that opens this page on a phone" width="164" height="164"><div><p><b>Point your Android phone's camera here.</b> This page opens on the phone, and you install the app there.</p><p class="note">Version <span data-version>0.7</span>, for Android 9 or newer. <a data-apk href="${APK}">Or get the file here</a>.</p></div></div>` },
+  remote: { title: 'Say it to your phone, and your laptop does it.', offer: onPhone
+    ? android
+      ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Install the app. For this alone, it needs no AI key.</li><li>On your Windows laptop, open this page and install the laptop version.</li><li>There, say "Jarvis, let my phone control this laptop", and point the camera of this phone at the code.</li></ol><p class="note">Version <span data-version>0.7</span>. <a href="#blocked">Is the install blocked?</a></p>`
+      : `<p>This needs an Android phone and a Windows 11 laptop.</p>`
+    : `${COPY}<ol><li>Run this line in <kbd>PowerShell</kbd>, also if you have the laptop version already: it updates it.</li><li>Get the <a href="#phone" data-go="phone">Android app</a> on your phone, version 0.7 or newer.</li><li>Say "Jarvis, let my phone control this laptop", point the camera of the phone at the code, and compare the six digits.</li></ol><p class="note">Then open My laptop in the app. <a href="${REPO}#this-laptop-from-your-phone">All steps</a></p>` },
 };
 const SAY = [
   ['"Answer Meera\'s mail: Friday works"', 'Writes the reply, reads it to you, and sends it after your yes.'],
@@ -30,6 +34,8 @@ const SAY = [
   ['"Remind me at 5 to call Dad"', 'Says it at five, as long as the laptop is on.'],
   ['"Any messages on my phone?"', 'Tells you what came in. Login codes and money apps are left out.'],
   ['"Show my phone"', 'Opens your phone live in a window, for your mouse and keyboard.'],
+  ['"On my laptop, pause the music"', 'Said to your phone, in any app. The laptop at home does it.'],
+  ['"Is my download finished?"', 'Asked from the bus. The laptop looks, and the phone shows the answer.'],
 ];
 $('#list').innerHTML = SAY.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
 
