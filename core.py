@@ -114,6 +114,7 @@ def whole_sentences(text):
 
 class Agent:
     """One Claude Code session that stays connected, so commands start at once and new words can join a running task."""
+    far = False                         # the command came from the user's phone: see remote.py
     MAX_PICTURES = 40                   # then start a fresh session, or every step gets slower and costs more
 
     SILENT, SILENT_HALFWAY = 12, 25     # seconds without any sign of Claude before a new session takes over: at first, and later
@@ -307,7 +308,9 @@ class Agent:
                 past += f"Earlier command: {c}\nOutcome: {r}\n" + (f"What you did for it:\n{did}" if did and (c, r, did) == self.history[-1] else "")
             past += skills.plan_text(3600) if past else ""
         already = "".join(f"Already done without you: {t}\n" for t in self.told)
-        return past + already + self.meter.note(command) + now + "Spoken command now: " + command + "".join(f"\nThe user also said: {w}" for w in self.said)
+        far = ("(The user is not at the laptop. This command came from their phone, and there they read your answer. They do not see this screen, so say in the answer what they want to know, "
+               "in up to five plain sentences. Do not point at things here, and do not leave steps to them that need this laptop.) ") if self.far else ""
+        return past + already + self.meter.note(command) + now + far + ("Command now: " if far else "Spoken command now: ") + command + "".join(f"\nThe user also said: {w}" for w in self.said)
 
     def attempt(self, command, attempt):
         """One session's work on the command. Returns (reply, what went wrong or None)."""

@@ -1,7 +1,7 @@
-"""A QR code (up to 106 letters) without any library, and the small window that shows it while a phone is being connected."""
+"""A QR code (up to 122 letters) without any library, and the small window that shows it while a phone is being connected."""
 import sys
 
-KINDS = {4: (2, 32, 18), 5: (2, 43, 24), 6: (4, 27, 16)}        # version: blocks, words in each, words of help for each. Level M
+KINDS = {4: (2, 32, 18), 5: (2, 43, 24), 6: (4, 27, 16), 7: (4, 31, 18)}        # version: blocks, words in each, words of help for each. Level M
 
 
 def matrix(text, mask=None):
@@ -36,7 +36,7 @@ def matrix(text, mask=None):
         return rest[len(block):]
     parts = [words[i * each:(i + 1) * each] for i in range(blocks)]
     stream = [w for p in zip(*parts) for w in p] + [w for p in zip(*map(help_for, parts)) for w in p]
-    stream = "".join(f"{w:08b}" for w in stream) + "0" * 7
+    stream = "".join(f"{w:08b}" for w in stream) + "0" * (7 if version < 7 else 0)
     m, fixed = [[0] * N for _ in range(N)], [[False] * N for _ in range(N)]
     def put(y, x, v):
         if 0 <= y < N and 0 <= x < N:
@@ -45,12 +45,19 @@ def matrix(text, mask=None):
         for y in range(-1, 8):
             for x in range(-1, 8):
                 put(top + y, left + x, 0 <= y <= 6 and 0 <= x <= 6 and (y in (0, 6) or x in (0, 6) or 2 <= y <= 4 and 2 <= x <= 4))
-    for y in range(-2, 3):
-        for x in range(-2, 3):
-            put(N - 7 + y, N - 7 + x, max(abs(y), abs(x)) != 1)
+    spots = [N - 7] if version < 7 else [6, 22, 38]
+    for cy in spots:
+        for cx in spots:
+            for y in range(-2, 3) if (cy, cx) not in ((6, 6), (6, N - 7), (N - 7, 6)) else ():
+                for x in range(-2, 3):
+                    put(cy + y, cx + x, max(abs(y), abs(x)) != 1)
+    for i in range(18 if version == 7 else 0):          # from this size on, the code also says how large it is
+        for y, x in ((i // 3, N - 11 + i % 3), (N - 11 + i % 3, i // 3)):
+            put(y, x, 0x07C94 >> i & 1)
     for i in range(8, N - 8):
-        put(6, i, i % 2 == 0)
-        put(i, 6, i % 2 == 0)
+        for y, x in ((6, i), (i, 6)):
+            if not fixed[y][x]:
+                put(y, x, i % 2 == 0)
     for i in range(9):
         for y, x in ((8, i), (i, 8), (8, N - 1 - i), (N - 1 - i, 8)):
             if not fixed[y][x] and not (i == 8 and N - 1 - i in (y, x)):

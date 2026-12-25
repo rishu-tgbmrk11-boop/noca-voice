@@ -6,7 +6,7 @@ Neither side opens a door. Both only call out to a relay (ntfy, and it can be on
 - Every message is locked with AES-256-GCM, numbered and dated. What was changed, repeated or held back on the way is thrown away.
 - The relay sees that something is sent, when and how much, but not what.
 The rules are those of a spoken command: sending, paying and deleting need a yes, which then comes from the phone."""
-import base64, ctypes, hashlib, io, ipaddress, json, os, platform, re, secrets, struct, threading, time, urllib.parse
+import base64, ctypes, hashlib, io, ipaddress, json, logging, os, platform, re, secrets, struct, threading, time, urllib.parse
 import httpx
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -14,8 +14,10 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-import brain
+import brain, qr
 from core import HERE, log
+
+logging.getLogger("httpx").setLevel(logging.WARNING)            # it writes down addresses otherwise
 
 RELAY = "https://ntfy.sh"
 PAGE = "https://rishu-tgbmrk11-boop.github.io/noca-voice/link#"     # what stands after the # never leaves the phone
@@ -176,7 +178,9 @@ class Remote:
     def pair(self):
         """Start linking a phone. The window shows self.linking: first the code, then the six digits."""
         secret = secrets.token_bytes(16)
-        self.linking = L = {"text": PAGE + b64(secret) + ("" if self.base == RELAY else "." + b64(self.base.encode())), "secret": b64(secret), "state": "show", "phone": "", "digits": "",
+        text = PAGE + b64(secret) + ("" if self.base == RELAY else "." + b64(self.base.removeprefix("https://").encode()))
+        qr.matrix(text)                 # an address of a relay may be too long for it
+        self.linking = L = {"text": text, "secret": b64(secret), "state": "show", "phone": "", "digits": "",
                             "end": time.time() + 300, "sure": threading.Event(), "yes": False}
         threading.Thread(target=self.wait_for_phone, args=(L, secret), daemon=True).start()
         return L
@@ -343,6 +347,7 @@ class Remote:
                 return end(self.LOCKED)
             log("APP", "a command from the phone")
             self.now = {"link": link, "n": n, "asked": None, "slept": app.state == "asleep", "told": time.time() - 12, "step": ""}
+            app.agent.far = True
             app.voice.silent = True                     # maybe nobody is there, or somebody sleeps next to it
             if app.state == "asleep":
                 app.wake("from the phone", quiet=True)
@@ -379,7 +384,7 @@ class Remote:
             return
         if now["slept"] and self.app.state == "awake":
             self.app.sleep(quiet=True)
-        self.app.voice.silent = False
+        self.app.voice.silent = self.app.agent.far = False
         self.send(now["link"], {"of": now["n"], "say": short(reply or "Done.", LONGEST), "done": True})
 
     def look(self, link, n):

@@ -74,17 +74,17 @@ class Phone:
 
 
 # ---- the code ----
-for text in ("x" * 50, r.PAGE + "A" * 22, "x" * 84, "y" * 106):
+for text in ("x" * 50, r.PAGE + "A" * 22, "x" * 84, "y" * 106, "z" * 122):
     m = qr.matrix(text)
-    check(f"a code with {len(text)} letters has {len(m)} points", len(m) == (33 if len(text) <= 62 else 37 if len(text) <= 84 else 41))
+    check(f"a code with {len(text)} letters has {len(m)} points", len(m) == (33 if len(text) <= 62 else 37 if len(text) <= 84 else 41 if len(text) <= 106 else 45))
 def scan(m):
     """Reads a code like a camera does, and checks that the words of help fit."""
     N, version = len(m), (len(m) - 17) // 4
-    blocks, each, extra = {4: (2, 32, 18), 5: (2, 43, 24), 6: (4, 27, 16)}[version]
+    blocks, each, extra = {4: (2, 32, 18), 5: (2, 43, 24), 6: (4, 27, 16), 7: (4, 31, 18)}[version]
     fmt = sum(m[i if i < 6 else i + 1][8] << i for i in range(8)) | sum(m[N - 15 + i][8] << i for i in range(8, 15))
     mask = (fmt ^ 0x5412) >> 10 & 7
     rule = [lambda y, x: (y + x) % 2, lambda y, x: y % 2, lambda y, x: x % 3, lambda y, x: (y + x) % 3, lambda y, x: (y // 2 + x // 3) % 2, lambda y, x: y * x % 2 + y * x % 3, lambda y, x: (y * x % 2 + y * x % 3) % 2, lambda y, x: ((y + x) % 2 + y * x % 3) % 2][mask]
-    fixed = lambda y, x: y < 9 and (x < 9 or x > N - 9) or y > N - 9 and x < 9 or 6 in (y, x) or abs(y - N + 7) < 3 and abs(x - N + 7) < 3
+    fixed = lambda y, x: y < 9 and (x < 9 or x > N - 9) or y > N - 9 and x < 9 or 6 in (y, x) or (any(abs(y - a) < 3 and abs(x - b) < 3 for a, b in ((22, 6), (6, 22), (22, 22), (22, 38), (38, 22), (38, 38))) or y < 6 and x > N - 12 or x < 6 and y > N - 12 if version == 7 else abs(y - N + 7) < 3 and abs(x - N + 7) < 3)
     bits, x, up = [], N - 1, True
     while x > 0:
         x -= x == 6
@@ -92,8 +92,8 @@ def scan(m):
             y = N - 1 - k if up else k
             bits += [m[y][c] ^ (rule(y, c) == 0) for c in (x, x - 1) if not fixed(y, c)]
         x, up = x - 2, not up
-    words = [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits) - 7, 8)]
-    assert len(words) == blocks * (each + extra) and len(bits) % 8 == 7
+    words = [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits) // 8 * 8, 8)]
+    assert len(words) == blocks * (each + extra) and len(bits) % 8 == (0 if version == 7 else 7)
     data, more = words[:blocks * each], words[blocks * each:]
     parts = [data[b::blocks] + more[b::blocks] for b in range(blocks)]
     exp = [1]
@@ -109,14 +109,20 @@ def scan(m):
     line = "".join(f"{w:08b}" for part in parts for w in part[:each])
     size = int(line[4:12], 2)
     return bytes(int(line[12 + 8 * i:20 + 8 * i], 2) for i in range(size)).decode()
-for text in ("WIFI:T:ADB;S:noca-1;P:2;;", r.PAGE + r.b64(os.urandom(16)), r.PAGE + "x" * 48):
+for text in ("WIFI:T:ADB;S:noca-1;P:2;;", r.PAGE + r.b64(os.urandom(16)), r.PAGE + "x" * 48, r.PAGE + "x" * 68):
     check(f"a code with {len(text)} letters can be read back", scan(qr.matrix(text)) == text)
 try:
-    qr.matrix("x" * 107); check("too long is refused", False)
+    qr.matrix("x" * 123); check("too long is refused", False)
 except ValueError:
     check("too long is refused", True)
 
 # ---- linking ----
+for base, fits in (("https://ntfy.my-own-server.example", True), ("https://" + "x" * 60 + ".example", False)):
+    try:
+        L = r.Remote(relay.App(r, base), base).pair(); got = L["text"].split(".")[-1]; L["end"] = 0
+        check("a relay of one's own fits into the code", fits and r.unb64(got).decode() == base[8:], got)
+    except ValueError:
+        check("one with a very long address is refused at once", not fits)
 app = relay.App(r, S.base); R = app.remote; R.locked = lambda: False
 R.begin()
 check("nothing is linked at first, and nobody listens", not R.links and not S.lines)

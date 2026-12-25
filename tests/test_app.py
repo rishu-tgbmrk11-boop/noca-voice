@@ -418,6 +418,9 @@ def far(state=app.ASLEEP, answer="Sent to Meera."):
     return a
 a = far(); a.remote.do(link, 7, "say", {"text": "mail Meera"}); until(lambda: sent)
 same("a command from the phone: done without a word, answered on the phone, and asleep again", (a.agent.ran, a.voice.said, sent, a.state, a.voice.silent), (["mail Meera"], [], [{"of": 7, "say": "Sent to Meera.", "done": True}], app.ASLEEP, False))
+c = app.core.Agent.__new__(app.core.Agent); c.steps, c.fresh, c.told, c.said, c.meter = [], False, [], [], usage.Meter()
+c.far = True; there = c.words_for("is it done", 0); c.far = False; here = c.words_for("is it done", 0)
+same("Claude knows whether the user sits there", ("not at the laptop" in there and there.endswith("is it done"), "not at the laptop" in here), (True, False))
 a = far(app.AWAKE, "Okay. SLEEP"); a.remote.do(link, 8, "say", {"text": "go to sleep"}); until(lambda: sent)
 same("signals of Claude are not shown", sent, [{"of": 8, "say": "Okay.", "done": True}])
 a = far(answer="IGNORE"); a.remote.do(link, 9, "say", {"text": "hmm"}); until(lambda: sent)

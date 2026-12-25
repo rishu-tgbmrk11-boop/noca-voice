@@ -938,7 +938,10 @@ class App:
 
     def link_phone(self):
         """Show the code that lets a phone give commands to this laptop."""
-        L = self.remote.pair()
+        try:
+            L = self.remote.pair()
+        except ValueError:
+            return "The address of your relay is too long for the code."
 
         def straight():                 # a phone that is connected to this laptop anyway needs no camera
             import phone

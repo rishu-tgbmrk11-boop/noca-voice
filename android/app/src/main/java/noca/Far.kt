@@ -119,7 +119,7 @@ object Far {
         val p = code.substringAfter('#').trim().split('.')
         try {
             val secret = unb64(p[0])
-            if (secret.size == 16 && p.size <= 2) return secret to (if (p.size == 2) String(unb64(p[1])) else RELAY)
+            if (secret.size == 16 && p.size <= 2) return secret to (if (p.size == 2) String(unb64(p[1])).let { if ("://" in it) it else "https://$it" } else RELAY)
         } catch (e: IllegalArgumentException) { }
         throw Problem("That is not a code of noca-voice. Show a new one on the laptop.")
     }
