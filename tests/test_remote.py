@@ -224,7 +224,9 @@ check("and it is answered", P.got(of=live, done=True)); until(lambda: not R.now)
 
 # ---- the user pauses, and goes on ----
 P.heard.clear(); P.send("say", text="open YouTube"); first = P.n; until(lambda: app.did[-1] == "open YouTube"); app.only_opened = True; app.end.set(); P.got(of=first, done=True); until(lambda: not R.now)
-P.send("ears"); live = P.n; P.send("hear", id=live, after=first, text="and play Hanuman", still=True)
+P.send("ears"); live = P.n; P.send("hear", id=live, after=first, text="and", still=False)
+check("a single \"and\" adds nothing yet", until(lambda: app.did[-1] == "(hears) open YouTube"), app.did[-3:])
+P.send("hear", id=live, after=first, text="and play Hanuman", still=True)
 check("what is said after a pause belongs to what was opened before it", until(lambda: app.did[-1] == "(begins) open YouTube and play Hanuman"), app.did[-3:])
 P.send("say", id=live, after=first, text="and play Hanuman Chalisa")
 check("also when it is complete", until(lambda: app.did[-1] == "(all) open YouTube and play Hanuman Chalisa"), app.did[-3:]); app.command = "open YouTube and play Hanuman Chalisa"; app.only_opened = False; app.end.set(); P.got(of=live, done=True); until(lambda: not R.now)

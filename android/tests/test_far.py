@@ -202,7 +202,7 @@ def words_live():
     quiet(); app.end.set(); time.sleep(3)
     check("after a longer silence the ears are closed", not any("stranger" in d for d in app.did) and "Button Speak" in lines(), (app.did, lines())); wait(lambda: not R.now)
     say(">open Paint and draw"); wait(lambda: any("draw" in d for d in app.did)); tap("Tap when done")
-    check("a tap ends it at once", wait(lambda: app.did[-1] == "(all) open Paint and draw", 3) and "Button Speak" in until("Button Speak", 3), (app.did, lines())); app.end.set(); wait(lambda: not R.now)
+    check("a tap ends it at once", wait(lambda: app.did[-1] in ("(all) open Paint and draw", "open Paint and draw"), 3) and "Button Speak" in until("Button Speak", 3), (app.did, lines())); app.end.set(); wait(lambda: not R.now)
     T.switch_on(); P.adb("shell", "input keyevent KEYCODE_HOME"); time.sleep(1)
     say(">on my laptop open Paint ... ... ... ... and draw a cat", press="Ask Jarvis"); app.only_opened = True; wait(lambda: "(all) open Paint" in app.did, 10); app.end.set()
     check("with the floating button it is the same, once it is clear that the laptop is meant", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(gets ready)" in app.did and any(d.startswith("(begins)") for d in app.did), app.did); app.only_opened = False; app.end.set(); wait(lambda: not R.now); time.sleep(8)

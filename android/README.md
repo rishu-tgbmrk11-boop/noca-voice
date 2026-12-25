@@ -35,7 +35,7 @@ The rules are written by [build_rules.py](build_rules.py) out of the files of th
 
 What is on the screen while it works on a command goes to the AI you chose, with your own key, and to nobody else. There is no server of ours. Once a day it asks this project's website on GitHub whether there is a newer version, and sends nothing about you with it. Your voice is turned into text by the speech recognition of your phone: on the phone itself where the phone can do that, otherwise by the service it uses for that, such as Google's. In the settings you can also let the AI itself listen, which is best for mixed languages: then the recording of each command goes to it, too. Codes in messages, such as those for logging in, are left out of what the AI gets to read. The key is encrypted with Android's key store. The last 30 commands stay on the phone, and so does a log for finding problems, without words, texts or names; you can share that in the settings.
 
-Commands for your own laptop do not go to the AI of the phone. They go to the laptop, locked: directly in the same Wi-Fi, and otherwise through a relay that cannot read them. It hears the words while you are still speaking, and begins.
+Commands for your own laptop do not go to the AI of the phone. They go to the laptop, locked: directly in the same Wi-Fi, and otherwise through a relay that cannot read them. It hears the words while you are still speaking, and begins. After a pause you can simply go on, without another tap.
 
 With a **free** Google Gemini key, Google may use what is sent to improve its products, and people may read it. So keep private things off the screen, or use a paid key.
 

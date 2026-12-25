@@ -368,6 +368,7 @@ object Far {
         @Volatile var n = 0
         @Volatile private var over = false
         @Volatile private var sent = false
+        @Volatile var whole = false                     // all of it was said, and run() takes it over
         private val lock = Object()
         private var words = ""
         private var at = 0L
@@ -432,8 +433,10 @@ object Far {
     fun listen(store: Store, step: (String) -> Unit) { unheard(); if (store.far.isNotEmpty()) { mic = Mic(store, step); begin() } }
     private fun begin() { val m = mic ?: return; if (live == null && !running && doing.isEmpty()) live = Live(m.store, m.after, m.step) }
     fun hear(words: String) { if (words.any { it.isLetterOrDigit() }) { begin(); live?.hear(words.trim()) } }
+    /** These words were all, and are carried out now. */
+    fun whole() { live?.let { it.whole = true; it.end() } }
     fun closed() { mic = null }
-    fun unheard() { live?.cancel(); live = null; mic = null }
+    fun unheard() { if (live?.whole == false) { live?.cancel(); live = null }; mic = null }
 
     @Volatile private var stopAt = 0L
 

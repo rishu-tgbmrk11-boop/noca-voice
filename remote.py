@@ -488,8 +488,8 @@ class Remote:
         n, words, opened = self.before.get(link["up_topic"], (0, "", False))
         if not after or after != n:
             return text
-        rest = re.sub(r"^(?:(?:and then|and|then|also|aur|phir|और|फिर)\s+)+", "", text, flags=re.I)
-        return f"{words} and {rest}" if opened and rest else rest or text
+        rest = re.sub(r"^(?:(?:and then|and|then|also|aur|phir|और|फिर)(?:\s+|$))+", "", text, flags=re.I)
+        return (f"{words} and {rest}" if rest else words) if opened else rest or text
 
     def tell(self):
         """Their words, one after the other. If several are waiting, only the newest count."""

@@ -997,16 +997,24 @@ class App:
             self.voice.say("Yes?")
         threading.Thread(target=self.agent.warm, daemon=True).start()
 
+    no_sound = 0                        # since when the speakers do not work
+
     def keep_line_open(self):
         """Answers start almost a second sooner when the line to the speakers is already open."""
         try:
             if self.state != ASLEEP:
+                if time.time() - self.no_sound < 10:        # trying takes a second or two, in which it would not hear the user
+                    return
                 self.voice.speaker.open()
+                if self.no_sound:
+                    log("APP", "the speakers work again")
+                self.no_sound = 0
             elif self.voice.speaker.stream is not None and not self.voice.talking() and time.time() - self.last > 20:
                 self.voice.speaker.close()
         except Exception as e:
-            log("ERROR", f"speakers: {e}")
-            time.sleep(1)
+            if not self.no_sound:           # once, and not every time
+                log("ERROR", f"speakers: {e}")
+            self.no_sound = time.time()
 
     def sleep(self, quiet=False, keep=0):
         """keep: so many seconds the AI stays ready."""

@@ -215,6 +215,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
             if (!laptop) { laptop = true; Far.listen(store) { step -> hands.main.post { if (round == mine) { there = "\n$step"; if (Far.hearing) text.text = said + there } } } }
             Far.hear(meant)
         }, { laptop }, { words ->
+            Far.whole()
             val command = Far.meant(words) ?: words
             there = ""
             later = null

@@ -135,7 +135,7 @@ class App:
         self.voice.say("Going to sleep.")
 
     def start(self, text):
-        self.state, self.command = "working", text
+        self.state, self.command = "working", text.removeprefix("(begins) ")
         self.did.append(text)
         self.times.append((time.time(), text))
         self.end.clear()

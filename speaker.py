@@ -25,10 +25,28 @@ class Speaker:
             if self.stream is not None and self.stream.active:
                 return
             self.shut()
-            wasapi = next(h for h in sd.query_hostapis() if "WASAPI" in h["name"])
-            self.stream = sd.OutputStream(device=wasapi["default_output_device"], samplerate=RATE, channels=2, dtype="float32", latency="low",
-                                          callback=self.fill, extra_settings=sd.WasapiSettings(auto_convert=True))
-            self.stream.start()
+            wrong = None
+            for way in self.ways():             # the first is the fastest. But sometimes Windows refuses it for a while, and then any sound is better than none
+                try:
+                    self.stream = sd.OutputStream(samplerate=RATE, channels=2, dtype="float32", callback=self.fill, **way)
+                    self.stream.start()
+                    return
+                except Exception as e:
+                    wrong = wrong or e
+                    self.shut()
+            raise wrong or OSError("this laptop has no speakers")
+
+    @staticmethod
+    def ways():
+        apis = {h["name"]: h["default_output_device"] for h in sd.query_hostapis() if h["default_output_device"] >= 0}
+        fast = next((d for n, d in apis.items() if "WASAPI" in n), None)
+        if fast is not None:
+            yield {"device": fast, "latency": "low", "extra_settings": sd.WasapiSettings(auto_convert=True)}
+            yield {"device": fast, "latency": "high", "extra_settings": sd.WasapiSettings(auto_convert=True)}
+        for name in ("DirectSound", "MME"):
+            for n, d in apis.items():
+                if name in n:
+                    yield {"device": d, "latency": "low"}
 
     def shut(self):
         s, self.stream = self.stream, None

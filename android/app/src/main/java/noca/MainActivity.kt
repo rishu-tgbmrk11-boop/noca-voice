@@ -419,6 +419,7 @@ class MainActivity : Activity() {
             // After a pause, what was said goes off, and the ears stay open for what comes next.
             e.listenOn({ }, { f.setText(it); Far.hear(it) }, { true }, { said ->
                 f.setText("")
+                Far.whole()
                 if (Far.question != null) Answers.of(said)?.let { Far.answer(it) } else Far.start(this@MainActivity, store, said)
             }) { said, why -> speak.text = "Speak"; if (said != null) { f.setText(said); send(); Far.closed() } else { Far.unheard(); f.setText(""); if (why.isNotEmpty()) state.text = why } }
         }

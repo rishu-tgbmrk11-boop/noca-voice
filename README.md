@@ -157,6 +157,8 @@ You are in another room, or on the bus, and the laptop at home does what you tel
 
 It does not wait for the end of your sentence. The laptop hears the words while you speak: it opens the app or page that you name first, and its AI begins to think. Clicking, typing and sending wait until you have finished, and if your sentence takes another turn, so does the laptop. This needs version 0.9 of the app.
 
+Take your time while you speak. After a pause the laptop begins with what it has, and the phone goes on listening: "open YouTube" ... "and play Hanuman Chalisa" is one command. It stops listening after about six seconds without a word, or when you tap the button again. This needs version 0.9.1.
+
 1. Install the [app](android/README.md#install) on the phone, version 0.7 or newer. For this alone it needs no AI key and no accessibility service.
 2. On the laptop, right-click its icon near the clock and choose "Control this laptop from my phone". Or say "let my phone control this laptop".
 3. Point the camera of the phone at the code and open the link. Compare the six digits, and click Yes on the laptop.

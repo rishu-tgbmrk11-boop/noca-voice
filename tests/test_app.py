@@ -443,6 +443,27 @@ reply, heard, took, c = held([], (0.5, lambda c: c.more("play the song now", Tru
 same("a session that drops out meanwhile: the new one gets all the words", (reply, c.sent[-1].endswith("play the song now")), ("Done.", True))
 
 
+# ---- speakers that Windows refuses ----
+opened, refuse = [], ["fast", "slow"]
+class Out:
+    active = True
+    def __init__(self, device=None, latency=None, **k): self.how = {1: "fast" if latency == "low" else "slow", 2: "sound", 3: "old"}[device]
+    def start(self):
+        opened.append(self.how)
+        if self.how in refuse: raise OSError("refused")
+    def close(self): pass
+real_sd, app.speaker.sd = app.speaker.sd, type("sd", (), {"OutputStream": Out, "WasapiSettings": lambda **k: None, "query_hostapis": lambda: [
+    {"name": "MME", "default_output_device": 3}, {"name": "Windows DirectSound", "default_output_device": 2}, {"name": "Windows WASAPI", "default_output_device": 1}, {"name": "ASIO", "default_output_device": -1}]})
+s = app.speaker.Speaker(); s.open(); s.open()
+same("if Windows refuses the fast way to the speakers, another one is taken", (opened, s.stream.how), (["fast", "slow", "sound"], "sound"))
+refuse += ["sound", "old"]; s = app.speaker.Speaker(); lines = []; real_log, app.log = app.log, lambda *k: lines.append(" ".join(map(str, k)))
+a = new(); a.voice.speaker = s; opened.clear(); [a.keep_line_open() for _ in range(20)]
+same("without any sound it says so once, and does not try all the time", (lines, len(opened)), (["ERROR speakers: refused"], 4))
+refuse.clear(); a.no_sound -= 20; a.keep_line_open(); a.keep_line_open()
+same("and it notices when they are back", (lines[1:], a.no_sound), (["APP the speakers work again"], 0))
+app.speaker.sd, app.log = real_sd, real_log
+
+
 def started_with(**settings):
     """The words after the model on Claude Code's command line, without starting it."""
     seen, real = [], core.subprocess.Popen
