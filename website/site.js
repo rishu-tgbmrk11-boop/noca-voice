@@ -3,6 +3,7 @@ const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [..
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches, android = /Android/i.test(navigator.userAgent), onPhone = android || /iPhone|iPad/i.test(navigator.userAgent);
 const T = JSON.parse($('#speech').textContent);                 // what it says, in the language of the page
 const wait = ms => new Promise(ok => setTimeout(ok, still ? 0 : ms));
+if (/look=glass/.test(location.search)) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = T.base + 'glass.css'; document.head.append(l); }   // only to try the glass look
 const line = $('#line'), ptr = $('#ptr'), bubble = $('#bubble'), box = $('#asks'), call = $('#call'), wave = $('.bigwave');
 
 // ---- its hand: a pointer that really goes there ----
@@ -101,7 +102,7 @@ const fit = () => { line.style.height = 'auto'; line.style.height = line.scrollH
 let own = false;
 const mineNow = () => { if (own) return; own = true; job++; line.value = ''; desk.innerHTML = ''; line.classList.remove('auto'); wave.classList.remove('talk'); fit(); };
 line.addEventListener('focus', mineNow); line.addEventListener('input', fit); addEventListener('resize', fit);
-const submit = () => { const t = line.value; if (!t.trim()) return line.focus(); line.blur(); obey(t); };
+const submit = () => { const t = line.value; if (!t.trim()) return line.focus(); mineNow(); line.value = t; fit(); line.blur(); obey(t); };
 line.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
 $('#cmd').addEventListener('submit', e => { e.preventDefault(); submit(); });
 $$('[data-say]').forEach(b => b.addEventListener('click', () => { mineNow(); line.value = b.dataset.say; fit(); obey(b.dataset.say); }));

@@ -1,0 +1,29 @@
+/* the glass look: molten colour, seen through the rods of the voice wave; windows of frosted glass */
+:root{--grain:url(pictures/grain.webp);--glow:inset 0 1.5px 0 #fffc,inset 0 0 0 1px #ffffff80,inset 0 -14px 26px -18px #fff9}
+.hero{background:var(--red);isolation:isolate}
+.hero::before{content:"";position:absolute;inset:-9%;z-index:-1;background:linear-gradient(96deg,#ff7350d9 8%,#ff735099 42%,#ff735000 66%),url(pictures/molten-red.webp) 50%/cover;animation:drift 34s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translate(-3%,-2%) scale(1.02)}to{transform:translate(3%,2.6%) scale(1.13) rotate(2deg)}}
+.hero::after,.way::after,.safe::after,.cost::after,.nums::after{content:"";position:absolute;inset:0;background:var(--grain);mix-blend-mode:soft-light;opacity:.34;pointer-events:none}
+.way,.safe,.cost,.nums{position:relative}.hero>*,.way>*,.safe>*,.cost>*,.nums>*{z-index:1}.way>*,.safe>*,.cost>*,.nums>*{position:relative}
+/* every rod bends what lies behind it: the same picture, larger and shifted */
+.bigwave{opacity:1;z-index:0!important}
+.bigwave i{width:7.6vw;position:relative;overflow:hidden;background:linear-gradient(90deg,#fffb 0,#fff4 9%,#fff0 30%,#fff0 66%,#ffe9d255 90%,#fffa 100%),url(pictures/molten-red.webp) var(--at,20%) 60%/auto 150%;box-shadow:inset 0 0 0 1.5px #ffffff8c,inset 0 26px 34px -20px #ffffffb3,inset 0 -30px 40px -24px #ffe2b8b3,0 26px 50px -22px #a3230a73}
+.bigwave i:nth-child(1){--at:88%}.bigwave i:nth-child(2){--at:12%}.bigwave i:nth-child(3){--at:64%}.bigwave i:nth-child(4){--at:30%}.bigwave i:nth-child(5){--at:96%}.bigwave i:nth-child(6){--at:44%}.bigwave i:nth-child(7){--at:4%}.bigwave i:nth-child(8){--at:76%}.bigwave i:nth-child(9){--at:22%}
+.bigwave i:nth-child(-n+4){opacity:.42}.bigwave i:nth-child(5){opacity:.72}
+/* frosted windows */
+#desk .w:not(.q){background:#ffffffa8;-webkit-backdrop-filter:blur(20px) saturate(1.7);backdrop-filter:blur(20px) saturate(1.7);border-radius:20px;box-shadow:var(--glow),0 30px 60px -26px #7d1a0799}
+#desk .w:not(.q)>b{background:none;color:#1d0d09;border-bottom:1px solid #1d0d091f;padding:.6em 1.1em .55em}#desk .w>div{padding-inline:1.1em}
+#desk .w u{border-radius:99px}#desk .w u.ok{background:#1d0d09;color:#fff}#desk :is(.f.hit,.n.hit,.clip){background:#ffd05ce6;border-radius:9px}#desk .url,#desk .wsay{border-width:1.5px;border-radius:12px;background:#ffffff80}#desk .wmsg{border-radius:16px 16px 16px 5px}#desk .mine{border-radius:16px 16px 5px 16px}#desk .f i{border-width:2px;border-radius:3px}#desk .n i{border-radius:9px}#desk .ph{border-radius:2em}#desk .icon2::before{border:0;border-radius:9px;box-shadow:var(--glow),0 14px 26px -12px #7d1a0799}
+#desk .q{border-radius:20px}#desk .q i{border-radius:99px;border-width:2px}
+/* the round button is a ball of glass */
+.mic{color:#1d0d09;background:radial-gradient(circle at 33% 20%,#fff 0,#fffc 9%,#fff0 34%),radial-gradient(circle at 60% 104%,#fffc 0,#fff0 42%),url(pictures/molten-blue.webp) 30% 40%/260%;box-shadow:inset 0 0 0 1.5px #fff9,inset -5px -8px 16px -6px #2f5fbb80,0 14px 26px -10px #7d1a0799}
+#call.mic{border:0}.btn.line2{background:#ffffff73;border-color:#ffffffb0;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+#asks,#bubble{background:#1d0d09eb}
+.under,.setup{border-top-width:1.5px}
+/* the rest of the page */
+.way.r{background:url(pictures/molten-rose.webp) 50%/cover}.way.p{background:url(pictures/molten-pink.webp) 50%/cover}.way.b,.safe{background:url(pictures/molten-blue.webp) 50%/cover}.way.s,.cost{background:url(pictures/molten-sun.webp) 50%/cover}.nums{background:url(pictures/molten-red.webp) 50%/cover}
+.grid4 a,.better{border-radius:26px;box-shadow:var(--glow)}.grid4 a.r{background:url(pictures/molten-rose.webp) 20% 50%/170%}.grid4 a.p,.better{background:url(pictures/molten-pink.webp) 60% 40%/150%}.grid4 a.b{background:url(pictures/molten-blue.webp) 40% 60%/170%}.grid4 a.s{background:url(pictures/molten-sun.webp) 70% 30%/170%}
+.six{gap:14px;padding-inline:var(--side)}.six li:not(.k){border-radius:26px;box-shadow:var(--glow)}.six li.k{border-radius:26px}.six .r{background:url(pictures/molten-rose.webp) 70% 20%/200%}.six .p{background:url(pictures/molten-pink.webp) 20% 70%/200%}.six .b{background:url(pictures/molten-blue.webp) 80% 30%/200%}.six .s{background:url(pictures/molten-sun.webp) 30% 30%/200%}.six .w{background:linear-gradient(#fff6,#fff6),url(pictures/molten-rose.webp) 90% 80%/240%}
+.know,.rules .know{background:#ffffff8c;box-shadow:var(--glow);border-radius:20px}
+@media(max-width:700px){.bigwave i{width:9.4vw}.six{padding-inline:18px}#desk .w:not(.q){-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);background:#ffffffc4}}
+@media(prefers-reduced-motion:reduce){.hero::before{animation:none}}
