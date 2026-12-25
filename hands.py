@@ -1,7 +1,7 @@
 """MCP tools that let Claude see and use this desktop through NOCA's computer controller."""
 import ctypes, difflib, functools, inspect, io, json, mmap, os, re, ssl, struct, subprocess, threading, time
 from ctypes import wintypes
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 from multiprocessing.connection import Client
 import httpx
 from mcp.server.fastmcp import FastMCP, Image
@@ -1204,35 +1204,133 @@ def bring(h):
     u32.AttachThreadInput(me, front, False)
 
 
-SITES = {"youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", 
-         "github": "https://github.com", "whatsapp web": "https://web.whatsapp.com", "chatgpt": "https://chatgpt.com"}
+SITES = {"youtube": "https://www.youtube.com", "gmail": "https://mail.google.com", "google": "https://www.google.com", "google maps": "https://www.google.com/maps", "maps": "https://www.google.com/maps",
+         "github": "https://github.com", "whatsapp web": "https://web.whatsapp.com", "chatgpt": "https://chatgpt.com", "gemini": "https://gemini.google.com", "google drive": "https://drive.google.com",
+         "google docs": "https://docs.google.com/document", "google sheets": "https://docs.google.com/spreadsheets", "google calendar": "https://calendar.google.com", "google translate": "https://translate.google.com",
+         "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com", "linkedin": "https://www.linkedin.com", "twitter": "https://x.com", "reddit": "https://www.reddit.com",
+         "netflix": "https://www.netflix.com", "amazon": "https://www.amazon.in", "flipkart": "https://www.flipkart.com", "wikipedia": "https://www.wikipedia.org", "canva": "https://www.canva.com"}
+NICKNAMES = {"vs code": "visual studio code", "vscode": "visual studio code", "explorer": "file explorer", "files": "file explorer", "my files": "file explorer", "calc": "calculator", "whats app": "whatsapp",
+             "obs": "obs studio", "vlc": "vlc media player", "app store": "microsoft store", "ms word": "word", "ms excel": "excel", "ms paint": "paint"}
+BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe"}
+DOMAIN = re.compile(r"(?:https?://)?((?:[a-z0-9-]+\.)+(?:com|org|net|in|io|ai|dev|app|co|me|tv|edu|gov|info|xyz))")
+MINE = r"(?:please |can you |could you |now |hey |ok |okay |bro |bhai )*"
+
+
+def app_called(name):
+    """The Start menu name of the app that people call `name`: "chrome" is Google Chrome. None if that is not beyond doubt."""
+    name = NICKNAMES.get(name, name)
+    if name in apps:
+        return name
+    short = lambda a: re.sub(r"( \(?(19|20)\d\d\)?| \d+(\.\d+)*)$", "", re.sub(r"^(google|microsoft|adobe|mozilla|nvidia) ", "", a))
+    hits = [a for a in apps if short(a) == name]
+    return hits[0] if len(hits) == 1 else None
+
+
+def web(url, say):
+    """A page in the user's browser. Returns `say` when a browser is in front, or None."""
+    try:
+        skills.launch(url, 4)
+    except ValueError:
+        return None
+    end = time.time() + 4
+    while time.time() < end:
+        if owner(u32.GetForegroundWindow()) in BROWSERS:
+            return say
+        time.sleep(0.1)
+        if time.time() > end - 3:       # the page may have opened in a window behind the others
+            for title in ("google chrome", "edge", "firefox", "brave"):
+                if owner(u32.GetForegroundWindow()) not in BROWSERS:
+                    bring_forward(title)
+    return None
+
+
+def on_phone(name, close):
+    """ "Open YouTube on my phone", without the AI."""
+    if not phone.adb_path():
+        return None
+    try:
+        my_phone.start()
+        if close:
+            my_phone.close_app(name)
+            return f"{name.title()} is closed on your phone."
+        my_phone.wake()
+        my_phone.go_behind(False)
+        my_phone.open_app(name)
+        return f"{name.title()} is open on your phone."
+    except ValueError as e:
+        said = str(e)
+        if "not in the Wi-Fi" in said or "locked" in said.lower():
+            return "Your phone is asleep or locked. Please unlock it, then ask again."
+        return None                     # Claude finds another way
+    finally:
+        place[:] = None, 0
 
 
 def quick_open(command):
     """Do a plain "open Calculator" at once, without the AI. Returns what to say, or None to let the AI handle it.
-    Only for an exact app name or a known site, and it says so only when that window is really in front."""
-    m = re.fullmatch(r"(?:please |can you |could you |now )*(?:open|launch|start)(?: the| my)? (.+?)(?: app)?(?: for me| please| now)*",
-                     re.sub(r"[^\w\s+]", "", command.lower()).strip())
+    Only for an app or a site that is beyond doubt, and it says so only when that window is really in front."""
+    text = re.sub(r"[^\w\s+./:-]", "", command.lower()).strip(" .")
+    there = re.fullmatch(MINE + r"(?:(?:on|in) my phone (open|start|close) (.+?)|(open|start|close) (.+?) (?:on|in) my phone)(?: app)?(?: please| now)*", text)
+    if there:
+        return on_phone((there[2] or there[4]).strip(), "close" in (there[1], there[3]))
+    m = re.fullmatch(MINE + r"(?:open|launch|start|go to)(?: the| my)? (.+?)(?: app| website| site)?(?: for me| please| now| bro| bhai)*", text)
     if not m or off_limits(m.group(1)):
         return None
     name = m.group(1)
-    if name not in apps and name not in SITES:
+    full, domain = None if text.startswith("go to") else app_called(name), DOMAIN.fullmatch(name)
+    if domain:
+        return web("https://" + domain[1], f"I opened {domain[1]}.")
+    if not full and name in SITES:
+        return web(SITES[name], f"{name.title()} is open.")
+    if not full or removed(full):
         return None
-    if name in apps:
-        bring_forward(name)             # already open: use that window instead of a second one
-        time.sleep(0.2)
-    if not in_front(name):
+    bring_forward(full)                 # already open: use that window instead of a second one
+    time.sleep(0.2)
+    if not in_front(full):
         try:
-            skills.launch("shell:AppsFolder\\" + apps[name] if name in apps else SITES[name], 4)
+            skills.launch("shell:AppsFolder\\" + apps[full], 4)
         except ValueError:
             return None
     began = time.time()
     while time.time() < began + 4:
-        if in_front(name):
+        if in_front(full):
             return f"{name.title()} is open."
-        if time.time() > began + 0.8 and name in apps:
-            bring_forward(name)
+        if time.time() > began + 0.8:
+            bring_forward(full)
         time.sleep(0.1)
+    return None
+
+
+FIND = [(r"(?:open |go to )?youtube(?: and| then)? (?:search|look|find)(?: for| up)? (.+)|(?:search|look|find)(?: for| up)? (.+?) (?:on|in) youtube|search youtube for (.+)", "https://www.youtube.com/results?search_query=", "Here is {} on YouTube."),
+        (r"google (?!chrome|maps|drive|docs|sheets|calendar|translate|meet|photos|play)(.+)|search (.+?) (?:on|in) google|search (?:google|the web|the internet|online) for (.+)", "https://www.google.com/search?q=", "Here is what Google found."),
+        (r"(?:show me the way|directions|get directions|navigate) to (.+)", "https://www.google.com/maps/dir/?api=1&destination=", "Here is the way to {}.")]
+
+
+def quick_search(command):
+    """ "Search YouTube for ...": straight to the results, without the AI."""
+    text = re.sub(r"[^\w\s+.'&-]", "", command).strip(" .")
+    text = re.sub("^" + MINE, "", text, flags=re.I)
+    for pattern, url, say in FIND:
+        m = re.fullmatch(pattern, text, re.I)
+        if m:
+            words = next(g for g in m.groups() if g)
+            if re.search(r"\b(and|then) (play|open|click|download|tell|read|send|save)\b", words, re.I):
+                return None             # more is to be done with it
+            return web(url + quote_plus(words), say.format(words))
+    return None
+
+
+def ahead(command):
+    """The first step of a longer command that is beyond doubt, done before the AI is even asked. Returns what to tell the AI, or None."""
+    text = re.sub("^" + MINE, "", re.sub(r"[^\w\s+.'&-]", "", command).strip(" ."), flags=re.I)
+    m = re.fullmatch(r"(?:open )?youtube(?: and| then)? play (.+)|play (.+?) (?:on|in|from) youtube", text, re.I)
+    if m and web("https://www.youtube.com/results?search_query=" + quote_plus(m[1] or m[2]), "ok"):
+        time.sleep(1.2)                 # the results themselves
+        return f"The YouTube results for \"{m[1] or m[2]}\" are open in front. Click the title of the first video that fits, not an ad."
+    m = re.fullmatch(r"(?:open|launch|start)(?: the| my)? (.+?)(?: app)? (?:and|then|and then) (.+)", text, re.I)
+    if m and not re.search(r"\bphone\b", text, re.I) and (app_called(m[1].lower()) or m[1].lower() in SITES):
+        said = quick_open("open " + m[1])
+        return said and f"{said} It is in front. Go on with the rest: {m[2]}"
     return None
 
 

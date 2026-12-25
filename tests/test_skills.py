@@ -85,6 +85,12 @@ for text in ("what time is the match", "open the timer app", "set the volume to 
              "remind me in ten minutes to call papa", "what is the date of the exam"):
     same("for Claude: " + text, s.quick(text), None)
 
+for text, want in {"What is 64 times 37?": "That is 2,368.", "15 percent of 240": "That is 36.", "what's 7 plus 8": "That is 15.", "calculate 100 divided by 8": "That is 12.5.", "5 divided by 0": "Nothing can be divided by zero.",
+                   "how much is 1000 minus 1": "That is 999."}.items():
+    same("sum: " + text, s.quick(text), want)
+for text in ("what is 5 times the speed of light", "7 plus 8 plus 9", "open calculator and work out 86 times 34"):
+    same("no plain sum: " + text, s.quick(text), None)
+
 # buttons
 items = [("Button", "Save", "", (0, 0, 9, 9)), ("Text", "Save", "", (0, 9, 9, 9)), ("Button", "Save as", "", (0, 0, 5, 5)), ("Link", "Biology notes", "", (1, 1, 2, 2))]
 same("the exact name first, and what can be clicked", s.matching(items, "save"), [items[0]])

@@ -86,6 +86,8 @@ irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/instal
 
 It shows what it will do and asks before it changes anything. Git, uv and Claude Code are installed with winget if they are missing, then the app goes into `noca-voice` in your user folder. At the end you sign in to Claude, and it starts. Wait for "Jarvis is ready". The same line updates it later.
 
+While it downloads, it shows the step, the percent, the size, the speed and the time that is left. If the connection breaks off, run the same line again: it goes on where it stopped.
+
 A line like this runs a script from the internet, so [read it first](install.ps1) if you like. By hand it goes like this, in a short folder, because Windows cannot load some files from very long paths:
 
 ```powershell
@@ -205,7 +207,9 @@ What you should know:
 | "Any messages on my phone?" / "Show my phone" / "Where is my phone?" | Reads its notifications / shows it live in a window / lets it ring |
 | "Remind me at 5 to call Dad", "Play lofi music in 10 minutes" | Says it, or does it, at that time. The laptop and the app must be on. |
 | "Remember that my sister's name is Anita" / "Forget that" | Keeps it for later sessions in `memory.txt` |
-| "Set a timer for 10 minutes", "Volume to 40", "Pause", "How much battery is left?" | Done at once, without the AI |
+| "Open Chrome", "Open keybr.com", "Search YouTube for lofi music", "Google the weather in Patna", "What is 64 times 37?", "Set a timer for 10 minutes", "Volume to 40", "Pause", "How much battery is left?" | Done at once, without the AI |
+| "Open YouTube on my phone", "Close YouTube on my phone" | Done at once on the phone, without the AI |
+| "Open the calculator and work out 73 times 58", "Play Hanuman Chalisa on YouTube" | The clear first step is done at once, and the AI goes on from there |
 | "How much did that use?", "How much limit is left?" | Tells you what the last command took of your 5-hour Claude limit. Other Claude chats running at the same time count too |
 | "Make the screen darker", "Lock the laptop", "Restart" | Does it. It always asks before a restart or shutdown. |
 | "Change your name to Nova" | Renames itself |
@@ -227,7 +231,8 @@ Measured on one laptop (i7-13620H, RTX 4050), a few runs each:
 | | |
 |---|---|
 | Speech to text, one sentence | 0.4 to 1 s on the graphics card, about 2 s with the smaller model on the processor |
-| Simple tasks (a sum, a note, a YouTube search) | 6 to 12 s |
+| Commands that need no AI (open an app, a sum, a YouTube search) | well under a second, plus the time the app or the page needs |
+| Simple tasks with the AI (a note, a mail) | 6 to 12 s |
 | First command on a fresh install | 28 s, measured once |
 | In its own browser: read a page, type, click | 12 ms, 5 ms, 60 ms |
 | A form with 6 fields in the background | 31 s with Claude, 4 to 9 s as a saved task without it |
@@ -267,6 +272,7 @@ Say "check yourself" first: it finds most problems and says how to fix them. If 
 | `mirror.py`, `qr.py` | The phone live in a window, and the code that links it |
 | `remote.py` | Commands from your phone, from anywhere |
 | `doctor.py` | Checks that everything works, and says how to fix it |
+| `fetch.py` | Downloads the speech models for the setup, and shows how far it is |
 | `instant.py` | Everyday actions in the window in front, without the AI |
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
 | `voiceid.py` | Tells your voice from others |
@@ -303,6 +309,8 @@ The other tests use none:
 .venv\Scripts\python tests\test_remote.py    # commands from the phone, and what a stranger or a bad relay could try
 .venv\Scripts\python tests\test_behind.py    # a real browser and a real app in the background; you can go on working
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
+.venv\Scripts\python tests\test_quick.py     # which app or page is meant, and what is left to the AI
+.venv\Scripts\python tests\test_fetch.py     # the line that shows how far a download is
 .venv\Scripts\python tests\test_instant.py   # scrolling, tabs, undo and clicks by name, and what is left to Claude
 .venv\Scripts\python tests\test_app.py        # what it says and does, with a fake Claude
 .venv\Scripts\python tests\test_voice.py     # telling voices apart, also in noise

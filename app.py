@@ -830,6 +830,7 @@ class App:
         if text.strip():
             self.line = text.strip()
             self.voice.say(text, part=True)
+            self.remote.part(text.strip())
 
     def show_step(self, name, given):
         """Show what it is doing in the box on screen, instead of talking about it."""
@@ -909,6 +910,13 @@ class App:
             if not reply:
                 command = saved["do"] if saved else command
                 self.ensure_controller()
+                if not saved and not self.halt:
+                    try:                # the clear first step at once, while a round to the AI would take some seconds
+                        first = hands.ahead(split_name(command, self.cfg["name"])[1])
+                    except Exception as e:
+                        first = log("ERROR", f"the first step: {type(e).__name__} {e}")
+                    if first:
+                        self.agent.told.append(first)
                 reply = "Stopped." if self.halt else self.agent.run(command)
         except (Exception, SystemExit) as e:
             log("ERROR", str(e))
@@ -1030,7 +1038,7 @@ class App:
             elif did:
                 said, self.wordless = did[0], not did[1]
             else:
-                said = skills.quick(start) or hands.quick_open(start)
+                said = skills.quick(start) or hands.quick_open(start) or hands.quick_search(start)
         except Exception as e:          # then Claude does it
             log("ERROR", f"without the AI: {type(e).__name__} {e}")
             said = asked = None

@@ -152,7 +152,8 @@ class MainActivity : Activity() {
             where == "settings" -> drawSettings()
             where == "hide" -> drawHide()
             where == "laptop" -> drawLaptop()
-            !store.ready || !hasHands -> drawSetup()
+            where == "people" -> drawPeople()
+            !(store.ready || store.simple) || !hasHands -> drawSetup()
             else -> drawHome()
         }
     }
@@ -175,7 +176,11 @@ class MainActivity : Activity() {
             top("Three steps, then talk to it.")
         }
         part(Color.WHITE, true) {
-            step("Choose its brain", "It thinks with an AI of your choice. A free key from Google Gemini or OpenRouter is enough to start.", store.ready, store.brain?.name ?: "", "Choose") { go("key") }
+            step("Choose its brain", "It thinks with an AI of your choice. A free key from Google Gemini or OpenRouter is enough to start.", store.ready || store.simple, store.brain?.takeIf { store.ready }?.name ?: "Without an AI for now", "Choose") { go("key") }
+            if (!store.ready && !store.simple) {
+                put(button("Start without an AI", false) { store.simple = true; draw() }, 10, false)
+                put(words("Then it does simple things at once: open apps, play a video, flashlight, volume, alarms, timers, calls and messages to people you choose. You can add an AI at any time.", 15f), 8)
+            }
             step("Let it hear you", "The microphone is used only after you tap its button, and the speech recognition of your phone turns it into text. You can also type instead.", mayHear, "Allowed", "Allow microphone") {
                 if (!mayHear && getPreferences(0).getBoolean("asked", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 else { getPreferences(0).edit().putBoolean("asked", true).apply(); requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
@@ -285,6 +290,7 @@ class MainActivity : Activity() {
             put(row, 14)
             put(button(if (store.far.isEmpty()) "Control my laptop" else "My laptop", false) { go("laptop") }, 10, false)
             if (typing) { f.requestFocus(); f.postDelayed({ getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0) }, 200) }
+            if (!store.ready) put(button("Choose an AI", false) { go("key") }, 10, false)
             if (Hands.me == null) put(words("Android has paused it. Switch noca-voice off and on again in the accessibility settings." + if (SAVES) " If it happens again: open the app info, allow Autostart, and set the battery saver to No restrictions. Phones of this brand switch apps off to save power." else "", 17f, true), 16)
         }
         part(Color.WHITE, true) {
@@ -460,8 +466,11 @@ class MainActivity : Activity() {
             show()
             put(ways, 2)
             put(words("Its brain", 21f, true), 22)
-            put(words(store.brain?.name ?: "Not chosen"), 2)
-            put(button("Change", false) { go("key") }, 10, false)
+            put(words(store.brain?.takeIf { store.ready }?.name ?: "None. It only does simple things."), 2)
+            put(button(if (store.ready) "Change" else "Choose an AI", false) { go("key") }, 10, false)
+            put(words("Your people", 21f, true), 26)
+            put(words("Whoever you choose here can be called and written to at once, without the AI: \"call Mum\", \"text Dad I'll be late\". It still asks you before it calls or sends." + if (store.people.isEmpty()) "" else " Now: " + store.people.joinToString(", ") { it.name } + "."), 2)
+            put(button("Choose people", false) { go("people") }, 10, false)
             put(words("Call it with a button", 21f, true), 26)
             put(words("Choose noca-voice as your phone's digital assistant. Then hold the power or home button, or the button of your earbuds, and speak."), 2)
             put(button("Choose the assistant", false) { open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }, 10, false)
@@ -491,6 +500,39 @@ class MainActivity : Activity() {
             }
             put(button("Open the project", false) { open("https://github.com/rishu-tgbmrk11-boop/noca-voice") }, 10, false)
         }
+    }
+
+    // ---- people ----
+    private fun drawPeople() {
+        part(BLUE) { top("Your people", true) }
+        part(Color.WHITE, true) {
+            put(words("You pick them one by one from your contacts. The app sees only those, never the others, and they stay on this phone."))
+            put(button("Add someone") {
+                @Suppress("DEPRECATION") try { startActivityForResult(Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI), 7) }
+                catch (e: android.content.ActivityNotFoundException) { android.widget.Toast.makeText(this@MainActivity, "No contacts app found.", android.widget.Toast.LENGTH_LONG).show() }
+            }, 16)
+            for (p in store.people) {
+                put(words(p.name, 21f, true), 24)
+                put(words((if (p.full == p.name) "" else p.full + ", ") + p.number), 2)
+                put(button("Remove ${p.name}", false) { store.people = store.people.filter { it.name != p.name }; draw() }, 8, false)
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java") override fun onActivityResult(n: Int, result: Int, i: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(n, result, i)
+        val at = i?.data
+        if (n != 7 || result != RESULT_OK || at == null) return
+        val kinds = android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME to android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
+        val (full, number) = runCatching { contentResolver.query(at, arrayOf(kinds.first, kinds.second), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0).orEmpty() to c.getString(1).orEmpty() else null } }.getOrNull() ?: return
+        if (number.isBlank()) return
+        val f = EditText(this).apply { setText(full); setSelection(text.length); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS; contentDescription = "What you call them" }
+        AlertDialog.Builder(this).setTitle("What do you call them?").setMessage("For example Mum, Dad or Rahul.").setView(f)
+            .setPositiveButton("Save") { _, _ ->
+                val name = f.text.toString().trim().ifEmpty { full }
+                store.people = store.people.filter { !it.name.equals(name, true) } + Store.Person(name, full.ifEmpty { name }, number)
+                go("people")
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun drawHide() {

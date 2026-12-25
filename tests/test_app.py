@@ -54,7 +54,7 @@ class Agent:
     def add(self, c): self.added.append(c); return True
 
 
-app.hands.quick_open = lambda c: None
+app.hands.quick_open = app.hands.quick_search = app.hands.ahead = lambda c: None      # these would open something
 app.instant.do = lambda c: None       # the real one would press keys in whatever window is in front
 app.skills.quick = lambda c: None
 app.core.controller_ready = lambda: True
@@ -87,6 +87,13 @@ app.hands.replay = lambda steps: None
 a = new(); hear(a, "Jarvis, morning music.")
 same("a saved task needs no Claude", (a.agent.ran, a.voice.said, a.agent.signals[-1], a.agent.meter.last), ([], ["Done."], {"running": 0}, "Nothing. I did that without Claude."))
 app.hands.replay = lambda steps: ("Nothing in this window is called 'Liked Songs'.", ['open_app {"name": "Spotify"}'])
+app.hands.ahead = lambda c: "Calculator is open. Go on with the rest."
+a = new(); a.agent.told = []; hear(a, "Jarvis, open calculator and work out 5 times 9")
+same("the clear first step is done before Claude is asked, and Claude is told", (a.agent.told, len(a.agent.ran)), (["Calculator is open. Go on with the rest."], 1))
+app.hands.ahead = lambda c: 1 / 0
+a = new(); a.agent.told = []; hear(a, "Jarvis, open calculator and work out 5 times 9")
+same("if that goes wrong, Claude does all of it", (a.agent.told, len(a.agent.ran)), ([], 1))
+app.hands.ahead = lambda c: None
 a = new(); a.agent.told = []; hear(a, "morning music")
 same("if a step does not fit, Claude goes on from there", (a.agent.ran, "open_app" in a.agent.told[-1], "do not repeat" in a.agent.told[-1]), (["open Spotify and play my liked songs"], True, True))
 app.skills.routines = lambda: {}

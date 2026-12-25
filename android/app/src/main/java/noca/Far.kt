@@ -161,6 +161,7 @@ object Far {
         val l = link(store) ?: return
         val last = envelope(store, l, "bye", null).second
         store.far = ""
+        synchronized(this) { reader?.close(); reader = null }
         talk.clear()
         picture = null
         Thread { runCatching { leave(l.relay, l.up, last, false) } }.start()
@@ -202,6 +203,19 @@ object Far {
         else if (d.optBoolean("done")) say(false, d.optString("say"))       // came while this app was closed
     }
 
+    private var idle = 0L
+    private const val STAYS = 60_000L                   // the line stays open for the next command, so that it goes out at once
+
+    private fun rest() {
+        Thread {
+            SystemClock.sleep(STAYS + 200)
+            synchronized(this) { if (users == 0 && SystemClock.uptimeMillis() - idle >= STAYS) { reader?.close(); reader = null } }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** Open the line while the user is still speaking. Nothing is sent. */
+    fun warm(store: Store) { runCatching { connected(store) { } } }
+
     /** With an open line to the laptop, which several may use at once. */
     private fun <T> connected(store: Store, act: (Link) -> T): T {
         val l = link(store) ?: throw Problem("No laptop is linked. Open the app and tap My laptop.")
@@ -212,7 +226,7 @@ object Far {
         try {
             if (!r.there.await(15, TimeUnit.SECONDS)) throw Problem("This phone does not reach the relay. Is it on the internet?")
             return act(l)
-        } finally { synchronized(this) { if (--users == 0) { r.close(); reader = null } } }
+        } finally { synchronized(this) { users--; idle = SystemClock.uptimeMillis() }; rest() }
     }
 
     /** Sends it until the laptop says that it has it. Its box then gets everything that belongs to it. */
@@ -262,6 +276,7 @@ object Far {
                         if (!gone) send(store, l, if (yes) "yes" else "no", JSONObject().put("q", d.getString("q"))).let { boxes.remove(it.first) }
                     }
                     d.has("step") -> watch.step(d.getString("step"))
+                    d.has("part") -> watch.part(d.getString("part"))
                     d.optBoolean("done") -> return@connected d.optString("say").ifEmpty { "Done." }
                     d.optBoolean("added") -> return@connected "Okay."
                 }

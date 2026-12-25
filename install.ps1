@@ -37,10 +37,11 @@
     Write-Host '  - add a Desktop icon, and start it with Windows'
     Write-Host "`nWhile it runs, it listens for its name with your microphone. After that, pictures of your screen go to $(if ($key) { 'the AI whose key you enter' } else { 'Claude, with your own account' })."
     Write-Host 'It can click and type for you. Read https://github.com/rishu-tgbmrk11-boop/noca-voice#read-this-first'
+    if (-not $there) { Write-Host "`nIt takes about 5 to 20 minutes, depending on your internet. You see all the time how far it is, and if it breaks off, the same line goes on where it stopped." }
     if ((Read-Host "`nGo on? (y/n)") -notmatch '^\s*y') { Write-Host 'Nothing was changed.'; return }
 
     foreach ($t in $missing) {
-        Write-Host "`n== Installing $($t.name)" -ForegroundColor Cyan
+        Write-Host "`n== Installing $($t.name) ($([array]::IndexOf($missing, $t) + 1) of $($missing.Count))" -ForegroundColor Cyan
         $more = $t.more
         winget install --id $t.id --exact --source winget --accept-source-agreements --accept-package-agreements @more
         Update-Path
@@ -49,7 +50,8 @@
 
     Write-Host "`n== $(if ($there) { 'Updating' } else { 'Downloading' }) the app" -ForegroundColor Cyan
     $ErrorActionPreference = 'Continue'         # git writes its progress where Windows PowerShell expects errors
-    if ($there) { git -C $folder pull -q --ff-only } else { git clone -q --depth 1 $repo $folder }
+    $bars = if ([Console]::IsErrorRedirected -or [Console]::IsOutputRedirected) { '-q' } else { '--progress' }
+    if ($there) { git -C $folder pull $bars --ff-only } else { git clone $bars --depth 1 $repo $folder }
     if ($LASTEXITCODE -ne 0) { Write-Host 'That did not work. Check your internet connection, then run this line again.' -ForegroundColor Yellow; return }
     # an older version that is still running would go on running
     Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -like "*$folder\app.py*" } | ForEach-Object { taskkill /T /F /PID $_.ProcessId *> $null }

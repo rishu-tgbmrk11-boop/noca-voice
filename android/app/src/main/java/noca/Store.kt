@@ -40,6 +40,7 @@ class Store(c: Context) {
     var farSince by Text("farSince", "")
     var speaks by Flag("speaks", true)
     var agreed by Flag("agreed", false)
+    var simple by Flag("simple", false)                 // used without an AI: only what it can do at once
     var hidden: Set<String>
         get() = p.getStringSet("hidden", emptySet())!!.toSet()
         set(v) = p.edit().putStringSet("hidden", v).apply()
@@ -82,6 +83,12 @@ class Store(c: Context) {
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
         }.generateKey()
     }
+
+    /** Whom the user calls and writes to. Picked one by one in the app, so it never sees the other contacts. */
+    class Person(val name: String, val full: String, val number: String) { val names get() = listOf(name, full).distinct() }
+    var people: List<Person>
+        get() = JSONArray(p.getString("people", "[]")).let { a -> (0 until a.length()).map { a.getJSONObject(it).run { Person(getString("name"), getString("full"), getString("number")) } } }
+        set(v) = p.edit().putString("people", JSONArray(v.map { JSONObject().put("name", it.name).put("full", it.full).put("number", it.number) }).toString()).apply()
 
     /** The last commands and what came of them, newest first. */
     fun past(): List<Pair<String, String>> = JSONArray(p.getString("past", "[]")).let { a -> (0 until a.length()).map { a.getJSONObject(it).run { getString("you") to getString("it") } } }

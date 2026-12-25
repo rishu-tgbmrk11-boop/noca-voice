@@ -69,6 +69,47 @@ def save(kind, secret):
 
 
 # ---- asking the AI ----
+def grow(whole, piece):
+    """Puts a piece of a streamed answer to what is there already."""
+    for k, new in piece.items():
+        old = whole.get(k)
+        if new is None or k == "index":
+            continue
+        if k == "tool_calls":
+            calls = whole.setdefault(k, [])
+            for p in new:
+                at = p.get("index", max(0, len(calls) - 1))
+                same = calls[at] if at < len(calls) else None
+                if same is not None and p.get("id") and same.get("id") and same["id"] != p["id"]:
+                    same = None         # Gemini gives every call the same number, but an id of its own
+                if same is None:
+                    same = {}
+                    calls.append(same)
+                grow(same, p)
+        elif isinstance(old, dict) and isinstance(new, dict):
+            grow(old, new)
+        elif isinstance(old, list) and isinstance(new, list):
+            old.extend(new)
+        elif isinstance(old, str) and isinstance(new, str) and k in ("content", "arguments", "reasoning", "reasoning_content", "refusal"):
+            whole[k] = old + new
+        elif not (k == "name" and old):
+            whole[k] = new if not isinstance(new, dict) else {}
+            if isinstance(new, dict):
+                grow(whole[k], new)
+
+
+def sound(whole):
+    """Did a streamed answer arrive in one piece?"""
+    try:
+        for c in whole.get("tool_calls") or []:
+            json.loads(c["function"].get("arguments") or "{}")
+            if not c["function"]["name"]:
+                return False
+    except (ValueError, LookupError, TypeError, AttributeError):
+        return False
+    return bool(whole.get("tool_calls") or whole.get("content"))
+
+
 class Refused(Exception):
     """Nothing will change this soon. The text is for the user."""
 
@@ -77,13 +118,35 @@ class AI:
     def __init__(self, choice, alive=lambda: None):
         self.choice, self.alive, self.model, self.requests = choice, alive, None, 0
         self.more, self.resting = dict(choice.get("more") or {}), {}      # resting: models whose limit is used up, and until when
-        self.http = httpx.AsyncClient(headers={"Authorization": "Bearer " + key(choice)} if choice.get("key") else {}, timeout=httpx.Timeout(90, connect=15))
+        self.http = httpx.AsyncClient(headers={"Authorization": "Bearer " + key(choice)} if choice.get("key") else {}, timeout=httpx.Timeout(90, connect=15), limits=httpx.Limits(keepalive_expiry=240))      # the line stays open between commands
+        self.streams = True
 
     def next_model(self):
         """The best one that is not used up, or None."""
         return next((m for m in self.choice["models"] if self.resting.get(m, 0) < time.time()), None)
 
-    async def ask(self, messages, tools=None):
+    async def send(self, q, live):
+        """(the reply, the whole message if it came piece by piece). live gets the words so far."""
+        async with self.http.stream("POST", self.choice["base"].rstrip("/") + "/chat/completions", json=q) as r:
+            if r.status_code != 200 or not r.headers.get("content-type", "").startswith("text/event-stream"):
+                await r.aread()
+                return r, None
+            whole = {"role": "assistant"}
+            async for line in r.aiter_lines():
+                try:
+                    d = json.loads(line[5:]) if line.startswith("data:") else {}
+                    if "error" in d:    # it broke off in the middle
+                        raise httpx.ReadError(str(d["error"])[:200])
+                    piece = (d.get("choices") or [{}])[0].get("delta") or {}
+                except (ValueError, AttributeError):
+                    continue            # [DONE]
+                grow(whole, piece)
+                words = whole.get("content")
+                if live and piece.get("content") and isinstance(words, str) and not whole.get("tool_calls") and "<think" not in words and "<thought" not in words:
+                    live(words)
+            return r, whole
+
+    async def ask(self, messages, tools=None, live=None):
         """Returns the message of the AI. Changes `messages` if another model has to take over: it cannot use the notes of the one before."""
         broken = 0
         while True:
@@ -99,16 +162,19 @@ class AI:
             self.model = model
             self.requests += 1
             try:
-                r = await self.http.post(self.choice["base"].rstrip("/") + "/chat/completions", json={"model": model, "messages": messages, **self.more, **({"tools": tools} if tools else {})})
+                r, whole = await self.send({"model": model, "messages": messages, **self.more, **({"tools": tools} if tools else {}), **({"stream": True} if self.streams else {})}, live)
             except httpx.HTTPError as e:
                 broken += 1
                 if broken > 2:
                     raise ConnectionError(f"{type(e).__name__}")
                 await self.sleep(broken)
                 continue
+            if whole is not None and not sound(whole):
+                self.streams = False        # it cannot stream properly: from now on it is asked for the whole answer
+                continue
             if r.status_code == 200:
                 try:
-                    answer = r.json()["choices"][0]["message"]
+                    answer = whole or r.json()["choices"][0]["message"]
                     if answer.get("content") or answer.get("tool_calls"):
                         return answer
                 except (ValueError, LookupError, TypeError, AttributeError):
@@ -126,6 +192,8 @@ class AI:
                 self.resting[model] = time.time() + 86400       # this model does not exist any more
             elif r.status_code == 400 and "reasoning_effort" in said and "reasoning_effort" in self.more:
                 del self.more["reasoning_effort"]
+            elif r.status_code == 400 and "stream" in said.lower() and self.streams:
+                self.streams = False
             elif r.status_code == 400 and "signature" in said.lower() and any(m.get("tool_calls") for m in messages):
                 messages[:] = in_words(messages)
             elif r.status_code >= 500 or r.status_code == 408:
@@ -279,7 +347,17 @@ class Session:
                     raise EOFError
                 self.take(m)
             self.tidy()
-            said = await self.until_stopped(self.ai.ask(self.messages, tools))
+            told = [0]                  # how much of the answer core.py has got already
+
+            def live(words):
+                """Whole sentences are spoken as soon as another one follows. One sentence alone may only announce an action."""
+                done = max((m.end() for m in re.finditer(r"[.!?\u0964]\s+(?=\S)", words)), default=0)
+                if done > told[0]:
+                    if not told[0]:
+                        self.say(type="stream_event", event={"type": "message_start"})
+                    self.say(type="stream_event", event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": words[told[0]:done]}})
+                    told[0] = done
+            said = await self.until_stopped(self.ai.ask(self.messages, tools, live))
             if said is None:
                 return "Stopped.", rounds
             rounds += 1
@@ -289,9 +367,10 @@ class Session:
             words = re.sub(r"<(think|thought)>.*?</\1>", "", words, flags=re.S).strip()
             # Everything the AI gave is given back to it unchanged: Gemini puts its own notes into the calls, and wants to see them again.
             self.messages.append({**{k: v for k, v in said.items() if v is not None and k != "refusal"}, "role": "assistant"})
-            self.say(type="stream_event", event={"type": "message_start"})
+            if not told[0]:
+                self.say(type="stream_event", event={"type": "message_start"})
             if words and not calls:
-                self.say(type="stream_event", event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": words}})
+                self.say(type="stream_event", event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": words[told[0]:]}})
                 self.say(type="stream_event", event={"type": "content_block_stop"})
             for c in calls:
                 self.say(type="stream_event", event={"type": "content_block_start", "content_block": {"type": "tool_use", "name": "mcp__hands__" + c["function"]["name"]}})

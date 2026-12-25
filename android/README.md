@@ -12,7 +12,10 @@ Say it, and your phone does it: this app opens apps, taps, types and scrolls for
 - For a command with several parts it writes down a plan first, and checks its work before it says that it is done. If it gets stuck, it takes a picture of the screen, with a number on every button, and tries another way.
 - It opens pages of the settings directly, and new contacts, messages, mails and events already filled in. For YouTube, Maps, WhatsApp and some more it knows links that lead straight to the result.
 - It reads the names on the screen, asks the AI you chose for the next step, does it, and looks again. Only if the names say too little does it take a picture.
-- Everyday things are done at once, without the AI: the battery, the flashlight, the volume, alarms, timers, the time, opening an app, back, home, a screenshot, music.
+- Everyday things are done at once, without the AI: the battery, the flashlight, the volume, alarms, timers, the time, sums, opening an app, settings such as dark mode, back, home, a screenshot, music, "play ... on YouTube", "search YouTube for ...", "navigate to ...". Many of them also in Hinglish: "torch chalu karo", "YouTube kholo", "volume badhao".
+- For these it needs no AI and no key. You can start without one and add it later.
+- **Your people:** pick somebody from your contacts in the settings, and "call Mum" or "text Dad I'll be late" is done at once. It still asks before it calls or sends. The app sees only the people you pick, and has no access to your other contacts.
+- To answer faster, it opens the line to the AI while you are still speaking, starts to speak while a longer answer is still being written, and does the clear first step ("open WhatsApp and ...") before the AI is even asked.
 - Free AIs can be slow. It measures how long each model takes, and goes on with the next one when one is slow.
 - New versions come inside the app: it looks once a day and shows an Update button. The first time, Android asks you to allow it.
 

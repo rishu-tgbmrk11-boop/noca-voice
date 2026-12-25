@@ -640,6 +640,16 @@ def quick(text):
             return "It is ringing."
         except ValueError:
             return None                 # it is not connected: then Claude helps
+    m = re.fullmatch(r"(?:what is |what's |whats |how much is |calculate |work out )?(-?[\d.]+) ?(plus|and|minus|times|x|into|multiplied by|divided by|by|over|percent of|% of|% ?of) ?(-?[\d.]+)(?: is what)?", t)
+    if m:
+        try:
+            a, b, how = float(m[1]), float(m[3]), m[2]
+            if b == 0 and how in ("divided by", "by", "over"):
+                return "Nothing can be divided by zero."
+            r = a + b if how in ("plus", "and") else a - b if how == "minus" else a / b if how in ("divided by", "by", "over") else a * b / 100 if "of" in how else a * b
+            return f"That is {round(r, 4):,.4f}".rstrip("0").rstrip(".") + "."
+        except ValueError:
+            return None
     m = re.fullmatch(r"(?:set |start )?(?:a |the )?timer (?:for |of )?(half an|[\w.]+) (second|minute|hour)s?|(?:set |start )?(?:a )?([\w.]+) (second|minute|hour) timer", t)
     if m:
         n, unit = number(m[1] or m[3]), m[2] or m[4]

@@ -104,7 +104,7 @@
   <details class="setup fold" open><summary><h3>Set it up</h3></summary>
     <ol>
       <li><div><b>Open PowerShell.</b> Press the Windows key, type "PowerShell", press Enter. It is a window in which Windows takes written commands.</div></li>
-      <li><div><b>Paste this line and press Enter.</b> It shows what it is going to do, and asks first.<div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex</code><button class="copy">Copy</button></div></div></li>
+      <li><div><b>Paste this line and press Enter.</b> It shows what it is going to do, and asks first. Then you see all the time how far it is.<div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex</code><button class="copy">Copy</button></div></div></li>
       <li><div><b>Choose the AI.</b> Sign in to Claude, or enter a free key. The installer leads you through it.</div></li>
       <li><div><b>Wait for "Jarvis is ready".</b> Then say "Jarvis, wake up", and tell it what you need.</div></li>
     </ol>
@@ -140,9 +140,9 @@
   <div class="tell">
     <h2>Your phone on its own</h2>
     <p>An Android app that needs no laptop. A small button sits at the edge of the screen, in every app. Tap it and speak: it opens the app, taps, types, and checks with you before anything is sent.</p>
-    <p>Everyday things such as the flashlight, an alarm or the volume are done at once, without any AI.</p>
+    <p>Everyday things are done at once, without any AI: open an app, flashlight, volume, alarms, sums, a video on YouTube, the way to a place, and a call or a message to people you choose. Hinglish works too: "torch chalu karo".</p>
     <p><b>Good for</b> messages, settings that you never find, alarms, searches, and long ways through menus.</p>
-    <p><b>You need</b> Android 9 or newer, and a key for an AI. A free one is enough to start, and the app shows you where to get it.</p>
+    <p><b>You need</b> Android 9 or newer. For the simple things that is all. For everything else it needs a key for an AI. A free one is enough to start, and the app shows you where to get it.</p>
   </div>
   <div class="pic two">
     <figure><div class="shot"><img src="pictures/setup.webp" width="600" height="1260" loading="lazy" alt="The app after the first start. It shows three steps: choose its brain, let it hear you, let it use the phone."></div><figcaption>Three steps at the start</figcaption></figure>
@@ -152,7 +152,7 @@
     <ol>
       <li><div><b>Get the app on the phone.</b> <span id="apk"><a class="btn" data-apk href="https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.7/noca-voice.apk">Download for Android</a></span><span class="note">Version <span data-version>0.7</span>, less than 1 MB.</span></div></li>
       <li><div><b>Open the file and allow the install.</b> Android asks, because the app does not come from the Play Store. <a href="#blocked">Is it blocked?</a></div></li>
-      <li><div><b>Choose the AI</b> and paste its key.</div></li>
+      <li><div><b>Choose the AI</b> and paste its key. Or start without one, and add it later.</div></li>
       <li><div><b>Allow the microphone, and switch on noca-voice in the accessibility settings.</b> That is how it can see the buttons and press them.</div></li>
       <li><div><b>Tap the button at the edge, and speak.</b></div></li>
     </ol>
@@ -262,7 +262,7 @@
 <section class="band cost" id="cost">
   <h2>What it costs</h2>
   <p class="zero">0</p>
-  <p class="lead">Nothing. No trial, no subscription. But noca-voice needs an AI to think with, and that one is yours. You choose:</p>
+  <p class="lead">Nothing. No trial, no subscription. Simple commands need nothing else. For the rest, noca-voice needs an AI to think with, and that one is yours. You choose:</p>
   <div class="three">
     <div><h3>Your Claude plan</h3><p>The best results: it was built and tested with Claude. It uses the plan that you already pay for, Pro or higher, and each command takes a little of its limit.</p><p><b>For</b> the laptop, and the phone from the laptop.</p></div>
     <div><h3>A free key</h3><p>From Google Gemini or OpenRouter. It has a daily limit and makes more mistakes. With a free key, Google may use what is sent to improve its products, and people may read it. So keep private things off the screen.</p><p><b>For</b> the phone app, and also the laptop.</p></div>
@@ -297,7 +297,7 @@
     <details><summary>Can other people command my laptop, or the TV?</summary><p>Say "learn my voice", and read four sentences aloud. From then on it listens only to you. Anybody can still say "stop". It keeps out a TV and most people, but it is not a lock: a voice that is very similar can pass.</p></details>
     <details><summary>Which languages does it understand?</summary><p>On the laptop, English works best. Others, such as Hindi, can be set in its settings file. The phone app uses the speech recognition of your phone, and has a setting for people who mix Hindi and English.</p></details>
     <details><summary>Does it need a strong laptop?</summary><p>No. An NVIDIA graphics card makes it understand speech in under a second. Without one it uses a smaller speech model and takes about two seconds.</p></details>
-    <details><summary>How fast is it?</summary><p>"Open YouTube" is done at once, without the AI. A simple task, such as a sum or a note, takes about 6 to 12 seconds. Long tasks with many steps can take a minute or more. You can go on talking to it meanwhile: "no, Friday instead", or "stop".</p></details>
+    <details><summary>How fast is it?</summary><p>Simple commands need no AI and are done almost at once: "open YouTube", "what is 64 times 37", "search YouTube for lofi music". A task that needs the AI, such as writing a note, takes about 6 to 12 seconds. Long tasks with many steps can take a minute or more. You can go on talking to it meanwhile: "no, Friday instead", or "stop".</p></details>
     <details><summary>Will there be an iPhone version?</summary><p>No. Apple does not let one app use other apps, so this cannot be built for the iPhone.</p></details>
     <details><summary>Does it work on every Android phone?</summary><p>Every version is tested on a virtual phone, and it works on the first real ones. But there are many kinds of phones that nobody has tried yet. Xiaomi, Redmi and Poco phones switch apps off to save power: if it stops working there, open its app info, allow Autostart, and set the battery saver to "No restrictions".</p></details>
     <details id="blocked"><summary>My phone blocks the app. Why?</summary><p>It uses Android's accessibility service to read the screen and to tap for you. Google does not allow such apps in its store, and in some countries, such as India, Google Play Protect may block them when they come from a browser. Please do not switch Play Protect off for this.</p><p>Instead, install it with a cable from any Windows laptop. Paste this line into PowerShell there. It shows what it will do, asks first, and tells you each step on the phone:</p><div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install-phone.ps1 | iex</code><button class="copy">Copy</button></div></details>

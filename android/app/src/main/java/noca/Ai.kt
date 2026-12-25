@@ -20,6 +20,7 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
         private val resting = HashMap<String, Long>()          // models whose limit is used up, and until when
         private const val SLOW = 5_000L                        // slower than this, and the next model gets its chance
         private const val LONG = 15_000
+        private val whole: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())      // AIs that cannot stream: they are asked for the whole answer
     }
 
     /** How long each model took lately, in ms, and when that was. Free models can be fast one hour and very slow the next. */
@@ -57,7 +58,7 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
     }
 
     /** The message of the AI. Changes `messages` if another model has to take over: it cannot use the notes of the one before. */
-    fun ask(messages: JSONArray, tools: JSONArray?): JSONObject {
+    fun ask(messages: JSONArray, tools: JSONArray?, live: (String) -> Unit = {}): JSONObject {
         var broken = 0
         while (true) {
             val now = System.currentTimeMillis()
@@ -74,9 +75,10 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
             val q = JSONObject().put("model", next).put("messages", messages)
             if (tools != null) q.put("tools", tools)
             if (think) q.put("reasoning_effort", "low")
+            if (streams) q.put("stream", true)
             val began = SystemClock.uptimeMillis()
             val another = !slow(next) && brain.models.any { it != next && (resting[it] ?: 0) < now && !slow(it) }
-            val (code, said, after) = try { send(q.toString(), if (another) LONG else 90_000) } catch (e: IOException) {
+            val (code, said, after, streamed) = try { send(q.toString(), if (another) LONG else 90_000, live) } catch (e: IOException) {
                 if (stopped) throw Stopped()
                 if (e is java.net.SocketTimeoutException && another && SystemClock.uptimeMillis() - began >= LONG - 500) {      // it is there, but far too slow
                     pace.remove(next)
@@ -84,15 +86,20 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
                     continue
                 }
                 if (++broken > 2) throw Refused("I can't reach ${brain.name}. Please check the internet.")
-                sleep(1000L * broken)
+                sleep(if (broken == 1) 100 else 1000L * broken)         // a line that was kept open may have been closed at the other end: a new one works at once
                 continue
             }
             val ms = SystemClock.uptimeMillis() - began
             Diary.add("$next: $code after $ms ms")
             if (code == 200) took(next, ms)
+            if (code == 200 && streamed != null && !sound(streamed)) {
+                Diary.add("$next: its stream was broken, asking for the whole answer")
+                streams = false
+                continue
+            }
             if (code == 200) {
                 try {
-                    val m = JSONObject(said).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+                    val m = streamed ?: JSONObject(said).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
                     if ((m.optJSONArray("tool_calls")?.length() ?: 0) > 0 || words(m).isNotEmpty()) return m
                 } catch (_: JSONException) {}
                 if (++broken > 2) throw Refused("${brain.name} gave no answer.")
@@ -104,6 +111,7 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
                 code == 401 || code == 403 || code == 400 && "API key" in said -> throw Refused("${brain.name} does not accept your key. A new key needs a minute. Otherwise enter it again.")
                 code == 404 && several -> resting[next] = System.currentTimeMillis() + 86_400_000      // this model does not exist any more
                 code == 400 && think && "reasoning_effort" in said -> think = false
+                code == 400 && streams && "stream" in said.lowercase() -> streams = false
                 code == 400 && "signature" in said.lowercase() && !told(messages) -> inWords(messages)
                 code >= 500 || code == 408 -> {
                     if (++broken > 1 && several) {
@@ -127,9 +135,79 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
         return words(ask(JSONArray().put(m), null)).trim().trim('"').let { if (it.trimEnd('.').equals("nothing", true)) "" else it }
     }
 
-    private data class Answer(val code: Int, val said: String, val after: String?)
+    private data class Answer(val code: Int, val said: String, val after: String?, val whole: JSONObject? = null)
+    private var streams: Boolean
+        get() = brain.base !in whole
+        set(on) { if (on) whole.remove(brain.base) else whole.add(brain.base) }
 
-    private fun send(body: String, patience: Int): Answer {
+    /** Did a streamed answer arrive in one piece? */
+    private fun sound(m: JSONObject): Boolean {
+        val calls = m.optJSONArray("tool_calls") ?: return words(m).isNotEmpty()
+        return (0 until calls.length()).all { n -> runCatching { calls.getJSONObject(n).getJSONObject("function").run { getString("name").isNotEmpty() && optString("arguments").ifBlank { "{}" }.let { JSONObject(it); true } } }.getOrDefault(false) }
+    }
+
+    /** Open the line while the user is still speaking: finding the server and agreeing on a lock takes up to half a second. Says nothing, not even the key. */
+    fun warm() {
+        try {
+            val url = URL(brain.base.trimEnd('/') + "/")
+            if (url.protocol != "https" && !near(url.host)) return
+            val c = url.openConnection() as HttpURLConnection
+            c.connectTimeout = 5_000
+            c.readTimeout = 5_000
+            c.instanceFollowRedirects = false
+            (if (c.responseCode < 400) c.inputStream else c.errorStream)?.use { it.readBytes() }      // read to the end, so that Android keeps the line open for the next question
+        } catch (_: Exception) {}
+    }
+
+    /** Puts a piece of a streamed answer to what is there already. */
+    private fun grow(all: JSONObject, piece: JSONObject) {
+        for (k in piece.keys()) {
+            val new = piece.get(k)
+            val old = all.opt(k)
+            when {
+                new == JSONObject.NULL || k == "index" -> {}
+                k == "tool_calls" -> {
+                    val calls = old as? JSONArray ?: JSONArray().also { all.put(k, it) }
+                    val more = new as JSONArray
+                    for (i in 0 until more.length()) {
+                        val p = more.getJSONObject(i)
+                        val at = p.optInt("index", maxOf(0, calls.length() - 1))
+                        val id = p.optString("id")
+                        // Gemini gives every call the same number, but an id of its own
+                        val same = calls.optJSONObject(at)?.takeIf { id.isEmpty() || it.optString("id").let { was -> was.isEmpty() || was == id } }
+                        if (same != null) grow(same, p) else calls.put(JSONObject().also { grow(it, p) })
+                    }
+                }
+                old is JSONObject && new is JSONObject -> grow(old, new)
+                old is JSONArray && new is JSONArray -> for (i in 0 until new.length()) old.put(new.get(i))
+                old is String && new is String && k in setOf("content", "arguments", "reasoning", "reasoning_content", "refusal") -> all.put(k, old + new)
+                k == "name" && old is String && old.isNotEmpty() -> {}
+                else -> all.put(k, if (new is JSONObject) JSONObject().also { grow(it, new) } else new)
+            }
+        }
+    }
+
+    /** The answer piece by piece. live gets the words so far, as long as it is an answer and not an action. */
+    private fun stream(c: HttpURLConnection, live: (String) -> Unit): Answer {
+        val all = JSONObject().put("role", "assistant")
+        c.inputStream.bufferedReader().use { r ->
+            while (true) {
+                val l = r.readLine() ?: break
+                if (stopped) throw Stopped()
+                if (!l.startsWith("data:")) continue
+                val d = l.substring(5).trim()
+                if (d == "[DONE]") continue             // the end follows: read it, so that the line can be used again
+                val o = try { JSONObject(d) } catch (_: JSONException) { continue }
+                o.optJSONObject("error")?.let { return Answer(it.optInt("code", 500).takeIf { n -> n in 400..599 } ?: 500, d, null) }
+                val piece = o.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
+                grow(all, piece)
+                if (piece.has("content") && !all.has("tool_calls") && "<think" !in all.optString("content") && "<thought" !in all.optString("content")) live(all.optString("content"))
+            }
+        }
+        return Answer(200, "", null, all)
+    }
+
+    private fun send(body: String, patience: Int, live: (String) -> Unit): Answer {
         if (stopped) throw Stopped()
         val url = URL(brain.base.trimEnd('/') + "/chat/completions")
         if (url.protocol != "https" && !near(url.host)) throw Refused("Without https, only an AI in your own network can be used.")
@@ -145,12 +223,15 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
             if (key.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
             c.outputStream.use { it.write(body.toByteArray()) }
             val code = c.responseCode
-            val said = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            val answer = if (code == 200 && c.contentType.orEmpty().startsWith("text/event-stream")) stream(c, live)
+                else Answer(code, (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: "", c.getHeaderField("Retry-After"))
             if (stopped) throw Stopped()
-            return Answer(code, said, c.getHeaderField("Retry-After"))
+            return answer                               // not disconnected: the next question then goes out at once on the same line
+        } catch (e: Exception) {
+            c.disconnect()
+            throw e
         } finally {
             line = null
-            c.disconnect()
         }
     }
 

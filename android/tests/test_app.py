@@ -29,6 +29,10 @@ def tap(name, seconds=6, kinds=("Button", "Item", "Checkbox", "Option", "Input")
     while True:
         P.loaded(0.6)
         hit = next((i for want in (lambda i: i[1].lower() == name.lower(), lambda i: name.lower() in i[1].lower()) for i in P.elements() if want(i) and i[0] in kinds), None)
+        if hit and hit[3][3] > 0.94 * P.size[1] / P.k and time.time() < end - 1:     # half under the bar at the bottom: a person scrolls first
+            P.scroll(270, 700, "down", 2)
+            time.sleep(0.6)
+            continue
         if hit:
             return P.press(hit)
         if time.time() > end:
@@ -186,11 +190,11 @@ def start():
 
     P.adb("shell", "am force-stop com.android.settings")
     ai.steps = [use(("open_app", {"name": "Settings"})), lambda m: use(("tap", {"item": number(m, r'\w+ "Battery')})) if number(m, r'\w+ "Battery') else use(("scroll", {"direction": "down"}), ("tap", {"name": "Battery"})), text("Battery is open.")]
-    command("open the battery settings")
+    command("find the battery page")
     last = said(ai.asked[-1]["messages"])
     check("it opens an app, scrolls and taps by number and name", "SCREEN: Settings" in last and "Battery" in last and "ERROR" not in last, last)
     first = said(ai.asked[-3]["messages"])
-    check("the AI gets the command and the first screen", "Command: open the battery settings" in first and "SCREEN: " in first, first)
+    check("the AI gets the command and the first screen", "Command: find the battery page" in first and "SCREEN: " in first, first)
     check("the answer is kept", "Battery is open." in answer(), answer())
 
     ai.steps = [use(("open_app", {"name": "nothing like this"}), ("tap", {"name": "x"})), text("ok")]
@@ -486,6 +490,11 @@ def speech():
     log = finished()
     took = int((re.search(r"heard 5 words after (\d+)", log) or [0, 99999])[1])
     check("it notices by itself that the sentence is over", "hello to everybody here" in said(ai.asked[-1]["messages"]) and took < 3500, log)
+    hears("~turn up the volume")
+    tap("Ask Jarvis")
+    log = finished()
+    took = int((re.search(r"heard 4 words after (\d+)", log) or [0, 99999])[1])
+    check("after a whole command it waits for no more words", "at once" in log and took < 2400, log)
     ai.steps = [text("Fine.")]
     hears("call mum bye|call Mumbai|call mom by")
     tap("Ask Jarvis")
@@ -537,11 +546,117 @@ def speech():
     time.sleep(1)
 
 
+def at_once(words, *wanted, during=None):
+    """A command that needs no AI."""
+    before = len(ai.asked)
+    log = command(words, 25, during)
+    a = answer()
+    check(f"at once: {words}", any(w in a for w in wanted) and len(ai.asked) == before, (a, log[-300:]))
+    return log
+
+
+def fast():
+    """What needs no AI, and what saves time with it."""
+    at_once("what is 15 percent of 240", "That is 36.")
+    at_once("64 times 37", "That is 2,368.")
+    at_once("volume badhao", "Louder.")
+    at_once("\u0935\u0949\u0932\u094d\u092f\u0942\u092e \u0915\u092e \u0915\u0930\u094b", "Quieter.")
+    at_once("time kya hua hai", "It is ")
+    at_once("settings kholo", "Settings is open.")
+    at_once("open bluetooth settings", "Here are the settings.")
+    at_once("turn on dark mode", "Dark mode is on.")
+    at_once("turn on dark mode", "Dark mode is already on.")
+    at_once("dark mode off karo", "Dark mode is off.")
+    at_once("search youtube for lofi music", "Here is lofi music on YouTube.")
+    P.adb("shell", "input keyevent KEYCODE_HOME")
+
+
+def people():
+    """Two people are in the contacts. Only the one that is picked is known to the app."""
+    for person, number_ in (("Ramesh Test", "5550101"), ("Somebody Else", "5550102")):
+        P.adb("shell", "content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:")
+        k = max(int(x) for x in re.findall(r"_id=(\d+)", P.adb("shell", "content query --uri content://com.android.contacts/raw_contacts --projection _id")))
+        P.adb("shell", f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{k} --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:'{person}'; "
+                       f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{k} --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:{number_} --bind data2:i:2")
+    settings()
+    tap("Choose people")
+    tap("Add someone")
+    for _ in range(3):                  # a list that is still loading does not take the first touch
+        tap("Ramesh Test", 12, ("Button", "Item", "Text"))
+        if "What do you call them" in until("What do you call them", seconds=4):
+            break
+    write("What you call them", "Dad")
+    P.keys(["back"]) if P.ask("read")["keyboard"] else None
+    tap("Save")
+    l = until("5550101", "Remove Dad")
+    check("a person is picked from the contacts, and only that one", "5550101" in l and "Somebody" not in l, l)
+    P.keys(["back"])
+    at_once("text Dad that I'll be late", "Okay, I did not send it.", during=press_when("No"))
+    check("it asks with the exact words", "I'll be late" in asked[-1] and "Dad" in asked[-1], asked[-1])
+    at_once("text Dad that I'll be late", "Sent to Dad.", "is ready, but", during=press_when("Yes"))
+    at_once("call Dad", "Okay, no call.", during=press_when("No"))
+    at_once("call Dad", "Calling Dad.", "Press the green button", during=press_when("Yes"))
+    P.adb("shell", "input keyevent KEYCODE_ENDCALL; sleep 1; input keyevent KEYCODE_WAKEUP; input keyevent KEYCODE_HOME")
+    ai.steps = [text("Who is that?")]
+    before = len(ai.asked)
+    command("text Somebody that I'll be late")
+    check("for anybody else it asks the AI", len(ai.asked) == before + 1, answer())
+
+
+def saves():
+    """What saves time when the AI is needed."""
+    def asks(words, steps, during=None):
+        ai.steps, had = steps, len(ai.asked)
+        command(words, during=during)
+        return len(ai.asked) - had, answer()
+    n_, a = asks("bring up the settings for me", [use(("open_app", {"name": "Settings", "say": "There they are."})), text("One question too many.")])
+    check("one question is enough if the action was all", n_ == 1 and "There they are." in a, (n_, a))
+    n_, a = asks("bring up the settings and then tell me the first line", [use(("open_app", {"name": "Settings", "say": "There they are."})), text("It says Settings.")])
+    check("but not if the command goes on", n_ == 2 and "It says Settings." in a, (n_, a))
+    n_, a = asks("open Settings and read me the first line", [text("It says Settings.")])
+    m = [x for x in ai.asked[-1]["messages"] if "Command:" in str(x.get("content"))][-1]["content"]
+    check("the clear first step is done before the AI is asked", "Settings was opened already" in m and "SCREEN: Settings" in m, m[:300])
+    message_app()
+    P.keys(["back"]) if P.ask("read")["keyboard"] else None
+    n_, a = asks("send hello", [lambda m: (message_app(), use(("wait", {"seconds": 0.5})))[1], use(("type", {"name": "Send message", "text": "hello", "replace": True})), use(("ask_permission", {"question": "Send hello?"})),
+                                use(("tap", {"name": "Send Message", "say": "Sent."})), text("I looked: it is sent.")], press_when("Yes"))
+    check("after something that needed a yes, the AI looks at what came of it", n_ == 5 and "I looked" in a, (n_, a))
+
+    odd = use(("phone", {"do": "volume", "number": 20}), ("phone", {"do": "battery"}))
+    for c, i in zip(odd["tool_calls"], ("a1", "a2")):
+        c.update(id=i, odd=True)
+    ai.lines = 0
+    n_, a = asks("make it quiet and tell me the battery", [odd, use(("phone", {"do": "about"})), text("The first sentence is here. And this is the second one, a little longer.")])
+    back = [m for m in ai.asked[-1]["messages"] if m.get("tool_calls")][0]["tool_calls"]
+    check("streamed calls are put together as they were", [c["id"] for c in back] == ["a1", "a2"] and "index" not in back[0] and back[1]["extra_content"]["google"]["thought_signature"] == "siga2" and "percent" in " ".join(results()), back)
+    check("a streamed answer is complete", "The first sentence is here. And this is the second one, a little longer." in a, a)
+    check("all questions go over one line", ai.lines <= 1, ai.lines)
+    ai.streams = False
+    n_, a = asks("say something without streaming", [text("As before.")])
+    ai.streams = True
+    check("an AI that cannot stream still works", "As before." in a, a)
+    n_, a = asks("say something with a broken stream", [{"role": "assistant", "content": None, "breaks": True}, text("In one piece.")])
+    check("a broken stream is asked for again in one piece", n_ == 2 and "In one piece." in a and "stream" not in ai.asked[-1], (n_, a))
+
+
+def simple():
+    """Without any AI."""
+    P.adb("shell", f"am force-stop {APP}; run-as {APP} rm -f shared_prefs/noca.xml")
+    switch_on()
+    show()
+    tap("Start without an AI")
+    l = until("What should I do?", "Choose an AI")
+    check("it can be used without an AI", "What should I do?" in l and "Choose an AI" in l, l)
+    at_once("what is 7 plus 8", "That is 15.")
+    at_once("write a poem about the rain", "For that I need an AI")
+    set_up("http://10.0.2.2:8765/v1")
+
+
 if __name__ == "__main__":
     P.start()
     if not P.facts["model"].lower().startswith(("sdk", "android sdk")) and "--anyway" not in sys.argv:
         sys.exit("This is not an emulator. The test presses real buttons, so it does not run on somebody's phone.")
-    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["speech"]) + (["update"] if any(w.startswith("--newer=") for w in sys.argv) else [])
+    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["fast", "people", "saves", "simple"]) + ([] if "--release" in sys.argv else ["speech"]) + (["update"] if any(w.startswith("--newer=") for w in sys.argv) else [])
     ai = Server()
     began = time.time()
     own_ears = "speech" in parts and pretend_ears()
@@ -551,6 +666,9 @@ if __name__ == "__main__":
         pace()
     if "rules" in parts:
         rules()
+    for part in (fast, people, saves, simple):
+        if part.__name__ in parts:
+            part()
     if "update" in parts:
         update()
     if "speech" in parts:

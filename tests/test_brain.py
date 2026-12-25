@@ -24,6 +24,12 @@ class Server(http.server.BaseHTTPRequestHandler):
         status, body = script.get(timeout=5)
         if callable(body):
             body = body(m)
+        if status == "stream":          # piece by piece, with a pause in seconds before each
+            self.send_response(200), self.send_header("Content-Type", "text/event-stream"), self.end_headers()
+            for wait, piece in body:
+                time.sleep(wait)
+                self.wfile.write(f"data: {piece if isinstance(piece, str) else json.dumps({'choices': [{'delta': piece}]})}\n\n".encode()), self.wfile.flush()
+            return
         data = (body if isinstance(body, str) else json.dumps(body)).encode()
         try:
             self.send_response(status), self.send_header("Content-Length", str(len(data))), self.end_headers(), self.wfile.write(data)
@@ -143,5 +149,28 @@ same("an AI that cannot use tools is not taken", "does not use tools" in brain.t
 script.put((401, "no"))
 same("nor a wrong key", "does not accept your key" in brain.try_out(brain.chosen()), True)
 a.cool(at_once=True)
+# ---- the answer while it is being written ----
+times = []
+heard_at = a.on_text
+a.on_text = lambda t: (times.append(time.time()), heard.append(t))
+words = ["The first sentence ", "is here. ", "The second one ", "takes longer."]
+began = time.time()
+reply = run("tell me something long", ("stream", [(0, {"role": "assistant", "content": None})] + [(0.5, {"content": w}) for w in words] + [(0.6, "[DONE]")]))
+same("a streamed answer is complete", (reply, "".join(heard).strip()), ("".join(words), "".join(words)))
+same("its first sentence is spoken while the rest is still coming", len(times) >= 2 and times[-1] - times[0] > 0.7, True)
+half = json.dumps({"action": "x" * 30})
+reply = run("do two things", ("stream", [(0, {"content": "I look first. "}), (0, {"tool_calls": [{"index": 0, "id": "s1", "type": "function", "function": {"name": "no_such_tool", "arguments": half[:9]}, "extra_content": {"google": {"thought_signature": "n1"}}}]}),
+             (0, {"tool_calls": [{"index": 0, "function": {"arguments": half[9:]}}]}), (0, {"tool_calls": [{"index": 0, "id": "s2", "type": "function", "function": {"name": "no_such_tool", "arguments": "{}"}}]}), (0, "[DONE]")]), said("Both done."))
+back = [m for m in asked[-1][2]["messages"] if m.get("tool_calls")][-1]["tool_calls"]
+same("streamed calls are put together", [(c["id"], c["function"]["arguments"], "index" in c) for c in back], [("s1", half, False), ("s2", "{}", False)])
+same("with the notes of Gemini", back[0]["extra_content"], {"google": {"thought_signature": "n1"}})
+same("one sentence before an action is not spoken", (reply, "".join(heard).strip()), ("Both done.", "Both done."))
+reply = run("and one that cannot stream", (400, json.dumps({"error": {"message": "stream is not supported"}})), said("Fine."))
+same("an AI that cannot stream is asked again without it", (reply, asked[-1][2].get("stream")), ("Fine.", None))
+a.cool(); a.warm(); time.sleep(2.5)       # a new one, which streams again
+reply = run("with a broken stream", ("stream", [(0, {"tool_calls": [{"index": 0, "id": "b1", "function": {"name": "wait", "arguments": '{"secon'}}]})]), said("In one piece."))
+same("a broken stream is asked for again in one piece", (reply, len(asked), asked[-1][2].get("stream")), ("In one piece.", 2, None))
+a.on_text = heard_at
+
 print(f"{bad} wrong" if bad else "all pass", flush=True)
 os._exit(bad > 0)

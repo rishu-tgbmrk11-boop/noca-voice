@@ -49,7 +49,7 @@ class Wave(c: Context, private val color: Int) : View(c) {
 class Bubble(private val hands: Hands) : Agent.Watcher {
     private val windows = hands.getSystemService(WindowManager::class.java)
     private val store = Store(hands)
-    private val speech = Speech(hands).apply { apps = { hands.apps().map { it.label } } }
+    private val speech = Speech(hands).apply { apps = { hands.apps().map { it.label } }; whole = { said -> Instant.whole(said, hands.apps().map { it.label }) } }
     private val status = Status(hands)
     private val d = hands.resources.displayMetrics.density
     private fun dp(n: Int) = (n * d).toInt()
@@ -190,7 +190,9 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     fun listen(again: Int = 2) {
         if (Agent.busy) return
         val mine = ++round
-        if (!store.ready && store.far.isEmpty()) return put("First open the app and choose an AI.", stoppable = false).also { fade(4000) }
+        // While the user speaks, the line to the AI or the laptop is opened. It is needed in a moment.
+        Thread { store.brain?.takeIf { store.ready }?.let { Ai(it, store.key).warm() } }.start()
+        if (store.far.isNotEmpty()) Thread { Far.warm(store) }.start()
         if (!speech.canHear) {
             hands.startActivity(android.content.Intent(hands, MainActivity::class.java).putExtra("type", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return
@@ -220,6 +222,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         wave.live = true
         val command = command
         Thread {
+            told = ""
             val reply = try { Agent.run(hands, store, command, this, others) } catch (e: Exception) { android.util.Log.e("noca", "run", e); Diary.add("crashed: ${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull { "noca" in it.className }}"); "Something went wrong: ${e.message}" }
             store.add(command, reply.ifEmpty { "Done." })
             val before = store.update
@@ -230,7 +233,8 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
                 status.done(command, reply)
                 val more = reply.trimEnd().endsWith("?") && speech.canHear      // it asked something back
                 if (more || !store.speaks || !speech.canSpeak) put(reply, stoppable = false) else card.visibility = View.GONE
-                if (store.speaks) speech.say(reply) { if (more) listen(0) else fade(2500) } else fade(6000)
+                val begun = told.isNotEmpty() && reply.startsWith(told)       // the beginning is spoken already
+                if (store.speaks) speech.say(if (begun) reply.substring(told.length).trim().ifEmpty { " " } else reply, begun) { if (more) listen(0) else fade(2500) } else fade(6000)
                 if (newer != null) hands.main.postDelayed({ tell("Version ${newer.name} is there. Open the app and tap Update.") }, 9000)
             }
         }.start()
@@ -238,6 +242,14 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
 
     private val gone = Runnable { if (!Agent.busy && !wave.live) card.visibility = View.GONE }
     private fun fade(ms: Long) = hands.main.postDelayed(gone, ms)
+
+    @Volatile private var told = ""                     // what was spoken of the answer while it was still being written
+    override fun part(text: String) {
+        val new = if (text.startsWith(told)) text.substring(told.length).trim() else return
+        val first = told.isEmpty()
+        told = text
+        if (new.isNotEmpty() && store.speaks) hands.main.post { if (Agent.busy) speech.say(new, !first) }
+    }
 
     private var began = 0L
     override fun step(text: String) {

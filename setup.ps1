@@ -4,11 +4,19 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $nocaCommit = '72b437056c411ef82189919955a30ce6ed541798'   # NOCA version this project was tested with
 
+$gpu = -not $NoGpu -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+$step = 0
+$steps = 5 + [int](-not (Test-Path "$root\noca\controllers")) + [int][bool]$gpu + 3 * [int](-not $SkipModels) + [int][bool]$DesktopIcon
+$fast = if ([Console]::IsErrorRedirected -or [Console]::IsOutputRedirected) { '-q' }      # the bars of git and uv are for people, not for a log
 function Invoke-Step($what, [scriptblock]$do) {
-    Write-Host "`n== $what" -ForegroundColor Cyan
+    $script:step++
+    Write-Host "`n== Step $step of ${steps}: $what" -ForegroundColor Cyan
     $global:LASTEXITCODE = 0
+    $began = Get-Date
     & $do
     if ($LASTEXITCODE -ne 0) { throw "Failed: $what" }
+    $took = (Get-Date) - $began
+    if ($took.TotalSeconds -ge 3) { Write-Host "   Done in $(if ($took.TotalMinutes -ge 1.5) { '{0:0} min {1:0} s' -f [Math]::Floor($took.TotalMinutes), $took.Seconds } else { '{0:0} s' -f $took.TotalSeconds })" -ForegroundColor DarkGray }
 }
 
 if ($root.Length -gt 80) { throw "This folder's path is too long for Windows ($($root.Length) characters). Move it somewhere short, such as C:\noca-voice, and run setup again." }
@@ -25,35 +33,38 @@ if (-not (Test-Path noca\controllers)) {
         git init -q noca
         git -C noca config core.longpaths true
         git -C noca config core.autocrlf false
-        git -C noca fetch -q --depth 1 https://github.com/NVIDIA/NOCA.git $nocaCommit
+        git -C noca fetch $(if ($fast) { '-q' } else { '--progress' }) --depth 1 https://github.com/NVIDIA/NOCA.git $nocaCommit
         if ($LASTEXITCODE -eq 0) { git -C noca -c advice.detachedHead=false checkout -q FETCH_HEAD }
         if ($LASTEXITCODE -eq 0) { git -C noca apply "$root\patches\noca-fast-screenshots.patch" }
     }
 }
 Invoke-Step "Installing NOCA's computer controller" {
     if (-not (Test-Path noca\controllers\.venv)) { uv venv -q --python 3.12 noca\controllers\.venv }
-    uv pip install -q --python noca\controllers\.venv\Scripts\python.exe -r noca\controllers\computer_controller\requirements.txt
+    uv pip install $fast --python noca\controllers\.venv\Scripts\python.exe -r noca\controllers\computer_controller\requirements.txt
 }
 Invoke-Step 'Installing the voice app' {
     if (-not (Test-Path .venv)) { uv venv -q --python 3.12 .venv }
-    uv pip install -q --python $py -r requirements.txt
+    uv pip install $fast --python $py -r requirements.txt
 }
-$gpu = -not $NoGpu -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)
-if ($gpu) { Invoke-Step 'Installing graphics card libraries (about 1 GB)' { uv pip install -q --python $py -r requirements-gpu.txt } }
+if ($gpu) { Invoke-Step 'Installing graphics card libraries (about 1 GB)' { uv pip install $fast --python $py -r requirements-gpu.txt } }
 Invoke-Step 'Creating the private certificate and token' { & $py credentials.py }
 if (-not $SkipModels) {
     $models = if ($gpu) { 'base.en', 'large-v3-turbo' } else { 'base.en', 'small' }
     Invoke-Step "Downloading speech models: $($models -join ', ')" {
-        $env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'
-        foreach ($m in $models) { if ($LASTEXITCODE -eq 0) { & $py -c "import sys; from faster_whisper import download_model; download_model(sys.argv[1])" $m } }
+        & $py fetch.py speech @models
     }
 }
-if (-not $SkipModels) { Invoke-Step 'Downloading the voice model (26 MB)' { & $py -c "import voiceid; voiceid.model_path()" } }
-if (-not $SkipModels) { Invoke-Step 'Downloading its natural voice (63 MB)' { & $py natural.py } }
-Write-Host "`n== Checking that it works" -ForegroundColor Cyan
-$failed = foreach ($t in 'decide', 'gate', 'phone', 'brain', 'report', 'hands', 'skills', 'instant', 'remote', 'app') {
+if (-not $SkipModels) { Invoke-Step 'Downloading the voice model (26 MB)' { & $py fetch.py id } }
+if (-not $SkipModels) { Invoke-Step 'Downloading its natural voice (63 MB)' { & $py fetch.py voice } }
+$script:step++
+Write-Host "`n== Step $step of ${steps}: Checking that it works" -ForegroundColor Cyan
+$checks = 'fetch', 'quick', 'decide', 'gate', 'phone', 'brain', 'report', 'hands', 'skills', 'instant', 'remote', 'app'
+$n = 0
+$failed = foreach ($t in $checks) {
+    $n++
+    Write-Host "   $n of $($checks.Count)  $t" -NoNewline
     $said = & $py "tests\test_$t.py"
-    if ($LASTEXITCODE -eq 0) { Write-Host "$t`: $($said | Select-Object -Last 1)" } else { $t; Write-Host "$t`: FAILED"; $said | Where-Object { $_ -match '^BAD|Error|private words' } | Select-Object -First 10 | Out-Host }
+    if ($LASTEXITCODE -eq 0) { Write-Host ": $($said | Select-Object -Last 1)" } else { $t; Write-Host ': FAILED'; $said | Where-Object { $_ -match '^BAD|Error|private words' } | Select-Object -First 10 | Out-Host }
 }
 if ($failed) {
     if ($Strict) { throw "Failed: $($failed -join ', ')" }

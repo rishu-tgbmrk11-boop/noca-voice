@@ -185,6 +185,18 @@ check("a no is a no", answers[2] == (True, False))
 app.end.set(); P.got(of=P.n, done=True); until(lambda: app.state == "asleep")
 check("a question of somebody at the laptop is not sent to the phone", app.question("Local?", 0.1) == (False, False))
 
+# ---- a long answer: its beginning comes at once ----
+P.send("say", text="long story"); until(lambda: R.now)
+R.part("Once upon a time."); R.part("There was a second sentence.")
+check("the first sentence of a longer answer comes while the rest is still written", (P.got(of=P.n, part=any) or {}).get("part") == "Once upon a time.")
+time.sleep(0.8)
+check("but only one, because the relay counts", len([h for h in P.heard if h.get("part")]) == 1, P.heard[-3:])
+app.end.set(); P.got(of=P.n, done=True); until(lambda: not R.now)
+P.send("say", text="a short one"); until(lambda: R.now); count = len(P.heard)
+R.part("Done."); app.end.set(); P.got(of=P.n, done=True); time.sleep(0.9)
+check("a short answer needs no message of its own", not [h for h in P.heard[count:] if h.get("part")], P.heard[count:])
+until(lambda: not R.now); app.state = "asleep"
+
 # ---- standing next to the laptop ----
 app.state, app.command = "working", "Play Hanuman Chalisa on YouTube"; count = len(app.did)
 P.send("say", text="play Hanuman chalisa on YouTube."); until(lambda: R.now)

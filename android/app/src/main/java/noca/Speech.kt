@@ -27,7 +27,10 @@ class Speech(private val c: Context) {
             && (SpeechRecognizer.isRecognitionAvailable(c) || itself(c))
         private var mix = true                          // false after the phone turned out to lack one of the two languages
         private var misses = 0                          // how often in a row the phone itself understood nothing
-        private const val PAUSE = 1400L                 // so long without a new word, and the sentence is over. The phone itself often waits 3 to 6 seconds
+        // So long without a new word, and the sentence is over. The phone itself often waits 3 to 6 seconds. If words come slowly, because of the phone, the internet or the speaker, it waits longer.
+        private const val PAUSE = 850L
+        private const val PAUSE_SLOW = 1400L
+        private const val PAUSE_WHOLE = 420L            // nobody says more after "turn on the flashlight"
         private val GOES_ON = Regex(".*\\b(and|or|to|the|a|an|for|with|that|of|in|on|at|my|is|say|saying|aur|ki|ko|ka|ke|se|mein|और|कि|को|का|के|से|में)$", RegexOption.IGNORE_CASE)
         const val NOTHING = "I did not hear anything."
         private val WRONG = mapOf(
@@ -49,7 +52,7 @@ class Speech(private val c: Context) {
             none = !ready
             if (ready) voice?.setSpeechRate(1.1f)
             if (none) voice = null
-            next?.let { (t, then) -> next = null; if (ready) say(t, then) else then() }
+            next?.let { (t, then) -> next = null; if (ready) say(t, false, then) else then() }
         }
         if (none) voice = null                          // a phone without any voice says so before the line above is done
     }
@@ -57,6 +60,7 @@ class Speech(private val c: Context) {
     /** What else it may have been, best first: the AI often knows better what makes sense. */
     var others = emptyList<String>()
         private set
+    var whole: (String) -> Boolean = { false }          // is this already a complete command?
     var apps: () -> List<String> = { emptyList() }      // their names are hard to understand without a hint
     private val store = Store(c)
 
@@ -108,6 +112,8 @@ class Speech(private val c: Context) {
         fun after() = "after ${android.os.SystemClock.uptimeMillis() - began} ms${if (own) ", on the phone itself" else ""}"
         var over = false
         var last = ""
+        var came = 0L                                   // when the last word came, and the longest wait between two
+        var gap = 0L
         lateinit var enough: Runnable
         fun finish(words: String?, wrong: String = NOTHING) {
             if (over) return
@@ -123,7 +129,7 @@ class Speech(private val c: Context) {
         enough = Runnable {
             if (over || turn != mine) return@Runnable
             e.stopListening()                           // it gives its last word now, or else we take what we have
-            main.postDelayed({ if (!over && turn == mine) finish(last) }, 700)
+            main.postDelayed({ if (!over && turn == mine) finish(last) }, 450)
         }
         e.setRecognitionListener(object : RecognitionListener {
             private fun best(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
@@ -137,8 +143,12 @@ class Speech(private val c: Context) {
                 if (now.isEmpty() || now == last || over) return
                 last = now
                 heard(now)
+                val at = android.os.SystemClock.uptimeMillis()
+                if (came > 0) gap = maxOf(gap, at - came)
+                came = at
+                val pause = (gap * 3 / 2).coerceIn(PAUSE, PAUSE_SLOW)
                 main.removeCallbacks(enough)
-                main.postDelayed(enough, if (GOES_ON.matches(now)) PAUSE * 2 else PAUSE)
+                main.postDelayed(enough, if (GOES_ON.matches(now)) pause * 2 else if (whole(now)) PAUSE_WHOLE else pause)
             }
             override fun onError(code: Int) {
                 if (last.isNotEmpty() && !over) return finish(last)          // it had understood something before
@@ -171,7 +181,8 @@ class Speech(private val c: Context) {
             })
     }
 
-    fun say(text: String, then: () -> Unit = {}) {
+    /** more: after what it is saying already, instead of in its place. */
+    fun say(text: String, more: Boolean = false, then: () -> Unit = {}) {
         val v = voice ?: return then()
         if (!ready) {                                   // it is still starting. If that takes too long, go on without a voice
             val wait = text to then
@@ -184,7 +195,7 @@ class Speech(private val c: Context) {
             override fun onDone(id: String?) { main.post(then) }
             @Deprecated("Deprecated in Java") override fun onError(id: String?) { main.post(then) }
         })
-        if (v.speak(text.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "it") != TextToSpeech.SUCCESS) then()
+        if (v.speak(text.take(TextToSpeech.getMaxSpeechInputLength() - 1), if (more) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH, null, "it") != TextToSpeech.SUCCESS) then()
     }
 
     fun quiet() { voice?.stop() }

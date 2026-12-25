@@ -1,6 +1,6 @@
 """A natural voice that is made on this computer (Piper). Nothing is sent anywhere, and a short answer is ready in about 0.06 s.
 If it is not there, app.py uses the voice of Windows. Get it with: .venv\\Scripts\\python natural.py"""
-import hashlib, os, sys
+import hashlib, os, sys, time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,7 +20,7 @@ def there(name):
     return name in VOICES and os.path.isfile(path(name)) and os.path.isfile(path(name) + ".json")
 
 
-def fetch(name="joe"):
+def fetch(name="joe", bar=None):
     """Download a voice (63 MB) once, and make sure that it is the right file."""
     import httpx
     os.makedirs(FOLDER, exist_ok=True)
@@ -31,9 +31,17 @@ def fetch(name="joe"):
         got = hashlib.sha256()
         with httpx.stream("GET", FROM.format(name) + ending, follow_redirects=True, timeout=60) as r, open(to + ".part", "wb") as f:
             r.raise_for_status()
+            total, done, shown = int(r.headers.get("content-length") or 0), 0, 0.0
+            line = bar(total) if bar and total > 1e6 else None
             for piece in r.iter_bytes():
                 got.update(piece)
                 f.write(piece)
+                done += len(piece)
+                if line and time.time() - shown > 0.2:
+                    shown = time.time()
+                    line.show(done)
+            if line:
+                line.show(total, True)
         if got.hexdigest() != right:
             os.remove(to + ".part")
             raise ValueError("The downloaded voice is not the expected file. Nothing was kept.")

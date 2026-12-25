@@ -396,6 +396,18 @@ class Remote:
             now["told"], now["step"] = time.time(), text
             threading.Thread(target=self.send, args=(now["link"], {"of": now["n"], "step": short(text, 300)}), daemon=True).start()
 
+    def part(self, text):
+        """The first sentence of a longer answer, so that nobody has to wait for all of it. Only one per command, because of the limit of the relay."""
+        now = self.now
+        if now and not now.get("part"):
+            now["part"] = True
+
+            def send():
+                time.sleep(0.6)         # a short answer is over by now, and needs no message of its own
+                if self.now is now:
+                    self.send(now["link"], {"of": now["n"], "part": short(text, 600)})
+            threading.Thread(target=send, daemon=True).start()
+
     def ask(self, p):
         """A question that needs the user's yes. True if the phone gets it."""
         now = self.now
