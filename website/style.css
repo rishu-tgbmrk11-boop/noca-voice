@@ -4,6 +4,7 @@
  --d:"Funnel Display","Segoe UI",system-ui,sans-serif;--ground:var(--red);--side:max(5vw,18px)}
 /* the coloured parts look the same in dark mode */
 .hero,.six,.grid4 a,.way,.safe,.cost,.nums,.better,.flows span{color-scheme:light;color:var(--black)}
+html[lang=hi]{--d:"Funnel Display","Mukta","Nirmala UI",sans-serif}html[lang=hi] body{font-family:"Funnel Sans","Mukta","Nirmala UI",sans-serif}html[lang=hi] :is(h1,h2,h3,.big,#line,strong,.script p){line-height:1.2!important;letter-spacing:-.01em!important}html[lang=hi] #line{font-size:clamp(44px,8.4vw,150px)}
 *{box-sizing:border-box;min-width:0;margin:0}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;scroll-padding-top:12px}
 body{background:var(--page);color:var(--ink);font:17px/1.58 "Funnel Sans","Segoe UI",system-ui,sans-serif;overflow-x:clip}
