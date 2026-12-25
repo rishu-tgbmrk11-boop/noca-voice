@@ -20,31 +20,29 @@
 <link rel="stylesheet" href="style.css">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"noca-voice","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 11, Android 9 or newer","description":"Free, open-source helper that uses a Windows laptop and an Android phone by voice.","url":"https://rishu-tgbmrk11-boop.github.io/noca-voice/","license":"https://opensource.org/license/mit","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 </head>
-<body data-mode="laptop">
+<body>
 <a class="skip" href="#what">Skip to the explanation</a>
 
 <header class="hero" id="top">
   <nav aria-label="Main">
     <a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13v6M10 8v16M16 3v26M22 9v14M28 13v6"/></svg>noca-voice</a>
-    <div class="links" id="links"><a href="#how">How it works</a><a href="#ways">Four ways</a><a href="#say">What you can say</a><a href="#different">What is different</a><a href="#safe">Safety</a><a href="#questions">Questions</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice">GitHub</a></div>
+    <div class="links" id="links"><a href="#how">How it works</a><a href="#ways">Four ways</a><a href="#say">What you can say</a><a href="#different">What is different</a><a href="#safe">Safety</a><a href="#questions">Questions</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice">GitHub</a><a id="other" href="hi/" lang="hi" hreflang="hi">हिन्दी</a></div>
     <button class="menu" id="menu" aria-expanded="false" aria-controls="links">Menu</button>
     <a class="btn small" href="#get">Get it free</a>
   </nav>
   <div class="bigwave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <div class="stage">
-    <div class="pitch">
-      <h1>Say it, and it's done.</h1>
-      <p class="sub">noca-voice is a free helper for your Windows laptop and your Android phone. Tell it what you need, in your own words. It opens the apps, clicks and types for you, and asks before it sends anything.</p>
-      <div class="cta" id="cta"><a class="btn" href="#laptop">Get it for Windows</a><a class="btn line2" href="#phone">Get it for Android</a></div>
-      <p class="tiny">Free and open source. No account with us, and no ads.</p>
-    </div>
-    <div class="show">
-      <p class="said" id="said"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><q id="words">Jarvis, answer Meera's mail: Friday works</q></p>
-      <div class="devices" aria-hidden="true">
-        <div class="laptop"><div class="lid"><div class="screen lap" id="lap"></div></div><div class="base"></div></div>
-        <div class="phone"><div class="screen pho" id="pho"></div></div>
-      </div>
-      <div class="tries" id="tries" role="group" aria-label="Play an example"></div>
+  <svg id="paper" viewBox="0 0 100 100" aria-hidden="true"></svg>
+  <div class="first">
+    <h1>Say it, and it's done.</h1>
+    <form id="cmd" autocomplete="off">
+      <label for="line" class="sr">Tell this page what to do</label>
+      <textarea id="line" rows="1" maxlength="90" spellcheck="false" enterkeyhint="go" placeholder="Tell this page what to do"></textarea>
+      <div class="doit"><button type="button" class="mic" aria-label="Speak to this page"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13v6M10 8v16M16 3v26M22 9v14M28 13v6"/></svg></button><button class="btn">Do it</button>
+      <p class="try">or try <button type="button" data-say="make it blue">make it blue</button>, <button type="button" data-say="draw a house">draw a house</button>, <button type="button" data-say="send a mail to Meera">send a mail to Meera</button>, <button type="button" data-say="what does it cost?">what does it cost?</button></p></div>
+    </form>
+    <div class="under">
+      <p class="sub">This page does what you say. <b>noca-voice does that with your whole Windows laptop, and with your Android phone.</b> It opens the apps, clicks and types for you, and asks before it sends anything.</p>
+      <div><div class="cta"><a class="btn" href="#laptop">Get it for Windows</a><a class="btn line2" href="#phone">Get it for Android</a></div><p class="tiny">Free and open source. No account with us, and no ads.</p></div>
     </div>
   </div>
 </header>
@@ -53,8 +51,13 @@
 <section class="band what" id="what">
   <h2>What is noca-voice?</h2>
   <div>
-    <p class="big2">Think of a patient helper who sits at your laptop. You say: "Answer Meera's mail, Friday works." The helper opens the mail, writes the answer, and asks: "Shall I send it?" You say yes, and it is sent.</p>
-    <p>That is what noca-voice does. It is a program, not a person. It understands what you say, looks at the screen, and uses the mouse and the keyboard like you would. So it works with the apps you already have, and you don't have to learn anything new.</p>
+    <div class="script">
+      <p class="me"><span>You</span>Jarvis, answer Meera's mail. Friday works.</p>
+      <p class="it"><span>Jarvis</span><i>opens the mail, writes the answer</i>Shall I send it?</p>
+      <p class="me"><span>You</span>Yes.</p>
+      <p class="it"><span>Jarvis</span>Sent.</p>
+    </div>
+    <p>That is noca-voice: like a patient helper who sits at your laptop. It is a program, not a person. It understands what you say, looks at the screen, and uses the mouse and the keyboard like you would. So it works with the apps you already have, and you don't have to learn anything new.</p>
     <ul class="for">
       <li><b>Your hands are busy.</b> You cook, you eat, you hold a child, or your wrist hurts.</li>
       <li><b>You don't know where to click.</b> Say what you want instead of searching through menus.</li>
@@ -143,7 +146,7 @@
   </div>
   <div class="pic two">
     <figure><div class="shot"><img src="pictures/setup.webp" width="600" height="1260" loading="lazy" alt="The app after the first start. It shows three steps: choose its brain, let it hear you, let it use the phone."></div><figcaption>Three steps at the start</figcaption></figure>
-    <figure><div class="shot"><img src="pictures/home.webp" width="600" height="1260" loading="lazy" alt="The app asks: What should I do? Below stand the last commands, such as: Text Dad that I'll be late. Sent to Dad."></div><figcaption>Then speak, or type</figcaption></figure>
+    <figure><div class="shot"><video data-loop muted loop playsinline preload="none" poster="pictures/home.webp" src="pictures/phone.mp4" width="600" height="1260" aria-label="A recording of the real app: it adds a contact, and asks before it saves it."></video></div><figcaption>The real app at work, waiting cut short</figcaption></figure>
   </div>
   <details class="setup fold" open><summary><h3>Set it up</h3></summary>
     <ol>
@@ -167,7 +170,7 @@
   </div>
   <div class="pic two">
     <figure><div class="shot"><img src="pictures/question.webp" width="600" height="1260" loading="lazy" alt="The page My laptop in the app asks: Send Report.pdf to Meera by mail? Yes or No."></div><figcaption>It asks you on the phone</figcaption></figure>
-    <figure><div class="shot"><img src="pictures/laptop.webp" width="600" height="1260" loading="lazy" alt="The page My laptop with answers, such as: Is my download finished? Yes, holiday-video.mp4 finished at 9:52."></div><figcaption>And answers you there</figcaption></figure>
+    <figure><div class="shot"><video data-loop muted loop playsinline preload="none" poster="pictures/laptop.webp" src="pictures/remote.mp4" width="600" height="1260" aria-label="A recording of the page My laptop: a question about a download, and a mail that needs a yes."></video></div><figcaption>The real app, giving commands</figcaption></figure>
   </div>
   <details class="setup fold" open><summary><h3>Set it up</h3></summary>
     <ol>
@@ -197,7 +200,7 @@
 <section class="band different" id="different">
   <h2>What is different here</h2>
   <p class="lead">Other tools do parts of this, and some do their part better. But as far as we know, no other one has all six of these together.</p>
-  <ol class="points">
+  <ol class="index">
     <li><h3>Laptop and phone, in both directions</h3><p>One helper for both. Speak to either of them, and either of them can do the work.</p></li>
     <li><h3>It uses the apps you already have</h3><p>Not only a browser, and not only a list of apps that were made ready for it. If you can see the button, it can usually press it.</p></li>
     <li><h3>The lock is in the code</h3><p>Many AIs are only told to ask first. Here the button itself refuses to move until you said yes, whatever the AI believes.</p></li>
@@ -242,21 +245,24 @@
 <section class="band private" id="privacy">
   <h2>What leaves your device, and what does not</h2>
   <p class="lead">There is no server of ours. This website sets no cookies and counts nobody. Only its fonts are loaded from Google.</p>
-  <div class="flows" role="table" aria-label="What leaves your device">
-    <div role="row"><b role="rowheader">Your voice, on the laptop</b><span class="stay" role="cell">Stays</span><p role="cell">It becomes text on the laptop. No recording is kept or sent.</p></div>
-    <div role="row"><b role="rowheader">Your voice, on the phone</b><span class="maybe" role="cell">Depends</span><p role="cell">The speech recognition of your phone does it: on the phone where it can, otherwise at the maker's service, such as Google's.</p></div>
-    <div role="row"><b role="rowheader">What you said, and the screen</b><span class="goes" role="cell">Goes to your AI</span><p role="cell">Only while it works on a command. That is how the AI knows what to do. Hidden apps are black in the pictures.</p></div>
-    <div role="row"><b role="rowheader">Passwords, codes, card numbers</b><span class="stay" role="cell">Off limits</span><p role="cell">Password managers are painted black, and such fields are never typed into.</p></div>
-    <div role="row"><b role="rowheader">The key for your AI</b><span class="stay" role="cell">Stays</span><p role="cell">Encrypted on your device. It is only ever sent to that AI.</p></div>
-    <div role="row"><b role="rowheader">What your phone tells your laptop</b><span class="maybe" role="cell">Locked</span><p role="cell">It passes a free public relay, ntfy.sh. It is locked before it leaves, with keys that only your two devices have. The relay sees when something is sent, how much, and from which internet address, but not what.</p></div>
-    <div role="row"><b role="rowheader">What it did</b><span class="stay" role="cell">Stays</span><p role="cell">The laptop keeps a log, and the phone the last 30 commands. Only you can read them, and you can delete them.</p></div>
-    <div role="row"><b role="rowheader">Looking for updates</b><span class="maybe" role="cell">A question</span><p role="cell">Once a day the phone app asks this website for the number of the newest version. Nothing about you goes with it.</p></div>
+  <div class="wall">
+    <div><h3>Stays with you</h3><ul>
+      <li><b>Your voice, on the laptop.</b> It becomes text right there. No recording is kept or sent.</li>
+      <li><b>Passwords, codes, card numbers.</b> Such fields are never typed into, and password managers are painted black.</li>
+      <li><b>The key for your AI.</b> It lies encrypted on your device, and is only ever sent to that AI.</li>
+      <li><b>The list of what it did.</b> A log on the laptop, the last 30 commands on the phone. You can delete them.</li></ul></div>
+    <div><h3>Goes out</h3><ul>
+      <li><b>What you said, and a picture of the screen.</b> To the AI that you chose, only while it works on a command. Hidden apps are black.</li>
+      <li><b>Your voice, on the phone.</b> The speech recognition of the phone does it: on the phone where it can, otherwise at its maker, such as Google.</li>
+      <li><b>What your phone tells your laptop.</b> It passes a free public relay, ntfy.sh, locked with keys that only your two devices have. The relay sees when, how much, and from which internet address, but not what.</li>
+      <li><b>Looking for updates.</b> Once a day the phone app asks this website for the newest version number. Nothing about you goes with it.</li></ul></div>
   </div>
 </section>
 
 <section class="band cost" id="cost">
   <h2>What it costs</h2>
-  <p class="lead">noca-voice costs nothing. But it needs an AI to think with, and that one is yours. You choose:</p>
+  <p class="zero">0</p>
+  <p class="lead">Nothing. No trial, no subscription. But noca-voice needs an AI to think with, and that one is yours. You choose:</p>
   <div class="three">
     <div><h3>Your Claude plan</h3><p>The best results: it was built and tested with Claude. It uses the plan that you already pay for, Pro or higher, and each command takes a little of its limit.</p><p><b>For</b> the laptop, and the phone from the laptop.</p></div>
     <div><h3>A free key</h3><p>From Google Gemini or OpenRouter. It has a daily limit and makes more mistakes. With a free key, Google may use what is sent to improve its products, and people may read it. So keep private things off the screen.</p><p><b>For</b> the phone app, and also the laptop.</p></div>
@@ -308,6 +314,11 @@
   <div class="foot"><p>noca-voice is an independent open-source project under the MIT licence. It is not made or supported by NVIDIA, Anthropic, Google or Microsoft.</p>
   <p><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice">Code</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice/issues">Report a problem</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice#read-this-first">Read this first</a></p></div>
 </footer>
+<button id="call" class="mic" aria-label="Speak to this page"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13v6M10 8v16M16 3v26M22 9v14M28 13v6"/></svg></button>
+<div id="ptr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 2l15 11-7 1.2L8.6 21z"/></svg></div>
+<p id="bubble" role="status"></p>
+<div id="asks" role="alertdialog" aria-label="A question that needs your yes" inert><p></p><button>Yes</button><button>No</button></div>
+<script type="application/json" id="speech">{"base": "", "name": "Meera", "lang": "en-IN", "ears": "en-IN", "show": ["make it blue", "draw a house", "make it pink", "work out 64 times 37", "draw a heart", "make it yellow"], "undone": "Undone.", "nothing": "There is nothing to undo.", "sum": "That is %.", "shapes": "Here I can draw a house, a heart, a sun, a star or a smile. The real one draws in Paint.", "drawn": "There you go. The real one draws in Paint, with your mouse.", "send": "Send a mail to %?", "sent": "Sent. Well, only here: nothing really left this page.", "kept": "Okay, I left it.", "risky": "Are you sure? Things like this need a yes.", "riskyYes": "Here nothing happens, this is only a page. But the real one would have waited for you like this.", "bigger": "Bigger.", "smaller": "Smaller.", "dark": "Lights off.", "light": "Lights on.", "mute": "This browser cannot speak.", "reading": "I am reading it to you. Say stop to end it.", "moment": "One moment.", "coloured": "Done.", "time": "It is %.", "hello": "Hello! Tell me what to do with this page.", "here": "Here it is.", "unknown": "I am only this page, so I know a few tricks. The real one looks at your screen and works it out. Try: draw a star.", "typeIt": "This browser cannot listen. Please type it.", "listening": "I am listening. Your browser turns it into text, Chrome with Google's help.", "noMic": "Without the microphone I can't hear you. Type it instead.", "nothingHeard": "I did not hear anything. Try again, or type it.", "copied": "Copied", "share": "Send this page to my laptop", "places": [["how.*(work|happen)|what happens", "how"], ["cost|price|free|pay for|expensive|money", "cost"], ["safe|danger|trust|wrong|risk", "safe"], ["privacy|private|data|spy|leave", "privacy"], ["different|unique|better|compare|others|versus", "different"], ["what can (i|you)|examples|what.*say", "say"], ["laptop.*from.*phone|from my phone", "laptop-from-phone"], ["phone.*from.*laptop", "phone-from-laptop"], ["android|phone", "phone"], ["windows|laptop|computer|install|download|get it|set ?up", "laptop"], ["question|help|faq|problem", "questions"], ["what is|who are you|about", "what"], ["top|start|beginning", "top"], ["bottom|end", "get"]]}</script>
 <script src="site.js"></script>
 </body>
 </html>
