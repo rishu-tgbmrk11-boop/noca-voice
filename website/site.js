@@ -3,7 +3,7 @@ const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [..
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches, android = /Android/i.test(navigator.userAgent), onPhone = android || /iPhone|iPad/i.test(navigator.userAgent);
 const T = JSON.parse($('#speech').textContent);                 // what it says, in the language of the page
 const wait = ms => new Promise(ok => setTimeout(ok, still ? 0 : ms));
-if (/look=glass/.test(location.search)) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = T.base + 'glass.css'; document.head.append(l); }   // only to try the glass look
+(/look=calm/.test(location.search) ? ['glass', 'calm'] : /look=glass/.test(location.search) ? ['glass'] : []).forEach(n => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = T.base + n + '.css'; document.head.append(l); }); if (/look=/.test(location.search)) $('#other').href += location.search;   // only to try the looks
 const line = $('#line'), ptr = $('#ptr'), bubble = $('#bubble'), box = $('#asks'), call = $('#call'), wave = $('.bigwave');
 
 // ---- its hand: a pointer that really goes there ----
