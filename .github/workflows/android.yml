@@ -47,7 +47,7 @@ jobs:
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n noca -k "system-images;android-36;default;x86_64" -d pixel_6
           nohup "$ANDROID_HOME/emulator/emulator" -avd noca -no-window -no-audio -no-boot-anim -no-metrics -no-snapshot -gpu swiftshader_indirect -camera-back none > emulator.log 2>&1 &
           sleep 10; kill -0 $! || { cat emulator.log; exit 1; }
-          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; sleep 20; locksettings set-disabled true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'
+          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; settings put global hide_error_dialogs 1; sleep 45; locksettings set-disabled true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'
       - name: What the virtual phone said
         if: failure()
         run: tail -60 emulator.log
