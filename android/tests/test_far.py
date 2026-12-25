@@ -196,7 +196,7 @@ def words_live():
     check("from somewhere else it works, too", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(gets ready)" in app.did and any(d.startswith("(begins)") for d in app.did), app.did)
     check("with few messages, because the relay counts", len([m for m in S.all if m["topic"] == up]) <= 5, len(S.all)); app.end.set(); wait(lambda: not R.now)
     print("\n".join(f"      {t - app.times[0][0]:5.2f} s  {d}" for t, d in app.times))
-    P.adb("shell", f"run-as {APP} rm files/near.txt")
+    P.adb("shell", f"run-as {APP} rm files/near.txt; settings delete secure voice_recognition_service; cmd overlay disable --user 0 com.android.shell:nocaears")       # test_app.py begins without pretend ears
 
 
 if APP.endswith(".test"):
