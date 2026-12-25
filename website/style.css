@@ -4,7 +4,6 @@
  --d:"Funnel Display","Segoe UI",system-ui,sans-serif;--ground:var(--red);--side:max(5vw,18px)}
 /* the coloured parts look the same in dark mode */
 .hero,.six,.grid4 a,.way,.safe,.cost,.nums,.better,.flows span{color-scheme:light;color:var(--black)}
-html[lang=hi]{--d:"Funnel Display","Mukta","Nirmala UI",sans-serif}html[lang=hi] body{font-family:"Funnel Sans","Mukta","Nirmala UI",sans-serif}html[lang=hi] :is(h1,h2,h3,.big,#line,strong,.script p){line-height:1.2!important;letter-spacing:-.01em!important}html[lang=hi] #line{font-size:clamp(36px,5.2vw,94px)}
 *{box-sizing:border-box;min-width:0;margin:0}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;scroll-padding-top:12px}
 body{background:var(--page);color:var(--ink);font:17px/1.58 "Funnel Sans","Segoe UI",system-ui,sans-serif;overflow-x:clip}
@@ -165,7 +164,7 @@ footer{background:#1d0d09;color:#fff1ec;color-scheme:dark}footer .btn{background
 .hero::before{content:"";position:absolute;inset:-9%;z-index:-1;background:linear-gradient(96deg,#ff7350d9 8%,#ff735099 42%,#ff735000 66%),url(pictures/molten-red.webp) 50%/cover;animation:drift 34s ease-in-out infinite alternate}
 @keyframes drift{from{transform:translate(-3%,-2%) scale(1.02)}to{transform:translate(3%,2.6%) scale(1.13) rotate(2deg)}}
 .hero::after,.way::after,.safe::after,.cost::after,.nums::after{content:"";position:absolute;inset:0;background:var(--grain);mix-blend-mode:soft-light;opacity:.34;pointer-events:none}
-.way,.safe,.cost,.nums{position:relative}.hero>*,.way>*,.safe>*,.cost>*,.nums>*{z-index:1}.way>*,.safe>*,.cost>*,.nums>*{position:relative}
+.way,.safe,.cost,.nums{position:relative}.hero>*,.way>*,.safe>*,.cost>*,.nums>*{z-index:1}.hero>nav{z-index:6}.way>*,.safe>*,.cost>*,.nums>*{position:relative}
 /* every rod bends what lies behind it: the same picture, larger and shifted */
 .bigwave{opacity:1;z-index:0!important}
 .bigwave i{width:7.6vw;position:relative;overflow:hidden;background:linear-gradient(90deg,#fffb 0,#fff4 9%,#fff0 30%,#fff0 66%,#ffe9d255 90%,#fffa 100%),url(pictures/molten-red.webp) var(--at,20%) 60%/auto 150%;box-shadow:inset 0 0 0 1.5px #ffffff8c,inset 0 26px 34px -20px #ffffffb3,inset 0 -30px 40px -24px #ffe2b8b3,0 26px 50px -22px #a3230a73}

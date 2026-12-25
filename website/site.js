@@ -78,7 +78,6 @@ const DO = [
   [/\b(lights? off|turn off the light|dark|night)\b|अंधेरा|लाइट बंद/i, async () => { const was = root.style.colorScheme; undo.push(() => root.style.colorScheme = was); root.style.colorScheme = 'dark'; return T.dark; }],
   [/\b(lights? on|turn on the light|light mode|bright|day)\b|उजाला/i, async () => { const was = root.style.colorScheme; undo.push(() => root.style.colorScheme = was); root.style.colorScheme = 'light'; return T.light; }],
   [/\b(read|speak|say it aloud|listen)\b|पढ़/i, async () => { const s = here(), words = [$('h1,h2', s), $('p', s)].filter(Boolean).map(e => e.textContent).join('. '); if (!('speechSynthesis' in window)) return T.mute; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(words); u.lang = T.lang; speechSynthesis.speak(u); undo.push(() => speechSynthesis.cancel()); return T.reading; }],
-  [/\bhindi\b|हिंदी|हिन्दी|\benglish\b|अंग्रेज/i, async () => { const a = $('#other'); await onto(a.offsetParent ? a : line); location.href = a.href; return T.moment; }],
   [/\b(time|clock)\b|समय|कितने बजे/i, async () => T.time.replace('%', new Date().toLocaleTimeString(T.lang, { hour: 'numeric', minute: '2-digit' }))],
   [/\b(hello|hi|hey|namaste|thank)\b|नमस्ते|धन्यवाद/i, async () => T.hello],
 ];
