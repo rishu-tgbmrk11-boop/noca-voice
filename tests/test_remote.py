@@ -1,6 +1,6 @@
 """Commands from the phone: linking, asking, stopping, pictures, and everything that a stranger or a bad relay could try.
 The phone is played by a few lines here, the relay by relay.py. Nothing real is touched. Run: .venv\\Scripts\\python tests\\test_remote.py"""
-import hashlib, io, json, os, struct, sys, tempfile, threading, time
+import hashlib, io, json, os, socket, struct, sys, tempfile, threading, time
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 sys.stdout.reconfigure(encoding="utf-8")
 import httpx
@@ -196,6 +196,99 @@ P.send("say", text="a short one"); until(lambda: R.now); count = len(P.heard)
 R.part("Done."); app.end.set(); P.got(of=P.n, done=True); time.sleep(0.9)
 check("a short answer needs no message of its own", not [h for h in P.heard[count:] if h.get("part")], P.heard[count:])
 until(lambda: not R.now); app.state = "asleep"
+
+# ---- the words come while the user is still speaking ----
+app.did.clear(); P.heard.clear()
+P.send("ears"); live = P.n
+check("the laptop gets ready when the user begins to speak", until(lambda: app.did == ["(gets ready)"]), app.did)
+P.send("hear", id=live, text="open Chrome and", still=False)
+check("it hears the first words", until(lambda: app.did[-1] == "(hears) open Chrome and") and app.state == "asleep", app.did)
+P.send("hear", id=live, text="open Chrome and play", still=True)
+check("at a short pause it begins", until(lambda: app.did[-1] == "(begins) open Chrome and play") and R.now["n"] == live and app.voice.silent, app.did)
+P.send("hear", id=live, text="open Chrome and play some", still=False); P.send("hear", id=live, text="open Chrome and play some music", still=True)
+check("more words are added", until(lambda: app.did[-1] == "(more) open Chrome and play some music") and "(more) open Chrome and play some" not in app.did, app.did)
+P.send("say", id=live, text="open Chrome and play some music please"); told = P.n
+check("the last word ends it", until(lambda: app.did[-1] == "(all) open Chrome and play some music please") and P.got(re=told), app.did)
+P.send("hear", id=live, text="open Chrome and play", still=True); time.sleep(0.3); app.end.set()
+check("the answer belongs to the command, and words that come too late do nothing", (P.got(of=live, done=True) or {}).get("say") == "It is done." and app.did[-1].startswith("(all)"), (P.heard, app.did))
+check("nobody answers to single words, because the relay counts", len(P.heard) == 2, P.heard); until(lambda: not R.now)
+P.send("ears"); live = P.n; P.send("hear", id=live, text="delete every", still=True); until(lambda: R.now); P.send("quiet", id=live)
+check("if the user thinks better of it, it stops", until(lambda: app.stopped == 1) and until(lambda: not R.now)); app.stopped = 0
+r.Remote.LOST = 0.5; P.send("ears"); live = P.n; P.send("hear", id=live, text="delete every", still=True)
+check("if the phone is gone in the middle of a sentence, nothing is done", until(lambda: app.stopped == 1) and until(lambda: not R.now)); app.stopped = 0; r.Remote.LOST = 12
+count = len(app.did); P.send("hear", late=60, id=P.n, text="old words", still=True); R.locked = lambda: True; P.send("ears"); P.send("hear", id=P.n, text="unlock", still=True); time.sleep(0.4)
+check("nor with old words, nor on a locked laptop", len(app.did) == count, app.did); R.locked = lambda: False
+count = len(app.did); P.send("ears"); live = P.n; P.send("say", id=live, text="only the end"); until(lambda: len(app.did) > count + 1)
+check("if the words got lost on the way, the whole sentence is enough", app.did[-1] == "only the end", app.did[-2:]); app.end.set()
+check("and it is answered", P.got(of=live, done=True)); until(lambda: not R.now); app.state = "asleep"
+
+# ---- in the same Wi-Fi: straight to the phone ----
+check("the laptop calls only addresses at home, and never itself", all(r.dial(a) is None for a in ("8.8.8.8:80", "127.0.0.1:80", "169.254.1.1:80", "example.com:80", "localhost:80", "192.168.0.1", "", None, "10.0.0.1:x", "[::1]:80")))
+real, r.dial = r.dial, lambda a: socket.create_connection(("127.0.0.1", int(a.rpartition(":")[2])), 1)
+
+
+class Door:
+    """The phone's end of the straight line, written a second time."""
+    def __init__(self, deaf=False):
+        self.s, self.raw, self.got, self.deaf, self.line = socket.create_server(("127.0.0.1", 0)), [], [], deaf, None
+        self.at = f"192.168.1.5:{self.s.getsockname()[1]}"
+        threading.Thread(target=self.wait, daemon=True).start()
+
+    def wait(self):
+        self.line, _ = self.s.accept()
+        try:
+            for text in self.line.makefile("r"):
+                self.raw.append(text)
+                if self.deaf:
+                    continue
+                if text[0] == "P":
+                    data = r.unseal(P.link["down_key"], b"picture", r.unb64(text[1:].strip())); size = struct.unpack(">I", data[:4])[0]
+                    d = {**json.loads(data[4:4 + size]), "jpg": data[4 + size:]}
+                else:
+                    d = json.loads(r.unseal(P.link["down_key"], b"down", r.unb64(text.strip())))
+                self.got.append(d)
+                self.line.sendall(b"+" + r.b64(r.seal(P.link["up_key"], b"got", str(d["m"]).encode())).encode() + b"\n")
+        except OSError:
+            pass
+
+    def send(self, do, **k):
+        P.n += 1
+        self.line.sendall(r.b64(r.seal(P.link["up_key"], b"up", json.dumps({"n": P.n, "t": time.time() * 1000, "do": do, **k}).encode())).encode() + b"\n")
+
+
+D = Door(); P.send("ears", at=[D.at])
+check("the laptop calls the phone, and shows that it knows the keys", until(lambda: any(d.get("near") for d in D.got)) and until(lambda: R.straight(R.links[0])), D.raw)
+posts, count = len(S.all), len(app.did)
+D.send("ears"); live = P.n
+for words in ("open", "open Paint", "open Paint and"):
+    D.send("hear", id=live, text=words, still=False)
+D.send("hear", id=live, text="open Paint and draw", still=True); until(lambda: R.now)
+began = time.time(); D.send("say", id=live, text="open Paint and draw a cat")
+check("a whole command goes that way in no time", until(lambda: app.did[-1] == "(all) open Paint and draw a cat") and time.time() - began < 0.5, (app.did[count:], time.time() - began))
+R.step("Clicking..."); R.step("Drawing the ears"); R.part("It has"); R.part("two ears.")
+check("there, every step is told, and the answer as it grows", until(lambda: [d.get("step") or d.get("part") for d in D.got if "step" in d or "part" in d] == ["Clicking...", "Drawing the ears", "It has", "It has two ears."]), D.got)
+app.end.set()
+check("and the answer", until(lambda: any(d.get("of") == live and d.get("done") for d in D.got)), D.got[-2:])
+check("nothing of all this went through the relay", len(S.all) == posts, S.all[posts:]); until(lambda: not R.now)
+check("and nobody in the Wi-Fi can read it", not any(w in t for t in D.raw for w in ("Paint", "ears", "done")))
+D.line.sendall(b"rubbish\n+rubbish\n" + D.raw[0].encode()); D.send("hello"); n1 = P.n
+check("rubbish and its own messages on that line do no harm", until(lambda: any(d.get("re") == n1 for d in D.got)))
+app.state = "asleep"
+D.deaf = True; P.heard.clear(); began = time.time(); D.send("say", text="into the lift"); n1 = P.n; until(lambda: R.now); app.end.set()
+check("if the phone leaves the Wi-Fi, the answer comes through the relay", P.got(of=n1, done=True) and time.time() - began < 4 and not R.straight(R.links[0]), P.heard)
+D2 = Door(); P.send("hello", at=[D2.at]); until(lambda: R.straight(R.links[0]))
+check("and when it is back, straight again", until(lambda: any(d.get("near") for d in D2.got)))
+P3 = Door(); P.send("hello", at=[P3.at])
+check("a phone that opened a new door is called there", until(lambda: any(d.get("near") for d in P3.got))); P3.line.close(); P3.s.close(); until(lambda: not R.straight(R.links[0]))
+stranger = socket.create_server(("127.0.0.1", 0)); P.send("hello", at=[f"10.0.0.9:{stranger.getsockname()[1]}"]); s, _ = stranger.accept(); s.settimeout(3); first = s.recv(4000)
+P.heard.clear(); P.send("hello"); s.sendall(b"+" + r.b64(os.urandom(40)).encode() + b"\n")
+check("a stranger at that address gets only locked words, and cannot pretend to be the phone", first and b"near" not in first and P.got(re=P.n), P.heard)
+s.close(); stranger.close(); until(lambda: not R.straight(R.links[0])); r.dial = real; until(lambda: not R.now); app.state = "asleep"
+
+# ---- two messages that overtake each other ----
+P.heard.clear(); first, second = P.n + 1, P.n + 2
+P.send("hello", n=second); P.got(re=second); P.send("hello", n=first)
+check("a message that was overtaken still counts", P.got(re=first)); P.n = second
 
 # ---- standing next to the laptop ----
 app.state, app.command = "working", "Play Hanuman Chalisa on YouTube"; count = len(app.did)

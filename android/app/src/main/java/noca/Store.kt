@@ -22,6 +22,7 @@ class Store(c: Context) {
     }
 
     private val p = c.applicationContext.getSharedPreferences("noca", Context.MODE_PRIVATE).also { Diary.p = it }
+    val testing = c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 && java.io.File(c.filesDir, "near.txt").exists()       // see android/tests/test_far.py
     var name by Text("name", "Jarvis")
     var kind by Text("kind", "")
     var address by Text("address", "")

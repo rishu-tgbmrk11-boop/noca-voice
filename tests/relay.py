@@ -10,6 +10,7 @@ class Server(ThreadingHTTPServer):
     def __init__(self, port=0, host="127.0.0.1"):
         super().__init__((host, port), Handler)
         self.kept, self.files, self.lines, self.all, self.lose, self.full, self.wait = [], {}, [], [], 0, False, threading.Condition()
+        self.far = 0, 0             # as if it were on another continent: seconds for a message on a new line, and on one that is open already
         self.base = f"http://127.0.0.1:{self.server_port}"
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -47,6 +48,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def take(self):
         s, data = self.server, self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        time.sleep(s.far[getattr(self, "used", 0)])
+        self.used = 1
         if s.full:
             return self.answer(429)
         topic = self.path.strip("/")
@@ -121,20 +124,37 @@ class App:
     def __init__(self, r, base):
         self.cfg, self.state, self.line, self.pending, self.voice, self.agent = {"name": "Jarvis"}, "asleep", "", None, Voice(), self
         self.command = ""
+        self.times = []
         self.did, self.added, self.end, self.stopped, self.remote = [], [], threading.Event(), 0, r.Remote(self, base)
 
     def wake(self, why, quiet=False):
         self.state = "awake"
 
-    def sleep(self, quiet=False):
+    def sleep(self, quiet=False, keep=0):
         self.state = "asleep"
         self.voice.say("Going to sleep.")
 
     def start(self, text):
         self.state, self.command = "working", text
         self.did.append(text)
+        self.times.append((time.time(), text))
         self.end.clear()
         threading.Thread(target=self.work, daemon=True).start()
+
+    def prepare(self):
+        self.did.append("(gets ready)")
+        self.times.append((time.time(), self.did[-1]))
+
+    def ahead_of(self, text):
+        self.did.append("(hears) " + text)
+        self.times.append((time.time(), self.did[-1]))
+
+    def start_early(self, text):
+        self.start("(begins) " + text)
+
+    def go_on(self, text, over):
+        self.did.append(("(all) " if over else "(more) ") + text)
+        self.times.append((time.time(), self.did[-1]))
 
     def work(self):
         self.end.wait(20)

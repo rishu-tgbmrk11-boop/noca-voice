@@ -1,5 +1,5 @@
 """The page "My laptop" of the Android app, on an emulator, against the real remote.py of the laptop. Only the relay and what the laptop does are pretended.
-Start an emulator without personal things on it, then: python android/tests/test_far.py path/to/app-debug.apk"""
+Start an emulator without personal things on it, then: python android/tests/test_far.py path/to/app-debug.apk [--live]"""
 import os, re, sys, tempfile, threading, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -87,68 +87,120 @@ R.confirm(True)
 l = until("It is on.")
 check("after the yes on the laptop it is linked", "It is on." in l and "Speak" in l and R.links, l)
 
-tell("open my resume")
-check("a command arrives on the laptop", wait(lambda: app.did == ["open my resume"]), app.did)
-R.now["told"] = 0; R.step("Opening the folder")
-check("the phone shows what the laptop is doing", "Opening the folder" in until("Opening the folder"), lines())
-got = []
-threading.Thread(target=lambda: got.append(app.question("Open Resume.pdf from Downloads?", 30)), daemon=True).start()
-check("its question comes up with Yes and No", all(w in until("Open Resume.pdf") for w in ("Open Resume.pdf from Downloads?", "Button Yes", "Button No")), lines())
-tap("Yes")
-check("the yes arrives", wait(lambda: got == [(True, True)]), got)
-app.end.set()
-check("the answer is shown", "It is done." in until("It is done."), lines())
-
-tell("a long task"); wait(lambda: R.now); until("Your laptop is on it"); tap("Stop")
-check("Stop stops the laptop", wait(lambda: app.stopped == 1) and "Stopped." in until("Stopped."), (app.stopped, lines())); app.stopped = 0
-
-import skills
-from PIL import Image, ImageDraw, ImageGrab
-im = Image.new("RGB", (1920, 1080), "white"); ImageDraw.Draw(im).rectangle((0, 0, 1920, 500), fill=(255, 0, 0))
-ImageGrab.grab, skills.cover = lambda **k: im, lambda x: x
-tap("Show me its screen")
-check("the picture of the laptop arrives", "The screen of your laptop" in until("The screen of your laptop"), lines())
-box = next(i[3] for i in P.elements(True) if "screen of your laptop" in i[1])
-got_red = P.photo().crop(box).resize((1, 4)).getpixel((0, 0))
-check("and shows it", got_red[0] > 200 and got_red[1] < 90, (got_red, box))
-
-tell("write to Meera"); wait(lambda: R.now)
-P.keys(["home"]); time.sleep(1); got.clear()
-threading.Thread(target=lambda: got.append(app.question("Send it to Meera?", 30)), daemon=True).start()
-check("with the app closed, the question comes as a notification", wait(lambda: any("laptop asks" in t and "Send it to Meera?" in x for _, t, x, _ in P.notifications()), 12), P.notifications())
-P.adb("shell", f"am start -n {APP}/noca.MainActivity --ez laptop true"); until("Send it to Meera?"); tap("No")
-check("a no is a no", wait(lambda: got == [(True, False)]), got)
-P.keys(["home"]); time.sleep(0.6); app.end.set()
-check("and so does the answer", wait(lambda: any("It is done." in t + x for _, t, x, _ in P.notifications()), 12), P.notifications())
-
-P.adb("shell", f"am start -n {APP}/noca.MainActivity --ez laptop true"); until("It is on."); tell("while you are away"); wait(lambda: R.now); until("on it")
-P.adb("shell", f"am force-stop {APP}"); app.end.set(); wait(lambda: not R.now); time.sleep(1)
-P.adb("shell", f"am start -n {APP}/noca.MainActivity --ez laptop true")
-check("an answer that came while the app was closed is there afterwards", "It is done." in until("It is done.", 15), lines())
-
-S.cut(); time.sleep(1); tell("after a break")
-check("it works again after a broken connection", wait(lambda: app.did[-1] == "after a break", 20), app.did[-2:]); app.end.set(); until("It is done.")
-R.locked = lambda: True; tell("something")
-check("a locked laptop says so", "is locked" in until("is locked"), lines()); R.locked = lambda: False
-S.lose = 2; tell("lost twice")
-check("a command that gets lost on the way is sent again, and done once", wait(lambda: app.did[-1] == "lost twice", 25) and app.did.count("lost twice") == 1, app.did[-3:]); app.end.set(); time.sleep(1)
-links, R.links = R.links, []; time.sleep(0.2); S.cut(); time.sleep(1.5); tell("is anybody there")
-check("a laptop that is off is said", "does not answer" in until("does not answer", 30), lines()); R.links = links
-threading.Thread(target=R.listen, args=(links[0],), daemon=True).start()
-
-secret = P.adb("shell", f"run-as {APP} cat shared_prefs/noca.xml") if APP.endswith(".test") else ""
-check("the keys lie encrypted on the phone", not any(links[0][k] in secret for k in ("up_key", "down_key", "up_topic")), secret[:300])
-check("nothing readable went through the relay", not any(w in str(S.all) for w in ("resume", "Meera", "Jarvis")))
-if APP.endswith(".test"):            # the way of the floating button: an AI is chosen (which is never asked here), and the accessibility service is on
-    P.adb("shell", f"am force-stop {APP}; run-as {APP} sed -i 's#</map>#<string name=\"kind\">own</string><string name=\"address\">http://10.0.2.2:9/v1</string><string name=\"model\">none</string></map>#' shared_prefs/noca.xml")
-    P.adb("shell", f"settings put secure enabled_accessibility_services {APP}/noca.Hands; settings put secure accessibility_enabled 1; sleep 3; am start -n {APP}/noca.MainActivity")
-    until("What should I do?"); tap("", ("Input",)); P.type("On my laptop, open Paint"); tap("Do it")
-    check("\"on my laptop\" goes to the laptop from everywhere, and only what it should do", wait(lambda: app.did[-1] == "open Paint"), (app.did[-2:], lines()))
-    got.clear(); threading.Thread(target=lambda: got.append(app.question("Close the old one?", 40)), daemon=True).start()
-    until("Close the old one?"); tap("Yes")
-    check("its question stands above whatever is open", wait(lambda: got == [(True, True)]), (got, lines()))
+if "--live" not in sys.argv:            # only the part where the words come one by one
+    tell("open my resume")
+    check("a command arrives on the laptop", wait(lambda: app.did == ["open my resume"]), app.did)
+    R.now["told"] = 0; R.step("Opening the folder")
+    check("the phone shows what the laptop is doing", "Opening the folder" in until("Opening the folder"), lines())
+    got = []
+    threading.Thread(target=lambda: got.append(app.question("Open Resume.pdf from Downloads?", 30)), daemon=True).start()
+    check("its question comes up with Yes and No", all(w in until("Open Resume.pdf") for w in ("Open Resume.pdf from Downloads?", "Button Yes", "Button No")), lines())
+    tap("Yes")
+    check("the yes arrives", wait(lambda: got == [(True, True)]), got)
     app.end.set()
-    check("and the answer comes back", wait(lambda: any("It is done." in t + x for _, t, x, _ in P.notifications()), 12), P.notifications())
+    check("the answer is shown", "It is done." in until("It is done."), lines())
+
+    tell("a long task"); wait(lambda: R.now); until("Your laptop is on it"); tap("Stop")
+    check("Stop stops the laptop", wait(lambda: app.stopped == 1) and "Stopped." in until("Stopped."), (app.stopped, lines())); app.stopped = 0
+
+    import skills
+    from PIL import Image, ImageDraw, ImageGrab
+    im = Image.new("RGB", (1920, 1080), "white"); ImageDraw.Draw(im).rectangle((0, 0, 1920, 500), fill=(255, 0, 0))
+    ImageGrab.grab, skills.cover = lambda **k: im, lambda x: x
+    tap("Show me its screen")
+    check("the picture of the laptop arrives", "The screen of your laptop" in until("The screen of your laptop"), lines())
+    box = next(i[3] for i in P.elements(True) if "screen of your laptop" in i[1])
+    got_red = P.photo().crop(box).resize((1, 4)).getpixel((0, 0))
+    check("and shows it", got_red[0] > 200 and got_red[1] < 90, (got_red, box))
+
+    tell("write to Meera"); wait(lambda: R.now)
+    P.keys(["home"]); time.sleep(1); got.clear()
+    threading.Thread(target=lambda: got.append(app.question("Send it to Meera?", 30)), daemon=True).start()
+    check("with the app closed, the question comes as a notification", wait(lambda: any("laptop asks" in t and "Send it to Meera?" in x for _, t, x, _ in P.notifications()), 12), P.notifications())
+    P.adb("shell", f"am start -n {APP}/noca.MainActivity --ez laptop true"); until("Send it to Meera?"); tap("No")
+    check("a no is a no", wait(lambda: got == [(True, False)]), got)
+    P.keys(["home"]); time.sleep(0.6); app.end.set()
+    check("and so does the answer", wait(lambda: any("It is done." in t + x for _, t, x, _ in P.notifications()), 12), P.notifications())
+
+    P.adb("shell", f"am start -n {APP}/noca.MainActivity --ez laptop true"); until("It is on."); tell("while you are away"); wait(lambda: R.now); until("on it")
+    P.adb("shell", f"am force-stop {APP}"); app.end.set(); wait(lambda: not R.now); time.sleep(1)
+    P.adb("shell", f"am start -n {APP}/noca.MainActivity --ez laptop true")
+    check("an answer that came while the app was closed is there afterwards", "It is done." in until("It is done.", 15), lines())
+
+    S.cut(); time.sleep(1); tell("after a break")
+    check("it works again after a broken connection", wait(lambda: app.did[-1] == "after a break", 20), app.did[-2:]); app.end.set(); until("It is done.")
+    R.locked = lambda: True; tell("something")
+    check("a locked laptop says so", "is locked" in until("is locked"), lines()); R.locked = lambda: False
+    S.lose = 2; tell("lost twice")
+    check("a command that gets lost on the way is sent again, and done once", wait(lambda: app.did[-1] == "lost twice", 25) and app.did.count("lost twice") == 1, app.did[-3:]); app.end.set(); time.sleep(1)
+    links, R.links = R.links, []; time.sleep(0.2); S.cut(); time.sleep(1.5); tell("is anybody there")
+    check("a laptop that is off is said", "does not answer" in until("does not answer", 30), lines()); R.links = links
+    threading.Thread(target=R.listen, args=(links[0],), daemon=True).start()
+
+    secret = P.adb("shell", f"run-as {APP} cat shared_prefs/noca.xml") if APP.endswith(".test") else ""
+    check("the keys lie encrypted on the phone", not any(links[0][k] in secret for k in ("up_key", "down_key", "up_topic")), secret[:300])
+    check("nothing readable went through the relay", not any(w in str(S.all) for w in ("resume", "Meera", "Jarvis")))
+    if APP.endswith(".test"):            # the way of the floating button: an AI is chosen (which is never asked here), and the accessibility service is on
+        P.adb("shell", f"am force-stop {APP}; run-as {APP} sed -i 's#</map>#<string name=\"kind\">own</string><string name=\"address\">http://10.0.2.2:9/v1</string><string name=\"model\">none</string></map>#' shared_prefs/noca.xml")
+        P.adb("shell", f"settings put secure enabled_accessibility_services {APP}/noca.Hands; settings put secure accessibility_enabled 1; sleep 3; am start -n {APP}/noca.MainActivity")
+        until("What should I do?"); tap("", ("Input",)); P.type("On my laptop, open Paint"); tap("Do it")
+        check("\"on my laptop\" goes to the laptop from everywhere, and only what it should do", wait(lambda: app.did[-1] == "open Paint"), (app.did[-2:], lines()))
+        got.clear(); threading.Thread(target=lambda: got.append(app.question("Close the old one?", 40)), daemon=True).start()
+        until("Close the old one?"); tap("Yes")
+        check("its question stands above whatever is open", wait(lambda: got == [(True, True)]), (got, lines()))
+        app.end.set()
+        check("and the answer comes back", wait(lambda: any("It is done." in t + x for _, t, x, _ in P.notifications()), 12), P.notifications())
+
+
+def words_live():
+    """The user speaks, and the laptop hears every word at once: first straight, as in the same Wi-Fi, and then through the relay."""
+    import socket
+    import test_app as T
+    T.P = P
+    check("this virtual phone can have pretend ears", T.pretend_ears())
+    P.adb("shell", f"pm grant {APP} android.permission.RECORD_AUDIO; run-as {APP} sh -c 'mkdir -p files; echo 1 > files/near.txt'; am force-stop {APP}")
+    r.dial = lambda a: socket.create_connection(("127.0.0.1", int(P.adb("forward", "tcp:0", "tcp:" + a.split(":")[1]).strip())), 2) if a.startswith("127.") else None
+
+    def page():
+        P.adb("shell", f"input keyevent KEYCODE_HOME; sleep 0.5; am start -n {APP}/noca.MainActivity --ez laptop true"); until("It is on.")
+
+    def say(*ears, press="Speak"):
+        app.did.clear(); app.times.clear(); S.all.clear()
+        T.hears(*ears); tap(press)
+    page()
+    check("on the same Wi-Fi, the laptop calls the phone", wait(lambda: R.straight(R.links[0]), 8))
+    say(">open Paint and draw a cat")
+    wait(lambda: any(d.startswith("(begins)") for d in app.did)); R.step("Paint is open.")
+    check("the phone shows what the laptop does while the user is still speaking", "Paint is open." in until("Paint is open.", 2), lines())
+    check("the laptop gets ready, hears each word, begins at the end of the words, and learns that they are all", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 8) and [d.split()[0] for d in app.did][:1] == ["(gets"]
+          and sum(d.startswith("(hears)") for d in app.did) >= 4 and "(begins) open Paint and draw a cat" in app.did, app.did)
+    begins, ends = (next(t for t, d in app.times if d.startswith(w)) for w in ("(begins)", "(all)"))
+    check(f"it begins {ends - begins:.1f} s before the phone is sure that the sentence is over", ends - begins > 0.8)
+    check("nothing of it went through the relay", not S.all, S.all)
+    R.part("The cat has"); R.part("two ears.")
+    check("the answer grows on the phone", "The cat has two ears." in until("two ears."), lines())
+    app.end.set(); until("It is done."); wait(lambda: not R.now)
+    say("open YouTube and play the", ">Hanuman Chalisa")
+    check("a sentence that was cut off in the middle goes on", wait(lambda: app.did and app.did[-1].endswith("open YouTube and play the Hanuman Chalisa") and app.did[-1].startswith("(all)"), 12), app.did); app.end.set(); wait(lambda: not R.now); time.sleep(1)
+    say(">open Paint ... and draw a cat")
+    check("after a pause in the middle, the rest is added", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(begins) open Paint" in app.did, app.did); app.end.set(); wait(lambda: not R.now); time.sleep(1)
+    say("open Paint with a", "!7")
+    check("if nothing more comes, half a sentence is enough", wait(lambda: app.did and app.did[-1].endswith("open Paint with a") and not app.did[-1].startswith("(begins)"), 12), app.did); app.end.set(); wait(lambda: not R.now); time.sleep(1)
+    T.switch_on(); P.adb("shell", "input keyevent KEYCODE_HOME"); time.sleep(1)
+    say(">on my laptop open Paint and draw a cat", press="Ask Jarvis")
+    check("with the floating button it is the same, once it is clear that the laptop is meant", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(gets ready)" in app.did and any(d.startswith("(begins)") for d in app.did), app.did); app.end.set(); wait(lambda: not R.now); time.sleep(1)
+    r.dial = lambda a: None; R.straight(R.links[0]).close(); time.sleep(0.5)
+    page(); time.sleep(1)
+    say(">open Paint and draw a cat")
+    up = R.links[0]["up_topic"]
+    check("from somewhere else it works, too", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(gets ready)" in app.did and any(d.startswith("(begins)") for d in app.did), app.did)
+    check("with few messages, because the relay counts", len([m for m in S.all if m["topic"] == up]) <= 5, len(S.all)); app.end.set(); wait(lambda: not R.now)
+    print("\n".join(f"      {t - app.times[0][0]:5.2f} s  {d}" for t, d in app.times))
+    P.adb("shell", f"run-as {APP} rm files/near.txt")
+
+
+if APP.endswith(".test"):
+    words_live()
 time.sleep(1); P.adb("shell", f"am start -n {APP}/noca.MainActivity --ez laptop true"); until("End the link")
 for _ in range(4):
     if "End the link" in lines(): break

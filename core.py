@@ -121,6 +121,7 @@ class Agent:
     SILENT_ACTING, SILENT_ASKING, SLOWEST = 70, 110, 180    # while an action is going on; while the user is asked; only signs of thinking, no word or action
     UNHEARD = 15                        # Claude reads new words only after the action it waits for: if that hangs, it is broken off
     RESUMES = 3                         # how often a task is picked up again
+    held, whole, early, fresh_id, asked, later = False, "", None, None, False, None      # while the user is still speaking: see run() and more()
 
     def __init__(self, model, on_step=None, on_text=None, on_broken=None, on_trouble=None, effort=""):
         self.model, self.on_step, self.history = model, on_step or (lambda *_: None), []
@@ -134,13 +135,17 @@ class Agent:
         self.busy, self.stopped, self.waiting = False, False, set()
         self.lock = threading.RLock()
         self.meter = usage.Meter()
-        self.signals = mmap.mmap(-1, 32 + 320 * 180 * 3, tagname=os.environ.get("NOCA_VOICE_TAG", "noca-voice-hands-5"))      # read by hands.py
+        self.signals = mmap.mmap(-1, 36 + 320 * 180 * 3, tagname=os.environ.get("NOCA_VOICE_TAG", "noca-voice-hands-6"))      # read by hands.py
 
     def signal(self, running=None, stop=0, new=0, front=None):
         r, s, n, c, f = struct.unpack("5i", self.signals[:20])
         if front is not None:
             c, f = c + 1, front
         self.signals[:20] = struct.pack("5i", r if running is None else running, s + stop, n + new, c, f)
+
+    def outdated(self, on):
+        """The command has changed, and Claude has not read that yet: whatever it still wants to do belongs to the old one."""
+        self.signals[32 + 320 * 180 * 3:33 + 320 * 180 * 3] = b"\1" if on else b"\0"
 
     def actions(self):
         """Counts up at the start and at the end of every click or key press."""
@@ -202,6 +207,7 @@ class Agent:
 
     def send(self, content):
         m = {"type": "user", "uuid": str(uuid.uuid4()), "message": {"role": "user", "content": content}}
+        self.fresh_id = m["uuid"]
         with self.lock:
             self.waiting.add(m["uuid"])
             try:
@@ -227,17 +233,22 @@ class Agent:
         """The user speaks during a task. If an action hangs, do not let them talk to a wall."""
         self.unheard = self.unheard or time.time()
 
+    def interrupt(self):
+        try:
+            self.proc.stdin.write(json.dumps({"type": "control_request", "request_id": str(uuid.uuid4()), "request": {"subtype": "interrupt"}}) + "\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError, AttributeError):
+            pass
+
     def stop(self, *_):
         with self.lock:
             self.signal(running=0, stop=1)      # freezes the hands at once
             if not self.busy or self.stopped:
                 return
-            self.stopped, self.stopped_at, p = True, time.time(), self.proc
-            try:
-                p.stdin.write(json.dumps({"type": "control_request", "request_id": str(uuid.uuid4()), "request": {"subtype": "interrupt"}}) + "\n")
-                p.stdin.flush()
-            except (OSError, ValueError, AttributeError):
-                pass
+            self.stopped, self.stopped_at, self.held, p = True, time.time(), False, self.proc
+            self.interrupt()
+            if self.early is not None:      # it had its answer ready, and only waited for the user's last word
+                self.lines.put('{"type":"settled"}')
 
         def make_sure():
             if self.busy and self.stopped and self.proc is p:
@@ -246,17 +257,54 @@ class Agent:
         t.daemon = True
         t.start()
 
+    # ---- a command that is still being spoken ----
+    def hold(self, command):
+        """Before run(..., held=True): from here on, more() reaches it."""
+        with self.lock:
+            self.busy, self.stopped, self.steps, self.said = True, False, [], []
+            self.held, self.whole, self.early, self.asked, self.later = True, command, None, False, None
+
+    def more(self, command, over=False):
+        """Claude has begun with the first words, while its hands were held back. command: all words so far. over: these are all.
+        If they are others than those it got, it begins anew with them. False if there is nothing to add to."""
+        with self.lock:
+            if not self.busy or not self.held or self.stopped:
+                return False
+            new = skills.plain(command) != skills.plain(self.whole)
+            self.whole = command
+            if over:
+                log("YOU", command + ("" if new else "  (begun while it was spoken)"))
+            if new and self.asked:
+                self.early, self.later = None, None
+                self.outdated(True)
+                self.signal(new=1)              # an action that waits for the last word is not done any more
+                self.interrupt()
+                self.send([{"type": "text", "text": "The user had not finished speaking. " + ("Their whole command: " if over else "Their command so far: ") + command
+                            + "".join(f"\nAlready done without you: {t}" for t in self.told) + "\nForget what the first words alone seemed to mean."}])
+                self.told = []
+            if over:
+                self.held = False
+                self.signal(running=1)
+                later, self.later = self.later, None
+                if later:
+                    self.on_step(*later)
+                if self.lines:
+                    self.lines.put('{"type":"settled"}')
+            return True
+
     # ---- one command ----
-    def run(self, command):
-        """Carry out a command. If Claude drops out on the way, a new session goes on where the old one stopped."""
-        log("YOU", command)
+    def run(self, command, held=False):
+        """Carry out a command. If Claude drops out on the way, a new session goes on where the old one stopped.
+        held: the user is still speaking. Claude thinks already, but nothing is touched and nothing is said until more(..., over=True)."""
+        if not held:
+            log("YOU", command)
         self.began, self.turns = time.time(), 0
         self.meter.begin()
-        with self.lock:
-            self.busy, self.stopped = True, False
-            self.steps, self.said = [], []      # what Claude did, and what the user said meanwhile
+        if not held:
+            self.hold(command)          # steps, said: what Claude did, and what the user said meanwhile
+            self.held = False
         for attempt in range(self.RESUMES + 1):
-            reply, trouble = self.attempt(command, attempt)
+            reply, trouble = self.attempt(attempt)
             if trouble:
                 self.cool(at_once=True)
             if not trouble or self.stopped:
@@ -269,8 +317,9 @@ class Agent:
             self.on_trouble()
             time.sleep(2 * attempt)
         with self.lock:
-            self.busy = False
+            self.busy = self.held = False
             self.signal(running=0)
+            command = self.whole
             if self.stopped and self.waiting:   # words Claude never read must not turn up in the next command
                 self.cool()
         reply = "Stopped." if self.stopped else (reply or f"{brain.name()} did not answer.")
@@ -310,9 +359,10 @@ class Agent:
         already = "".join(f"Already done without you: {t}\n" for t in self.told)
         far = ("(The user is not at the laptop. This command came from their phone, and there they read your answer. They do not see this screen, so say in the answer what they want to know, "
                "in up to five plain sentences. Do not point at things here, and do not leave steps to them that need this laptop.) ") if self.far else ""
+        far += "(The user is still speaking. If more words come, they belong to this command.) " if self.held else ""
         return past + already + self.meter.note(command) + now + far + ("Command now: " if far else "Spoken command now: ") + command + "".join(f"\nThe user also said: {w}" for w in self.said)
 
-    def attempt(self, command, attempt):
+    def attempt(self, attempt):
         """One session's work on the command. Returns (reply, what went wrong or None)."""
         from PIL import ImageGrab
         with self.lock:
@@ -322,19 +372,22 @@ class Agent:
             self.waiting, self.unheard = set(), 0
             if self.stopped:
                 return "", None
-            self.signal(running=1)
+            self.outdated(False)
+            self.signal(running=2 if self.held else 1)
             self.signals[28:32] = struct.pack("i", (self.actions() + 1) // 2 * 2)    # even, also if an action once broke off
         # The hands refuse to type if another window has come to the front since this picture.
         self.signal(front=ctypes.windll.user32.GetForegroundWindow() or 0)
         im = skills.cover(ImageGrab.grab(include_layered_windows=True))
-        self.signals[32:] = im.convert("RGB").resize((320, 180)).tobytes()    # what Claude saw when the command came
+        self.signals[32:32 + 320 * 180 * 3] = im.convert("RGB").resize((320, 180)).tobytes()    # what Claude saw when the command came
         im = im.resize((1280, round(im.height * 1280 / im.width)))
         jpg = io.BytesIO()
         im.save(jpg, "JPEG", quality=70)
-        text = self.words_for(command, attempt)
-        self.fresh, self.pictures = False, self.pictures + 1
-        self.send([{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg.getvalue()).decode()}},
-                   {"type": "text", "text": text}])
+        with self.lock:                 # more words may come at this moment
+            text = self.words_for(self.whole, attempt)
+            self.fresh, self.pictures, self.asked, self.early = False, self.pictures + 1, True, None
+            self.send([{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg.getvalue()).decode()}},
+                       {"type": "text", "text": text}])
+        first = self.fresh_id
         answered, seen = False, []
         life = progress = time.time()   # any sign of Claude, such as "still thinking"; and words or actions of it
         writing, self.told_user = "", ""
@@ -346,6 +399,9 @@ class Agent:
                 if line and line.startswith('{"type":"tool_progress"'):
                     raise queue.Empty   # an action is still going on, which says nothing about whether it hangs
             except queue.Empty:
+                if self.held and self.early is not None:
+                    life = progress = time.time()       # it is ready before the user is
+                    continue
                 silent, slow = time.time() - life, time.time() - progress
                 limit = self.SILENT_HALFWAY if answered else self.SILENT * (1 + attempt)
                 if clicks != self.actions():
@@ -374,6 +430,12 @@ class Agent:
                     log("ERROR", line.strip())
                 continue
             kind, life = m.get("type"), time.time()
+            if kind == "settled":       # the user has finished speaking, and nothing new came
+                with self.lock:
+                    if self.early is not None and (self.stopped or not self.waiting):
+                        self.busy = False
+                        return self.early, None
+                continue
             if kind != "system":
                 progress = life
             if kind == "system":        # "requesting", "thinking", or Claude Code's own new tries: it is alive
@@ -388,7 +450,7 @@ class Agent:
                     writing += e["delta"]["text"]
                 if e.get("type") in ("content_block_delta", "content_block_stop") and writing and not writing.startswith("API Error"):
                     ready = writing if e["type"] == "content_block_stop" else whole_sentences(writing)
-                    if self.on_text and not self.stopped and len(ready) > len(self.told_user):
+                    if self.on_text and not self.stopped and not self.held and (self.fresh_id == first or self.fresh_id not in self.waiting) and len(ready) > len(self.told_user):
                         self.on_text(ready[len(self.told_user):])
                         self.told_user = ready
             elif kind == "assistant":
@@ -404,10 +466,15 @@ class Agent:
                         log("STEP", name + " " + given)
                         self.pictures += 1
                         self.asking = name in ("ask_permission", "laptop") or (self.asking and len(acting) > 1)
-                        self.on_step(name, b["input"])
+                        if self.held:
+                            self.later = name, b["input"]
+                        else:
+                            self.on_step(name, b["input"])
             elif kind == "user":
                 if m.get("isReplay"):
                     self.waiting.discard(m.get("uuid"))
+                    if m.get("uuid") == self.fresh_id:
+                        self.outdated(False)
                 elif isinstance(m["message"]["content"], list):
                     for b in m["message"]["content"]:
                         place = acting.pop(b.get("tool_use_id"), None)
@@ -433,6 +500,9 @@ class Agent:
                 if reply.startswith("API Error") and not self.stopped and "/login" not in reply:
                     return "", reply[:200]      # overloaded servers, a lost connection
                 with self.lock:
+                    if self.held and not self.waiting:
+                        self.early = reply
+                        continue
                     if self.stopped or not self.waiting:
                         self.busy = False       # from here on, add() says no
                         return reply, None

@@ -400,6 +400,49 @@ hear(a, "Jarvis, what are you doing?")
 same("asked what it is doing, it answers itself", (a.voice.said, calls[-1]), (["I'm here. Opening Unity Hub."], 2))
 
 
+# ---- a command that is still being spoken: Claude thinks already, but nothing is touched ----
+class Held(Claude):
+    def send(self, content):
+        super().send(content); self.fresh_id = str(len(self.sent)); self.waiting.add(self.fresh_id)
+    def interrupt(self): self.broken_off = getattr(self, "broken_off", 0) + 1
+
+
+def held(script, *then, more=()):
+    """then: (seconds, what to do) while it runs. Returns the reply, what was said, when it was over, and the agent."""
+    c = Held("x", on_text=(heard := []).append, on_step=lambda n, g: steps.append(n)); steps.clear()
+    c.SILENT, c.SILENT_HALFWAY, c.SILENT_ACTING, c.SLOWEST, c.scripts = 0.6, 0.6, 5, 5, [script, *more]
+    for s, f in then:
+        threading.Timer(s, f, (c,)).start()
+    began = time.time(); c.hold("play the song"); reply = c.run("play the song", held=True)
+    return reply, heard, time.time() - began, c
+
+
+steps = []
+seen = lambda n: [(0, {"type": "user", "isReplay": True, "uuid": str(n), "message": {"content": ""}})]
+feed = lambda c, *script: [c.lines.put(json.dumps(m, separators=(",", ":"))) for _, m in script]
+flags = lambda c: (core.struct.unpack("5i", c.signals[:20])[0], c.signals[32 + 320 * 180 * 3])
+first_flags = []
+reply, heard, took, c = held(seen(1) + act + did() + text("It plays.") + end("It plays."), (0.4, lambda c: first_flags.append((flags(c), list(steps)))), (1.5, lambda c: c.more("Play the song.", True)))
+same("the answer is ready before the last word, and waits for it", (reply, 1.4 < took < 2, len(c.sent)), ("It plays.", True, 1))
+same("until then the hands are held, and nothing is shown or said", (first_flags, heard, steps), ([((2, 0), [])], [], ["click"]))
+same("Claude knows that more may come", "still speaking" in c.sent[0], True)
+state = []
+def another(c):
+    c.more("play the song of Meera", False); state.append(flags(c)); feed(c, *end("Stopped."), *seen(2)); time.sleep(0.2); state.append(flags(c)); feed(c, *text("Which Meera?"), *end("Which Meera?"))
+def whole(c):
+    c.more("play the song of Meera on YouTube", True); state.append(flags(c)); feed(c, *seen(3)); time.sleep(0.2); state.append(flags(c)); feed(c, *act, *did(), *text("Meera sings."), *end("Meera sings."))
+reply, heard, took, c = held(seen(1) + text("Which song?") + end("Which song?"), (0.4, another), (1.2, whole))
+same("with other words it begins anew, and only the last answer counts", (reply, heard, c.broken_off, [w in c.sent[-1] for w in ("whole command: play the song of Meera on YouTube", "Forget")]), ("Meera sings.", ["Meera sings."], 2, [True, True]))
+same("whatever Claude still wanted for the old words is locked until it has read the new ones", state, [(2, 1), (2, 0), (1, 1), (1, 0)])
+same("later it knows the whole command", c.history[-1][0], "play the song of Meera on YouTube")
+reply, heard, took, c = held(seen(1) + text("Ready.") + end("Ready."), (0.5, lambda c: c.stop()))
+same("stop while it waits for the last word", (reply, took < 1.2, heard), ("Stopped.", True, []))
+reply, heard, took, c = held(seen(1) + think(1.2) + end("Done."), (0.3, lambda c: c.more("play the song", True)))
+same("the last word comes before the answer", (reply, c.held, len(c.sent)), ("Done.", False, 1))
+reply, heard, took, c = held([], (0.5, lambda c: c.more("play the song now", True)), more=[seen(3) + end("Done.")])
+same("a session that drops out meanwhile: the new one gets all the words", (reply, c.sent[-1].endswith("play the song now")), ("Done.", True))
+
+
 def started_with(**settings):
     """The words after the model on Claude Code's command line, without starting it."""
     seen, real = [], core.subprocess.Popen
@@ -424,6 +467,61 @@ def far(state=app.ASLEEP, answer="Sent to Meera."):
     a.remote.send = lambda l, what: sent.append(what) or True
     sent.clear()
     return a
+class Early(Agent):
+    """An agent that begins before the last word, as core.Agent does."""
+    busy = held = False
+    def __init__(self): super().__init__(); self.words, self.over = [], threading.Event()
+    def hold(self, c): self.busy = self.held = True; self.words.append(c)
+    def more(self, c, over=False):
+        if not self.busy: return False
+        self.words.append(c); self.over.set() if over else None; return True
+    def stop(self): self.halted = True; self.over.set()
+    def run(self, c, held=False):
+        self.ran.append(("early " if held else "") + c)
+        if held: self.over.wait(5)
+        self.busy = False
+        return "Stopped." if getattr(self, "halted", False) else self.answer
+
+
+def speak(*words, last=None, wait=0.15, **k):
+    """The words so far, one after the other, and then the whole command."""
+    a = far(**k); a.agent = Early(); a.agent.told = []; a.ensure_controller = lambda: None; a.opened = ""
+    speak.n += 10
+    for w in words:
+        a.remote.hear(link, speak.n, w.strip("~"), "hear", not w.endswith("~")); time.sleep(wait)
+    a.before = list(a.agent.ran), list(done), list(sent)
+    if last: a.remote.do(link, 0, "say", {"text": last, "id": speak.n}); until(lambda: any(s.get("done") for s in sent))
+    return a
+
+
+speak.n, done = 100, []
+a = speak("find my resume and mail it", last="Find my resume and mail it.")
+same("a command begins while it is spoken", (a.before[0], a.agent.ran, a.agent.words, sent[-1]["of"], a.state), (["early find my resume and mail it"], ["early find my resume and mail it"], ["find my resume and mail it", "Find my resume and mail it."], speak.n, app.ASLEEP))
+a = speak("find my resume", "find my resume and", last="find my resume and mail it")
+same("more words reach it", a.agent.words, ["find my resume", "find my resume and", "find my resume and mail it"])
+app.hands.quick_open = lambda c: done.append(c) or "Paint is open." if c == "open paint" else None
+done.clear(); a = speak("open Paint", last="open Paint.")
+same("an app is open before the last word, and nothing more is needed", (a.before[1], done, a.agent.ran, sent[-1]["say"]), (["open paint"], ["open paint"], [], "Paint is open."))
+done.clear(); a = speak("open Paint", last="open Paint and draw a cat")
+same("if there is more to do, Claude does the rest, and knows what is open", (a.agent.ran, "Paint is open." in a.agent.told[0]), (["open Paint and draw a cat"], True))
+app.hands.early = lambda c: "open paint" if c.startswith("open paint and") else None
+done.clear(); a = speak("open~", "open Paint and~", "open Paint and draw~")
+same("it opens in the middle of the sentence, once", (done, a.agent.ran, a.state), (["open paint"], [], app.ASLEEP))
+app.skills.quick = lambda c: done.append(c) or "Volume 40." if c.startswith("volume") else None
+done.clear(); a = speak("volume to 4", "volume to 40", last="volume to 40")
+same("what cannot be taken back waits for the last word", (a.before[1], done, a.agent.ran), ([], ["volume to 40"], []))
+app.skills.shortcuts = lambda: {"good evening everybody": "open Paint"}
+done.clear(); a = speak("well then", last="good evening everybody")
+same("if it turns out to be the user's own shortcut, that is done", (a.agent.ran[0], done, a.remote.now), ("early well then", ["open paint"], None))
+app.skills.shortcuts = lambda: {}
+a = speak("delete all"); a.remote.hear(link, speak.n, "", "quiet", False); until(lambda: not a.remote.now)
+same("given up in the middle of the sentence", (a.agent.halted, a.state, sent[-1]["say"]), (True, app.ASLEEP, "Stopped."))
+a = far(); a.cooled = []; a.agent.cool = lambda: a.cooled.append(1); a.state = app.AWAKE; a.sleep(quiet=True, keep=0.1); now = len(a.cooled); time.sleep(0.4)
+same("after a command from the phone the AI stays ready for a while", (now, len(a.cooled)), (0, 1))
+app.hands.quick_open, app.hands.early, app.skills.quick = lambda c: None, lambda c: None, lambda c: None
+for t, want in {"volume to 40": True, "pause the music": True, "what time is it": True, "what is 5 times 9": True, "stop": True, "how much did that use": True, "forget my phone": True, "make a problem report": True,
+                "open YouTube and play a song": False, "find my resume": False, "show me the weather": False, "what is the capital of Peru": False, "write a mail to Meera": False, "turn on dark mode": False}.items():
+    same(f"{t}: {'waits for its last word' if want else 'can begin'}", new().special(t), want)
 a = far(); a.remote.do(link, 7, "say", {"text": "mail Meera"}); until(lambda: sent)
 same("a command from the phone: done without a word, answered on the phone, and asleep again", (a.agent.ran, a.voice.said, sent, a.state, a.voice.silent), (["mail Meera"], [], [{"of": 7, "say": "Sent to Meera.", "done": True}], app.ASLEEP, False))
 c = app.core.Agent.__new__(app.core.Agent); c.steps, c.fresh, c.told, c.said, c.meter = [], False, [], [], usage.Meter()

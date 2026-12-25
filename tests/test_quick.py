@@ -19,6 +19,8 @@ hands.gone.clear()
 for said, app in {"chrome": "google chrome", "edge": "microsoft edge", "photoshop": "adobe photoshop 2026", "vs code": "visual studio code", "paint": "paint", "obs": "obs studio", "notepad": "notepad", "premiere pro": None, "power": None}.items():
     same(f"{said} is", hands.app_called(said), app)
 
+import struct, threading, time
+hands.signals = bytearray(36 + 320 * 180 * 3)       # not the memory of an app that is running
 opened, front = [], [None]
 hands.skills.launch = lambda what, seconds=8: (opened.append(what), front.__setitem__(0, what))
 hands.bring_forward = lambda name: None
@@ -58,5 +60,36 @@ for text, first, url in (("play Hanuman Chalisa on YouTube", "The YouTube result
 for text in ("open the terminal and type dir", "play some music", "write a mail and send it", "open YouTube on my phone and play lofi"):
     opened.clear()
     same("nothing ahead: " + text, (hands.ahead(text), opened[:]), (None, []))
+# ---- while the user is still speaking ----
+for text, want in {"open Chrome and": "open chrome", "open Chrome and search for": "open chrome", "please open gmail then write": "open gmail", "open paint aur": "open paint", "open Chrome": None, "open": None,
+                   "open YouTube and": None, "open YouTube and play": None, "open YouTube and turn it up": "open youtube", "open WhatsApp on my phone and": None, "open power and": None, "find Chrome and": None}.items():
+    same(f"in the middle of {text!r}", hands.early(text), want)
+opened.clear(); front[0] = None; hands.speaking[0] = True; hands.quick_open("open gmail"); hands.speaking[0] = False
+same("a page that was opened for the first words is not opened twice", (hands.quick_open("open gmail"), len(opened)), ("Gmail is open.", 1))
+opened.clear(); hands.quick_open("open instagram"); hands.quick_open("open instagram")
+same("but a page that is asked for twice is", len(opened), 2)
+
+
+def held(name, *then, running=2, outdated=False):
+    """What becomes of an action. then: (seconds, running, stops, new words, outdated)"""
+    put = lambda r, s, w, o: hands.signals.__setitem__(slice(None), struct.pack("5i", r, s, w, 1, 0) + bytes(hands.signals[20:32 + 320 * 180 * 3]) + bytes([o, 0, 0, 0]))
+    put(running, 0, 0, outdated)
+    for seconds, *what in then:
+        threading.Timer(seconds, put, what).start()
+    began = time.time()
+    try:
+        hands.last_word(name)
+        return "done", round(time.time() - began, 1)
+    except ValueError as e:
+        return str(e).split(":")[0], round(time.time() - began, 1)
+
+
+same("an action waits for the last word", held("click", (0.3, 1, 0, 0, False)), ("done", 0.3))
+same("looking does not", held("look"), ("done", 0.0))
+same("it is not done if the words have changed", held("click", (0.3, 1, 0, 1, True)), ("Not done", 0.3))
+same("also if Claude has read them a moment later", held("click", (0.3, 2, 0, 1, False)), ("Not done", 0.3))
+same("nor after stop", held("type_text", (0.3, 0, 1, 0, False)), ("Stopped by the user.", 0.3))
+same("nor what was still in the queue for the old words", held("click", running=1, outdated=True), ("Not done", 0.0))
+same("a usual action is not held up", held("click", running=1), ("done", 0.0))
 print(f"{n - bad} of {n} pass")
 sys.exit(bool(bad))

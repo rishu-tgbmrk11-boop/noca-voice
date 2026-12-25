@@ -35,10 +35,12 @@ mcp = FastMCP("hands")
 
 # Shared with core.py: [is a command running, how often "stop" was said, how often new words came in,
 #                       how many commands so far, the window in front when this command's picture was taken]
+#                       The first is 2 while a command has begun, but the user is still speaking it.
 #                     and then: [which message of Claude this is, how many actions it holds]
 #                     then: a count that is odd while an action is going on, see takeover.py
-#                     and last: the screen as Claude saw it with this command, 320 x 180 in colour
-signals = mmap.mmap(-1, 32 + 320 * 180 * 3, tagname=os.environ.get("NOCA_VOICE_TAG", "noca-voice-hands-5"))      # tests/tasks.py works beside the app
+#                     then: the screen as Claude saw it with this command, 320 x 180 in colour
+#                     and last: 1 while the command has changed and Claude has not read that yet
+signals = mmap.mmap(-1, 36 + 320 * 180 * 3, tagname=os.environ.get("NOCA_VOICE_TAG", "noca-voice-hands-6"))      # tests/tasks.py works beside the app
 
 
 def signal():
@@ -52,10 +54,29 @@ trail = {}                        # what was done for the last commands, step by
 KEEP = {"open_app", "open_website", "open_file", "laptop", "work_behind", "use_phone"}      # these are kept as they are, all others as their single steps
 
 
+LOOKS = {"look", "wait", "read_window", "close_up", "find_files", "read_file", "reminders", "plan"}      # these change nothing
+
+
+def last_word(name):
+    """Claude may begin to think while the user is still speaking. But nothing is done before the last word, and not at all if it became another command."""
+    if name in LOOKS:
+        return
+    running, stops, new = signal()[:3]
+    outdated = lambda: signals[32 + 320 * 180 * 3:33 + 320 * 180 * 3] == b"\1"
+    while running == 2 and signal()[0] == 2 and signal()[2] == new and not outdated():
+        time.sleep(0.02)
+    now = signal()
+    if running == 2 and (not now[0] or now[1] != stops):
+        raise ValueError("Stopped by the user.")
+    if outdated() or running == 2 and now[2] != new:
+        raise ValueError("Not done: the user had not finished speaking. Go by their new words.")
+
+
 def tool(f):
     """An action Claude can use. Counts them, to know whether more of the same message are waiting."""
     @functools.wraps(f)
     def counted(*a, **k):
+        last_word(f.__name__)
         message, command = struct.unpack("2i", signals[20:28])[0], signal()[3]
         if f.__name__ in skills.WITH_PICTURE:
             turn[:] = message, turn[1] + 1 if turn[0] == message else 1
@@ -1226,8 +1247,17 @@ def app_called(name):
     return hits[0] if len(hits) == 1 else None
 
 
+speaking = [False]                  # the user has not finished the command yet
+lately = {}                         # pages opened meanwhile, and when: not a second time
+
+
 def web(url, say):
     """A page in the user's browser. Returns `say` when a browser is in front, or None."""
+    if time.time() - lately.get(url, 0) < 20 and owner(u32.GetForegroundWindow()) in BROWSERS:
+        return say
+    lately.clear()
+    if speaking[0]:
+        lately[url] = time.time()
     try:
         skills.launch(url, 4)
     except ValueError:
@@ -1332,6 +1362,18 @@ def ahead(command):
         said = quick_open("open " + m[1])
         return said and f"{said} It is in front. Go on with the rest: {m[2]}"
     return None
+
+
+def early(text):
+    """The user is still speaking: "open YouTube and ...". What to open already, or None. Only what is beyond doubt, and harms nobody if the rest is about something else."""
+    text = re.sub("^" + MINE, "", re.sub(r"[^\w\s+.'&-]", "", text).strip(" ."), flags=re.I)
+    m = re.match(r"(?:open|launch|start)(?: the| my)? (.+?)(?: app| website)? (?:and then|and|then|aur|phir)\b ?(.*)", text, re.I)
+    if not m or re.search(r"\bphone\b", text, re.I):
+        return None
+    name, rest = m[1].lower(), m[2]
+    if name in ("youtube", "google", "google maps", "maps") and (not rest or re.match(r"(play|search|look|find|show|navigate|get|put|chala|laga)", rest, re.I)):
+        return None                     # the next words say which page of it
+    return "open " + name if app_called(name) or name in SITES else None
 
 
 @tool

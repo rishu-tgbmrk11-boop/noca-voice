@@ -153,7 +153,9 @@ What you should know:
 
 ### This laptop, from your phone
 
-You are in another room, or on the bus, and the laptop at home does what you tell your phone. Both need the internet, but not the same Wi-Fi, and no port is opened.
+You are in another room, or on the bus, and the laptop at home does what you tell your phone. Both need the internet, but not the same Wi-Fi, and the laptop opens no port.
+
+It does not wait for the end of your sentence. The laptop hears the words while you speak: it opens the app or page that you name first, and its AI begins to think. Clicking, typing and sending wait until you have finished, and if your sentence takes another turn, so does the laptop. This needs version 0.9 of the app.
 
 1. Install the [app](android/README.md#install) on the phone, version 0.7 or newer. For this alone it needs no AI key and no accessibility service.
 2. On the laptop, right-click its icon near the clock and choose "Control this laptop from my phone". Or say "let my phone control this laptop".
@@ -169,8 +171,9 @@ What you should know:
 
 - **Whoever holds your unlocked phone can command your laptop.** Lost it? Choose "Forget linked phones" in the menu of the icon, or say "forget my phone".
 - Phone and laptop meet at a relay, the free public server of [ntfy](https://ntfy.sh). Everything is locked before it leaves either of them (AES-256-GCM, with keys that only these two have), so the relay sees that something is sent, when, how much and from which internet address, but not what. Answers and pictures wait there, locked, for up to 12 and 3 hours.
+- **In the same Wi-Fi they talk directly**, which is much faster and does not count for the relay. For that the app waits for your laptop at its address in this network, only while you use the link. What goes over it is locked in the same way, and whoever else knocks there is turned away.
 - Every message is numbered and dated. What was changed, repeated or held back for more than two minutes is not carried out.
-- The free relay takes 250 messages a day, which is enough for about 50 commands. With an ntfy server of your own there is no such limit: put `"relay": "https://your.server"` into `config.json` before you link the phone.
+- The free relay takes 250 messages a day, which is enough for about 30 commands from outside. With an ntfy server of your own there is no such limit: put `"relay": "https://your.server"` into `config.json` before you link the phone.
 
 ## Use
 

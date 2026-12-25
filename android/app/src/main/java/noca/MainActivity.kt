@@ -57,7 +57,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("where", where) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i; came(i) }
-    override fun onPause() { super.onPause(); Far.changed = null }
+    override fun onPause() { super.onPause(); Far.hide() }
     override fun onDestroy() { super.onDestroy(); ears?.close() }
     override fun onResume() {
         super.onResume()
@@ -145,7 +145,7 @@ class MainActivity : Activity() {
 
     private fun draw() {
         page.removeAllViews()
-        Far.changed = null
+        Far.hide()
         (page.parent as? View)?.setBackgroundColor(if (where == "laptop") SUN else BLUE)
         when {
             where == "key" -> drawKey()
@@ -357,7 +357,7 @@ class MainActivity : Activity() {
                 put(words("1. Install noca-voice on your Windows laptop, from the website.\n2. There, right-click its icon near the clock and choose \"Control this laptop from my phone\". Or say \"Jarvis, let my phone control this laptop\".\n3. Point the camera of this phone at the code, and open the link."), 6)
                 put(button("Open the website", false) { open("https://rishu-tgbmrk11-boop.github.io/noca-voice/") }, 14, false)
                 put(words("Good to know", 21f, true), 26)
-                put(words("\u2022 The laptop has to be on, awake and unlocked.\n\u2022 It works from anywhere with internet. Phone and laptop meet at a free relay, ntfy.sh. What they say is locked before it leaves them, so the relay sees only when and how much.\n\u2022 Whoever holds this phone unlocked can command the laptop. If you lose it, choose \"Forget linked phones\" on the laptop."), 6)
+                put(words("\u2022 The laptop has to be on, awake and unlocked.\n\u2022 It works from anywhere with internet. Phone and laptop meet at a free relay, ntfy.sh. What they say is locked before it leaves them, so the relay sees only when and how much. In the same Wi-Fi they talk directly, which is faster.\n\u2022 Whoever holds this phone unlocked can command the laptop. If you lose it, choose \"Forget linked phones\" on the laptop."), 6)
             } else {
                 val live = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
                 fun show() {
@@ -370,6 +370,7 @@ class MainActivity : Activity() {
                         live.put(row, 12)
                     }
                     if (Far.doing.isNotEmpty() && Far.question == null) { live.put(words(Far.doing, 21f, true), 0); live.put(button("Stop", false) { Far.stop() }, 10, false) }
+                    if (Far.saying.isNotEmpty() && Far.question == null) live.put(words(Far.saying, 17f), 10)
                     Far.picture?.let { live.put(screen(it), 14) }
                     val said = ArrayList<ArrayList<Pair<Boolean, String>>>()        // the newest command on top, each with its answers below
                     for (t in Far.talk) { if (t.first || said.isEmpty()) said.add(ArrayList()); said.last().add(t) }
@@ -411,7 +412,10 @@ class MainActivity : Activity() {
             val e = ears ?: Speech(this@MainActivity).also { ears = it }
             if (!e.canHear) { state.text = "This phone has no speech recognition. Please type it."; return@button }
             speak.text = "Listening"
-            e.listen({ }, { f.setText(it) }) { said, why -> speak.text = "Speak"; if (said != null) { f.setText(said); send() } else { f.setText(""); state.text = why } }
+            e.patient = { Far.hearing }
+            e.whole = { Instant.whole(it, emptyList()) }
+            Far.listen(store) { step -> runOnUiThread { state.text = step } }      // the laptop hears the words while they are spoken, and begins
+            e.listen({ }, { f.setText(it); Far.hear(it) }) { said, why -> speak.text = "Speak"; if (said != null) { f.setText(said); send() } else { Far.unheard(); f.setText(""); state.text = why } }
         }
         row.addView(speak, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
         put(row, 14)

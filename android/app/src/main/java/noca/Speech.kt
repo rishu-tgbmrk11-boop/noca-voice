@@ -31,7 +31,11 @@ class Speech(private val c: Context) {
         private const val PAUSE = 850L
         private const val PAUSE_SLOW = 1400L
         private const val PAUSE_WHOLE = 420L            // nobody says more after "turn on the flashlight"
-        private val GOES_ON = Regex(".*\\b(and|or|to|the|a|an|for|with|that|of|in|on|at|my|is|say|saying|aur|ki|ko|ka|ke|se|mein|और|कि|को|का|के|से|में)$", RegexOption.IGNORE_CASE)
+        private const val PAUSE_PATIENT = 1300L         // while somebody works on it already, waiting costs nothing
+        private const val PAUSE_PATIENT_SLOW = 2000L
+        // Nobody ends a sentence with these. If the speech recognition does, it is asked to go on listening, and both halves count.
+        private val HALF = Regex(".+ (and|or|the|a|an|my|your|of|with|play|aur|ka|ke|ki|और|का|के|की)$", RegexOption.IGNORE_CASE)
+        val GOES_ON = Regex(".*\\b(and|or|to|the|a|an|for|with|that|of|in|on|at|my|is|say|saying|aur|ki|ko|ka|ke|se|mein|और|कि|को|का|के|से|में)$", RegexOption.IGNORE_CASE)
         const val NOTHING = "I did not hear anything."
         private val WRONG = mapOf(
             SpeechRecognizer.ERROR_NETWORK to "I need the internet to understand you.", SpeechRecognizer.ERROR_NETWORK_TIMEOUT to "I need the internet to understand you.",
@@ -62,6 +66,7 @@ class Speech(private val c: Context) {
         private set
     var whole: (String) -> Boolean = { false }          // is this already a complete command?
     var apps: () -> List<String> = { emptyList() }      // their names are hard to understand without a hint
+    var patient: () -> Boolean = { false }              // does somebody work on it already, while the user is still speaking?
     private val store = Store(c)
 
     /** The AI itself listens: the best at mixed languages, but the recording of the command goes to it. */
@@ -95,9 +100,10 @@ class Speech(private val c: Context) {
     }
 
     /** For a yes or a no: always the phone itself, which is faster. */
-    fun listenShort(ready: () -> Unit, done: (String?, String) -> Unit) = listen(ready, {}, done, 3)
+    fun listenShort(ready: () -> Unit, done: (String?, String) -> Unit) = listen(ready, {}, done, 3, more = 0)
 
-    private fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit, tries: Int) {
+    /** before: the first half of the sentence. more: how often it may go on after such a half. */
+    private fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit, tries: Int, before: String = "", more: Int = 2) {
         stop()
         val mine = turn
         // On the phone itself where it can, so that the voice goes nowhere.
@@ -121,6 +127,13 @@ class Speech(private val c: Context) {
             main.removeCallbacks(enough)
             if (ears === e) ears = null
             e.destroy()
+            val all = "$before ${words.orEmpty()}".trim()
+            if (words != null && more > 0 && turn == mine && HALF.matches(all) && !whole(all)) {
+                Diary.add("half a sentence ${after()}, listening on")
+                heard(all)
+                return listen({}, heard, done, 3, all, more - 1)
+            }
+            if (before.isNotEmpty()) { others = emptyList(); Diary.add("heard ${all.split(' ').size} words in halves ${after()}"); return done(all, wrong) }
             if (words != null) misses = 0
             else if (own && wrong == NOTHING && ++misses > 1 && SpeechRecognizer.isRecognitionAvailable(c)) here = false      // it does not know this language or voice well
             Diary.add(if (words != null) "heard ${words.split(' ').size} words ${after()}" else "heard nothing ${after()}")
@@ -142,11 +155,11 @@ class Speech(private val c: Context) {
                 val now = best(b)
                 if (now.isEmpty() || now == last || over) return
                 last = now
-                heard(now)
+                heard("$before $now".trim())
                 val at = android.os.SystemClock.uptimeMillis()
                 if (came > 0) gap = maxOf(gap, at - came)
                 came = at
-                val pause = (gap * 3 / 2).coerceIn(PAUSE, PAUSE_SLOW)
+                val pause = if (patient()) (gap * 3 / 2).coerceIn(PAUSE_PATIENT, PAUSE_PATIENT_SLOW) else (gap * 3 / 2).coerceIn(PAUSE, PAUSE_SLOW)
                 main.removeCallbacks(enough)
                 main.postDelayed(enough, if (GOES_ON.matches(now)) pause * 2 else if (whole(now)) PAUSE_WHOLE else pause)
             }
@@ -161,7 +174,7 @@ class Speech(private val c: Context) {
                     over = true
                     if (ears === e) ears = null
                     e.destroy()
-                    main.postDelayed({ if (turn == mine) listen(ready, heard, done, tries - 1) }, 400)
+                    main.postDelayed({ if (turn == mine) listen(ready, heard, done, tries - 1, before, more) }, 400)
                     return
                 }
                 finish(null, WRONG[code] ?: OTHER)
@@ -179,6 +192,7 @@ class Speech(private val c: Context) {
                 if (mixed && Build.VERSION.SDK_INT >= 34) putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_HIGH_PRECISION)
                     .putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, arrayListOf("en-IN", "hi-IN"))
             })
+        if (before.isNotEmpty()) main.postDelayed({ if (!over && last.isEmpty() && turn == mine) finish(null) }, 2800)        // nothing more came
     }
 
     /** more: after what it is saying already, instead of in its place. */

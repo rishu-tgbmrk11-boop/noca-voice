@@ -10,7 +10,8 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import java.io.File
 
-/** Pretend ears for the tests, because an emulator has none. Each time it listens, it "hears" the next line of files/ears.txt. A line like "!13" is an error with that number, and after "~" it never notices that the sentence is over. */
+/** Pretend ears for the tests, because an emulator has none. Each time it listens, it "hears" the next line of files/ears.txt. A line like "!13" is an error with that number, after "~" it never notices that the sentence is over,
+ *  and after ">" the words come one by one, as from a person: "..." is a pause, and it takes the last word when it is told to stop. */
 class Parrot : RecognitionService() {
     private val main = Handler(Looper.getMainLooper())
 
@@ -27,6 +28,18 @@ class Parrot : RecognitionService() {
             later(300) { c.partialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(line.drop(1))) }) }
             return
         }
+        if (line.startsWith(">")) {
+            var at = 300L
+            var said = ""
+            for (w in line.drop(1).split(' ')) {
+                if (w == "...") { at += 700; continue }
+                at += 260
+                said = "$said $w".trim()
+                val now = said
+                later(at) { Log.i("noca", "pretend ears said: $now"); heard = now; c.partialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(now)) }) }
+            }
+            return
+        }
         fun words(s: String) = Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, ArrayList(s.split("|"))) }
         c.beginningOfSpeech()
         later(300) { c.partialResults(words(line.substringBefore('|').substringBefore(' '))) }
@@ -34,5 +47,10 @@ class Parrot : RecognitionService() {
     }
 
     override fun onCancel(c: Callback) = main.removeCallbacksAndMessages(c)
-    override fun onStopListening(c: Callback) {}
+    override fun onStopListening(c: Callback) {
+        val now = heard ?: return
+        heard = null
+        main.postAtTime({ runCatching { c.results(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(now)) }) } }, c, SystemClock.uptimeMillis() + 120)
+    }
+    private var heard: String? = null
 }

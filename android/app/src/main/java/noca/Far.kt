@@ -7,9 +7,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.math.BigInteger
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URL
 import java.nio.ByteBuffer
 import java.security.AlgorithmParameters
@@ -35,7 +42,8 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /** The user's own laptop, from this phone and from anywhere. The other half is remote.py.
- *  Both only call out to a relay and leave messages there that nobody else can open: locked with AES-256-GCM, numbered and dated. */
+ *  Both only call out to a relay and leave messages there that nobody else can open: locked with AES-256-GCM, numbered and dated.
+ *  In the same Wi-Fi the laptop calls this phone directly, which is much faster: see Door. And while the user speaks, the words go there one by one: see Live. */
 object Far {
     private const val RELAY = "https://ntfy.sh"
     private const val SILENT = "Your laptop does not answer. Is it switched on, awake and on the internet, and is Jarvis running there?"
@@ -65,10 +73,10 @@ object Far {
     private fun open(address: String): HttpURLConnection {
         val u = URL(address)
         if (u.protocol != "https" && !near(u.host)) throw Problem("The relay needs an https address.")
-        return (u.openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 15_000; instanceFollowRedirects = false }
+        return (u.openConnection() as HttpURLConnection).apply { connectTimeout = 8_000; readTimeout = 15_000; instanceFollowRedirects = false }
     }
 
-    private fun leave(relay: String, topic: String, text: String, keep: Boolean) {
+    private fun leave(relay: String, topic: String, text: String, keep: Boolean, again: Boolean = true) {
         val c = open("$relay/$topic")
         val code = try {
             c.requestMethod = "POST"
@@ -77,8 +85,13 @@ object Far {
             c.setRequestProperty("Firebase", "no")
             if (!keep) c.setRequestProperty("Cache", "no")
             c.outputStream.use { it.write(text.toByteArray()) }
-            c.responseCode
-        } catch (e: IOException) { throw Problem("This phone has no internet right now.") } finally { c.disconnect() }
+            // Read to its end, the line stays open: the next message then needs a quarter of a second instead of a whole one.
+            c.responseCode.also { (if (it < 400) c.inputStream else c.errorStream)?.use { s -> s.readBytes() } }
+        } catch (e: IOException) {
+            c.disconnect()
+            if (again) return leave(relay, topic, text, keep, false)        // maybe only the line had rested for too long. The laptop does nothing twice
+            throw Problem("This phone has no internet right now.")
+        }
         if (code == 429) throw Problem("The relay between phone and laptop takes no more messages for now: its limit is used up.")
         if (code >= 300) throw Problem("The relay between phone and laptop does not work right now.")
     }
@@ -111,6 +124,71 @@ object Far {
         }
 
         fun close() { over = true; Thread { c?.disconnect() }.start() }
+    }
+
+    // ---- the straight line ----
+    private val HOME = Regex("(wlan|swlan|ap|softap|eth|usb|rndis|ncm|bt-pan).*")      // not the mobile network
+    private fun home(store: Store): List<InetAddress> = (if (store.testing) listOf(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) else emptyList()) + runCatching {
+        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && HOME.matches(it.name) }.flatMap { it.inetAddresses.toList() }.filter { it is Inet4Address && it.isSiteLocalAddress }
+    }.getOrDefault(emptyList()).take(3)
+
+    /** In the same Wi-Fi, the laptop calls this phone, at the address that it was told, locked, through the relay. It is open only while the link is used.
+     *  Whoever else knocks gets nowhere: the first message must be a new one, locked with the keys of the link, or the line is closed. */
+    private class Door(val store: Store, val l: Link, val addresses: List<InetAddress>) {
+        private val doors = addresses.mapNotNull { runCatching { ServerSocket(0, 3, it) }.getOrNull() }
+        val at = doors.map { "${it.inetAddress.hostAddress}:${it.localPort}" }
+        private val knocking = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var line: Socket? = null
+            private set
+
+        init { for (d in doors) Thread { runCatching { while (true) { val s = d.accept(); if (knocking.incrementAndGet() > 4) { knocking.decrementAndGet(); s.close() } else Thread { serve(s) }.start() } } }.apply { isDaemon = true }.start() }
+
+        private fun read(i: InputStream, most: Int): String? {
+            val b = ByteArrayOutputStream()
+            while (true) {
+                val c = i.read()
+                if (c < 0 || b.size() > most) return null
+                if (c == 10) return b.toString("US-ASCII")
+                b.write(c)
+            }
+        }
+
+        private fun serve(s: Socket) {
+            var known = false
+            try {
+                s.tcpNoDelay = true
+                s.soTimeout = 4000
+                val i = s.getInputStream().buffered()
+                while (true) {
+                    val (n, new) = near(store, l, read(i, if (known) 8_000_000 else 8_000) ?: break) ?: if (known) continue else break
+                    if (!known) {
+                        if (!new) break                 // somebody recorded it
+                        known = true
+                        knocking.decrementAndGet()
+                        s.soTimeout = 0
+                        line?.close()
+                        line = s
+                        Diary.add("the laptop is in the same Wi-Fi")
+                    }
+                    write(s, "+" + b64(seal(l.upKey, "got", "$n".toByteArray())))
+                }
+            } catch (e: Exception) { } finally {
+                if (!known) knocking.decrementAndGet()
+                if (line === s) line = null
+                runCatching { s.close() }
+            }
+        }
+
+        @Synchronized private fun write(s: Socket, text: String) = s.getOutputStream().run { write((text + "\n").toByteArray()); flush() }
+
+        /** False if there is no such line, or it broke. */
+        fun give(text: String): Boolean {
+            val s = line ?: return false
+            return try { write(s, text); true } catch (e: IOException) { drop(); false }
+        }
+
+        fun drop() { line?.let { s -> line = null; Thread { runCatching { s.close() } }.start() } }
+        fun close() { drop(); for (d in doors) runCatching { d.close() } }
     }
 
     // ---- linking ----
@@ -149,6 +227,7 @@ object Far {
             if (end?.optBoolean("ok") != true) throw Problem("It was not confirmed on the laptop.")
             val l = lines(shared, salt, end.optString("name").ifEmpty { "Laptop" }, relay)
             store.farCount = "0"; store.farSeen = "0"; store.farSince = ""
+            synchronized(seen) { seen.clear(); before = 0 }
             store.far = JSONObject().put("name", l.name).put("relay", relay).put("up", l.up).put("upKey", b64(l.upKey)).put("down", l.down).put("downKey", b64(l.downKey)).toString()
             Diary.add("linked with a laptop")
             return l
@@ -161,7 +240,7 @@ object Far {
         val l = link(store) ?: return
         val last = envelope(store, l, "bye", null).second
         store.far = ""
-        synchronized(this) { reader?.close(); reader = null }
+        synchronized(this) { reader?.close(); reader = null; door?.close(); door = null }
         talk.clear()
         picture = null
         Thread { runCatching { leave(l.relay, l.up, last, false) } }.start()
@@ -170,7 +249,10 @@ object Far {
     // ---- messages ----
     private val boxes = ConcurrentHashMap<Int, LinkedBlockingQueue<JSONObject>>()      // who waits for the answer to which message
     private var reader: Reader? = null
+    @Volatile private var door: Door? = null
     private var users = 0
+    private val seen = HashSet<Int>()                   // the numbers of the laptop's messages since this app was started, and the last one before that
+    private var before = -1
 
     @Synchronized private fun envelope(store: Store, l: Link, what: String, more: JSONObject?): Pair<Int, String> {
         val n = (store.farCount.toIntOrNull() ?: 0) + 1
@@ -180,6 +262,19 @@ object Far {
         return n to b64(seal(l.upKey, "up", d.toString().toByteArray()))
     }
 
+    private fun picture(l: Link, data: ByteArray): JSONObject {
+        val open = ByteBuffer.wrap(unseal(l.downKey, "picture", data))
+        val head = ByteArray(open.int).also { open.get(it) }
+        return JSONObject(String(head)).put("jpg", ByteArray(open.remaining()).also { open.get(it) })
+    }
+
+    /** A message on the straight line: its number, and whether it is new. Null if it is not from the laptop. */
+    private fun near(store: Store, l: Link, text: String): Pair<Int, Boolean>? {
+        val d = try { if (text.startsWith("P")) picture(l, unb64(text.substring(1))) else JSONObject(String(unseal(l.downKey, "down", unb64(text)))) } catch (e: Exception) { return null }
+        return d.optInt("m") to take(store, d, null)
+    }
+
+    /** A message from the relay. */
     private fun got(store: Store, l: Link, m: JSONObject) {
         val d = try {
             val file = m.optJSONObject("attachment")
@@ -188,19 +283,26 @@ object Far {
                 val from = file.getString("url")
                 if (!from.startsWith(l.relay + "/") || file.optLong("size") > 5_000_000) return
                 val data = open(from).run { try { readTimeout = 30_000; inputStream.use { it.readBytes() } } finally { disconnect() } }
-                val open = ByteBuffer.wrap(unseal(l.downKey, "picture", data))
-                val head = ByteArray(open.int).also { open.get(it) }
-                JSONObject(String(head)).put("jpg", ByteArray(open.remaining()).also { open.get(it) })
+                picture(l, data)
             }
         } catch (e: Exception) { return }               // not from the laptop, or broken
+        take(store, d, m.getString("id"))
+    }
+
+    /** False if it was here before. On two ways at once, a message may overtake another one. */
+    private fun take(store: Store, d: JSONObject, id: String?): Boolean {
         val count = d.optInt("m")
-        if (count <= (store.farSeen.toIntOrNull() ?: 0)) return
-        store.farSeen = "$count"
-        store.farSince = m.getString("id")
-        if (d.optBoolean("bye")) { store.far = ""; for (b in boxes.values) b.put(d); return }
+        synchronized(seen) {
+            if (before < 0) before = store.farSeen.toIntOrNull() ?: 0
+            if (count <= before || !seen.add(count)) return false
+            if (count > (store.farSeen.toIntOrNull() ?: 0)) store.farSeen = "$count"
+            if (id != null) store.farSince = id
+        }
+        if (d.optBoolean("bye")) { store.far = ""; for (b in boxes.values) b.put(d); return true }
         val box = boxes[d.optInt("of", d.optInt("re", -1))]
         if (box != null) box.put(d)
         else if (d.optBoolean("done")) say(false, d.optString("say"))       // came while this app was closed
+        return true
     }
 
     private var idle = 0L
@@ -209,34 +311,45 @@ object Far {
     private fun rest() {
         Thread {
             SystemClock.sleep(STAYS + 200)
-            synchronized(this) { if (users == 0 && SystemClock.uptimeMillis() - idle >= STAYS) { reader?.close(); reader = null } }
+            synchronized(this) { if (users == 0 && changed == null && SystemClock.uptimeMillis() - idle >= STAYS) { reader?.close(); reader = null; door?.close(); door = null } }
         }.apply { isDaemon = true }.start()
     }
 
+    /** The page "My laptop" is not seen any more. */
+    fun hide() { if (changed != null) { changed = null; synchronized(this) { idle = SystemClock.uptimeMillis() }; rest() } }
+
     /** Open the line while the user is still speaking. Nothing is sent. */
     fun warm(store: Store) { runCatching { connected(store) { } } }
+
+    /** Where the laptop can reach this phone directly, as long as it has not done so. */
+    private fun JSONObject.where() = apply { door?.let { if (it.line == null && it.at.isNotEmpty()) put("at", org.json.JSONArray(it.at)) } }
 
     /** With an open line to the laptop, which several may use at once. */
     private fun <T> connected(store: Store, act: (Link) -> T): T {
         val l = link(store) ?: throw Problem("No laptop is linked. Open the app and tap My laptop.")
         val r = synchronized(this) {
             users++
+            val here = home(store)
+            if (door?.line == null && door?.addresses != here) { door?.close(); door = Door(store, l, here) }      // it is new, or the phone is in another Wi-Fi now
             reader ?: Reader(l.relay, l.down, store.farSince.ifEmpty { "1m" }) { got(store, l, it) }.also { reader = it; it.start() }
         }
         try {
-            if (!r.there.await(15, TimeUnit.SECONDS)) throw Problem("This phone does not reach the relay. Is it on the internet?")
+            if (door?.line == null && !r.there.await(15, TimeUnit.SECONDS)) throw Problem("This phone does not reach the relay. Is it on the internet?")
             return act(l)
         } finally { synchronized(this) { users--; idle = SystemClock.uptimeMillis() }; rest() }
     }
 
     /** Sends it until the laptop says that it has it. Its box then gets everything that belongs to it. */
     private fun send(store: Store, l: Link, what: String, more: JSONObject? = null): Pair<Int, LinkedBlockingQueue<JSONObject>> {
-        val (n, text) = envelope(store, l, what, more)
+        val (n, text) = envelope(store, l, what, (more ?: JSONObject()).where())
         val box = LinkedBlockingQueue<JSONObject>()
         boxes[n] = box
-        repeat(3) {
-            leave(l.relay, l.up, text, false)
-            val d = box.poll(6, TimeUnit.SECONDS) ?: return@repeat
+        var straight = true
+        repeat(4) {
+            straight = straight && door?.give(text) == true
+            if (!straight) leave(l.relay, l.up, text, false)
+            val d = box.poll(if (straight) 1500 else 6000, TimeUnit.MILLISECONDS)
+            if (d == null) { if (straight) door?.drop(); straight = false; return@repeat }
             if (d.has("late")) { boxes.remove(n); throw Problem("The laptop says that this took too long on the way. Are the clocks of phone and laptop right?") }
             if (d.optBoolean("bye")) { boxes.remove(n); throw Problem("The laptop has ended the link.") }
             if (!d.has("re")) box.put(d) else if (what == "hello") box.put(d)
@@ -246,14 +359,87 @@ object Far {
         throw Problem(SILENT)
     }
 
+    // ---- while the user is still speaking ----
+    /** A command while it is being spoken. The laptop hears the words as they come: it gets ready at the first one, opens what is clear, and lets its AI think.
+     *  What matters waits there for the last word, which comes with run(). Through the relay only a few of them are sent, because it counts. */
+    private class Live(val store: Store, val step: (String) -> Unit) {
+        val box = LinkedBlockingQueue<JSONObject>()
+        @Volatile var n = 0
+        @Volatile private var over = false
+        @Volatile private var sent = false
+        private val lock = Object()
+        private var words = ""
+        private var at = 0L
+        private val began = SystemClock.uptimeMillis()
+
+        init { Thread { try { connected(store) { work(it) } } catch (e: Exception) { } }.apply { isDaemon = true }.start() }
+
+        fun hear(now: String) = synchronized(lock) { if (now != words) { words = now; at = SystemClock.uptimeMillis(); lock.notifyAll() } }
+        fun end() = synchronized(lock) { over = true; lock.notifyAll() }
+
+        private fun post(l: Link, text: String) { if (door?.give(text) != true) leave(l.relay, l.up, text, false) }
+
+        private fun work(l: Link) {
+            val (id, text) = envelope(store, l, "ears", JSONObject().where())
+            boxes[id] = box
+            n = id
+            post(l, text)
+            var told = ""
+            var paused = ""
+            var pauses = 0
+            var first = false
+            while (true) {
+                val now: String
+                val still: Boolean
+                synchronized(lock) {
+                    if (!over) lock.wait(if (words == told && words == paused) 200 else 40)
+                    if (over) return
+                    now = words
+                    still = SystemClock.uptimeMillis() - at >= STILL
+                }
+                if (SystemClock.uptimeMillis() - maxOf(at, began) > 20_000) { if (live === this) live = null; return cancel() }        // nobody listens any more
+                box.removeAll { d -> d.has("step").also { if (it) step(d.getString("step")) } }
+                if (now.isEmpty()) continue
+                val straight = door?.line != null
+                val pause = still && now != paused && !Speech.GOES_ON.matches(now) && (straight || pauses < 3)
+                if (!pause && (now == told || !straight && (first || !BEGUN.containsMatchIn(now)))) continue
+                if (pause) { paused = now; pauses++ } else first = true
+                told = now
+                sent = true
+                post(l, envelope(store, l, "hear", JSONObject().put("id", id).put("text", now.take(1500)).put("still", pause)).second)
+            }
+        }
+
+        /** The user thought better of it, or nothing was understood in the end. */
+        fun cancel() {
+            end()
+            boxes.remove(n)
+            if (sent) Thread { runCatching { connected(store) { l -> post(l, envelope(store, l, "quiet", JSONObject().put("id", n)).second) } } }.start()
+        }
+    }
+
+    private const val STILL = 330L                      // so long without a new word, and the sentence may be over: the laptop begins
+    private val BEGUN = Regex("^(?:please )?(?:open|start|launch) .+ (?:and|then|aur|phir)\\b", RegexOption.IGNORE_CASE)       // what to open is clear, and more follows
+    @Volatile private var live: Live? = null
+    val hearing get() = live != null
+
+    /** The user begins to speak a command for the laptop. step: gets what the laptop does meanwhile. */
+    fun listen(store: Store, step: (String) -> Unit) { live?.cancel(); live = if (doing.isEmpty() && store.far.isNotEmpty()) Live(store, step) else null }
+    fun hear(words: String) { live?.hear(words.trim()) }
+    fun unheard() { live?.cancel(); live = null }
+
     @Volatile private var stopAt = 0L
 
     /** Give the laptop a command and wait until it is done. Returns what it says. Not on the main thread. */
     fun run(store: Store, command: String, watch: Agent.Watcher): String = connected(store) { l ->
         stopAt = 0
-        watch.step("Calling your laptop")
-        val (n, box) = send(store, l, "say", JSONObject().put("text", command.take(1500)))
-        watch.step("Your laptop is on it")
+        val begun = live?.also { live = null; it.end() }?.takeIf { it.n > 0 }
+        if (begun == null) watch.step("Calling your laptop")
+        val (own, first) = send(store, l, "say", JSONObject().put("text", command.take(1500)).apply { if (begun != null) put("id", begun.n) })
+        if (begun != null) { boxes[own] = begun.box; first.drainTo(begun.box) }      // a laptop with an older version answers to this number
+        val n = begun?.n ?: own
+        val box = begun?.box ?: first
+        if (box.none { it.has("step") }) watch.step("Your laptop is on it")
         var heard = SystemClock.uptimeMillis()
         try {
             while (true) {
@@ -282,7 +468,7 @@ object Far {
                 }
             }
             @Suppress("UNREACHABLE_CODE") ""
-        } finally { boxes.remove(n) }
+        } finally { boxes.remove(n); boxes.remove(own) }
     }
 
     fun stop() { if (stopAt == 0L) stopAt = -1 }
@@ -300,7 +486,12 @@ object Far {
     fun hello(store: Store): String = connected(store) { l ->
         val (n, box) = send(store, l, "hello")
         boxes.remove(n)
-        when (box.poll()?.optString("state")) { "working" -> "It is on, and busy."; else -> "It is on." }
+        val d = box.poll()
+        when {
+            d?.optString("state") == "working" -> "It is on, and busy."
+            d?.optBoolean("hears") == false -> "It is on. To let it begin while you speak, run the install line on the laptop once more."      // an older version
+            else -> "It is on."
+        }
     }
 
     private val PLACE = "(?:my|the) (?:laptop|computer|pc)"
@@ -309,8 +500,9 @@ object Far {
     private val WITHIN = Regex("\\b(?:on|from) my (?:laptop|computer|pc)\\b", RegexOption.IGNORE_CASE)
 
     /** "On my laptop, open YouTube": what the laptop should do, or null if this is for the phone. */
-    fun meant(store: Store, command: String): String? {
-        if (store.far.isEmpty()) return null
+    fun meant(store: Store, command: String): String? = if (store.far.isEmpty()) null else meant(command)
+
+    fun meant(command: String): String? {
         val c = command.trim()
         return (FIRST.matchEntire(c) ?: LAST.matchEntire(c))?.groupValues?.get(1)?.trim() ?: c.takeIf { WITHIN.containsMatchIn(it) }
     }
@@ -318,6 +510,7 @@ object Far {
     // ---- what the page "My laptop" shows. Lives longer than the page, so that nothing is lost when the phone is turned ----
     val talk = ArrayList<Pair<Boolean, String>>()       // true: the user
     var doing = ""
+    var saying = ""                                     // its answer, while it is still being written
     var question: String? = null
     var picture: android.graphics.Bitmap? = null
     var state = ""
@@ -338,6 +531,7 @@ object Far {
         doing = "Calling your laptop"
         val watch = object : Agent.Watcher {
             override fun step(text: String) { show { doing = text }; status.working(command, text, began) }
+            override fun part(text: String) { show { saying = text } }
             override fun ask(question: String): Boolean {
                 show { Far.question = question }
                 main.post { if (changed == null) status.question(question) }
@@ -347,8 +541,8 @@ object Far {
         Thread {
             val reply = try { run(store, command, watch) } catch (e: Problem) { e.message!! } catch (e: Exception) { Diary.add("far: ${e.javaClass.simpleName}"); "Something went wrong here." }
             store.add("On my laptop: $command", reply)
+            show { doing = ""; saying = "" }
             say(false, reply)
-            show { doing = "" }
             main.post { if (changed == null) status.done(command, reply) else status.clear() }
         }.start()
     }

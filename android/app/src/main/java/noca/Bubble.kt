@@ -49,7 +49,8 @@ class Wave(c: Context, private val color: Int) : View(c) {
 class Bubble(private val hands: Hands) : Agent.Watcher {
     private val windows = hands.getSystemService(WindowManager::class.java)
     private val store = Store(hands)
-    private val speech = Speech(hands).apply { apps = { hands.apps().map { it.label } }; whole = { said -> Instant.whole(said, hands.apps().map { it.label }) } }
+    private val speech = Speech(hands).apply { apps = { hands.apps().map { it.label } }; patient = { Far.hearing }
+        whole = { said -> if (Far.hearing) Instant.whole(Far.meant(said) ?: said, emptyList()) else Instant.whole(said, hands.apps().map { it.label }) } }
     private val status = Status(hands)
     private val d = hands.resources.displayMetrics.density
     private fun dp(n: Int) = (n * d).toInt()
@@ -181,6 +182,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         round++
         wave.live = false
         speech.stop()
+        Far.unheard()
         if (asking) answers.offer(false)
         card.visibility = View.GONE
         if (Agent.busy) Agent.stop() else status.clear()
@@ -192,7 +194,9 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         val mine = ++round
         // While the user speaks, the line to the AI or the laptop is opened. It is needed in a moment.
         Thread { store.brain?.takeIf { store.ready }?.let { Ai(it, store.key).warm() } }.start()
-        if (store.far.isNotEmpty()) Thread { Far.warm(store) }.start()
+        val far = store.far.isNotEmpty()
+        var there = ""                                  // what the laptop does already
+        if (far) Thread { Far.warm(store) }.start()
         if (!speech.canHear) {
             hands.startActivity(android.content.Intent(hands, MainActivity::class.java).putExtra("type", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return
@@ -202,8 +206,12 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
             wave.live = true
             if (head == "One moment") put("Listening")
             button.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-        }, { text.text = it }) { words, wrong ->
+        }, { said ->
+            text.text = said + there
+            if (far) Far.meant(said)?.let { if (!Far.hearing) Far.listen(store) { step -> hands.main.post { if (round == mine) { there = "\n$step"; if (Far.hearing) text.text = said + there } } }; Far.hear(it) }        // "on my laptop, ...": it hears them, too
+        }) { words, wrong ->
             wave.live = false
+            if (words == null || Far.meant(words) == null) Far.unheard()
             if (words != null) run(words, speech.others)
             else if (wrong == Speech.NOTHING && again > 0) hands.main.postDelayed({ if (round == mine) listen(again - 1) }, 300)
             else { put(wrong, stoppable = false); fade(1500 + 50L * wrong.length) }

@@ -4,7 +4,7 @@ from multiprocessing.connection import Listener
 import ctypes, ctypes.wintypes
 import numpy as np
 import sounddevice as sd
-import brain, core, ears, hands, instant, microphone, natural, qr, remote, skills, speaker, takeover, voiceid
+import brain, core, ears, hands, instant, microphone, natural, qr, remote, skills, speaker, takeover, usage, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
@@ -41,6 +41,29 @@ HALT = re.compile(r"^(?:(?:no|please|just|and|bro|man) )*(?:(?:stop|cancel|leave
 BUSY_WITH = re.compile(r"^(?:(?:hey|so|and|but|man|bro|please) )*(?:what (?:are|were) you doing|what(?:'s| is) (?:happening|going on|taking so long)|what happened|tell me what happened|how far are you"
                        r"|are you (?:stuck|working|doing it)|why (?:is it|are you) (?:taking so long|so slow|stuck))(?: now| man| bro| right now| exactly| there)*$")
 RENAME = re.compile(r"^(?:from now(?: on)? )?(?:change your name to|your (?:new )?name is(?: now)?|i will call you|i'll call you|rename yourself to)\s+(.+)$")
+
+
+# Done without the AI, but only when the whole of it was said: "volume to 4" may become "volume to 40".
+WHOLE = re.compile(r"(?:(?:please|can you|could you|now|hey|ok|okay|bro|bhai|just) )*(?:(?:set |turn |put |make |increase |decrease |lower )?(?:up |down )?(?:the |my )?(?:volume|sound)|louder|quieter|make it (?:louder|quieter)|mute|unmute|pause|resume|stop|cancel"
+                   r"|next|skip|play the next|(?:set |start )?(?:a |the )?timer|(?:how much |what is |what's |check )?(?:my |the )?battery|what(?: is|'s)? (?:the |today's )?(?:time|day|date)|\d|(?:what is|what's|how much is|calculate|work out) \d"
+                   r"|scroll|click|press|tap|type|minimi|maximi|restore|switch|close|new tab|go back|again|once more|(?:take|make) (?:a )?screenshot|show (?:me )?(?:my |the )?(?:phone|screen|desktop)|find my phone|ring|check|are you|lock|good (?:morning|night)|(?:run|do) (?:a )?self ?check|(?:make|save|create|write) (?:me )?(?:a |the )?(?:problem |error |bug )?report)\b")
+
+
+class Live:
+    """A command while the user is still speaking it, into the phone. What it is so far, and whether that is all."""
+    def __init__(self, text):
+        self.text, self.over, self.redo, self.news = text, False, False, threading.Condition()
+
+    def tell(self, text, over):
+        with self.news:
+            self.text, self.over = text, over
+            self.news.notify_all()
+
+    def rest(self, text, given_up):
+        """Wait until there is more than this text, or it is all."""
+        with self.news:
+            while not self.over and skills.plain(self.text) == skills.plain(text) and not given_up():
+                self.news.wait(0.2)
 
 
 def words(text):
@@ -773,12 +796,126 @@ class App:
                 self.line = r["text"]
                 self.voice.say(r["text"] if r["text"].startswith("Your timer") else f"Reminder: {r['text']}")
 
-    def start(self, command):
-        self.command = command
+    def start(self, command, live=None):
+        """live: the user is still speaking it."""
+        self.command, self.live = command, live
         self.taken, self.first_action, self.quiet_id = False, (self.agent.actions() + 1) // 2 * 2, time.time()
         self.state, self.line, self.halt = WORKING, "You: " + command, False
         self.quiet_since, self.patience, self.progress, self.doing = time.time(), 20, "", ""
         threading.Thread(target=self.work, args=(command,), daemon=True).start()
+
+    # ---- a command that is still being spoken into the phone ----
+    live, opened, cooling = None, "", 0
+
+    def start_early(self, text):
+        self.start(text, Live(text))
+
+    def prepare(self):
+        """The user begins to speak: what takes seconds starts now, and not after the last word."""
+        self.opened = ""
+        threading.Thread(target=self.agent.warm, daemon=True).start()
+        threading.Thread(target=self.ready_hands, daemon=True).start()
+        self.cool_later(60)
+
+    def ready_hands(self):
+        try:
+            self.ensure_controller()
+        except (Exception, SystemExit) as e:
+            log("ERROR", f"controller: {e}")
+
+    def cool_later(self, seconds):
+        """Asleep, the AI's session is closed, but not at once: after a command from the phone, often another one follows."""
+        self.cooling = mine = time.time() + seconds
+
+        def cool():
+            time.sleep(seconds)
+            if self.cooling == mine and self.state == ASLEEP:
+                self.agent.cool()
+        threading.Thread(target=cool, daemon=True).start()
+
+    def ahead_of(self, text):
+        """Before the last word: in "open Chrome and ...", Chrome can be opened already."""
+        first = hands.early(split_name(text, self.cfg["name"])[1])
+        if first and first != self.opened and self.state != WORKING:
+            self.opened = first
+            threading.Thread(target=self.open_early, args=(first,), daemon=True).start()
+
+    def open_early(self, first):
+        with self.opening:
+            hands.speaking[0] = True
+            try:
+                hands.quick_open(first)
+            except Exception as e:      # then it is done with the rest
+                log("ERROR", f"while it was spoken: {type(e).__name__} {e}")
+            finally:
+                hands.speaking[0] = False
+
+    opening = threading.Lock()
+
+    def go_on(self, text, over):
+        """More words of the command that has begun, or, with over, all of them."""
+        live = self.live
+        if not live or live.over:
+            return
+        self.command, self.line, self.quiet_since = text, "You: " + text, time.time()
+        spoken = split_name(text, self.cfg["name"])[1]
+        if over and self.agent.busy and self.special(spoken):       # it has become something that is not for the AI
+            live.redo = True
+            live.tell(text, True)
+            return self.agent.stop()
+        live.tell(text, over)
+        self.agent.more(text, over)
+
+    def special(self, spoken):
+        """Needs its last word before anything is done, and then no AI."""
+        said = skills.plain(spoken)
+        return bool(WHOLE.match(said) and len(said.split()) < 9 or said in skills.shortcuts() or said in skills.routines() or UNLINK.fullmatch(said) or usage.LAST.fullmatch(said) or usage.NOW.fullmatch(said))
+
+    def begin(self, live):
+        """Work on a command while the user is still speaking it. Only what harms nobody is done before the last word: opening an app or a page, and thinking.
+        Returns what to say, or None if it is to be done in the usual way, now that all of it is known."""
+        while not self.halt:
+            text = live.text
+            spoken = split_name(text, self.cfg["name"])[1]
+            if live.over:
+                return None
+            if self.special(spoken):
+                live.rest(text, lambda: self.halt)
+                continue
+            began = time.time()
+            with self.opening:
+                hands.speaking[0] = True
+                try:
+                    said = hands.quick_open(spoken) or hands.quick_search(spoken)
+                    first = None if said else hands.ahead(spoken)
+                except Exception as e:
+                    said = first = log("ERROR", f"while it was spoken: {type(e).__name__} {e}")
+                finally:
+                    hands.speaking[0] = False
+            if said:
+                self.line = said
+                self.remote.step(said)
+                live.rest(text, lambda: self.halt)
+                if live.over and skills.plain(live.text) == skills.plain(text):
+                    log("YOU", live.text)
+                    log("AGENT", said + "  (without the AI, while it was spoken)")
+                    log("TIME", f"{time.time() - began:.1f}s\n")
+                    self.agent.told.append(f"{live.text} -> {said}")
+                    self.agent.meter.without_claude()
+                    return said
+                self.agent.told.append(f"{said} It was opened for the first words of this command.")
+                continue
+            if first:
+                self.agent.told.append(first)
+                self.remote.step(first.split(". ")[0] + ".")
+            with live.news:             # nothing may change between looking and asking
+                same, held = skills.plain(live.text) == skills.plain(text), not live.over
+                if same and held:
+                    self.agent.hold(text)
+            if same:
+                reply = self.agent.run(text, held=True) if held else self.agent.run(live.text)
+                return None if live.redo and not self.halt else reply
+        return "Stopped."
 
     def trouble(self):
         """Claude dropped out in the middle of a task, and a new session goes on with it."""
@@ -870,8 +1007,12 @@ class App:
             log("ERROR", f"speakers: {e}")
             time.sleep(1)
 
-    def sleep(self, quiet=False):
-        threading.Thread(target=self.agent.cool, daemon=True).start()
+    def sleep(self, quiet=False, keep=0):
+        """keep: so many seconds the AI stays ready."""
+        if keep:
+            self.cool_later(keep)
+        else:
+            threading.Thread(target=self.agent.cool, daemon=True).start()
         self.lesson = None
         self.state, self.line = ASLEEP, f'Say "{self.cfg["name"]}, {WAKE}" to wake me'
         log("APP", "went to sleep" + (" by itself" if quiet else ""))
@@ -899,6 +1040,16 @@ class App:
     def carry_out(self, command):
         """Do it, say what came of it, and return that."""
         self.wordless = False           # the action itself is the answer
+        self.agent.told_user, live = "", self.live
+        if live:
+            try:
+                reply = self.begin(live)
+            except (Exception, SystemExit) as e:
+                log("ERROR", str(e))
+                reply = "Something went wrong. I saved the details in the log."
+            command = live.text
+            if reply:
+                return self.tell_reply(command, reply)
         said = skills.plain(split_name(command, self.cfg["name"])[1])
         mine, saved = skills.shortcuts().get(said), skills.routines().get(said)
         if mine:
@@ -921,6 +1072,9 @@ class App:
         except (Exception, SystemExit) as e:
             log("ERROR", str(e))
             reply = "Something went wrong. I saved the details in the log."
+        return self.tell_reply(command, reply)
+
+    def tell_reply(self, command, reply):
         self.answer(False)
         if reply == "Stopped." and self.taken:
             reply = "You have the mouse. Say carry on when I should continue."
