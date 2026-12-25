@@ -1,48 +1,11 @@
 {
-const $ = s => document.querySelector(s), body = document.body, lap = $('#lap'), pho = $('#pho');
-const REPO = 'https://github.com/rishu-tgbmrk11-boop/noca-voice';
-const LINE = 'irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], body = document.body, lap = $('#lap'), pho = $('#pho');
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches, android = /Android/i.test(navigator.userAgent), onPhone = android || /iPhone|iPad/i.test(navigator.userAgent);
-const APK = REPO + '/releases/download/phone-v0.7/noca-voice.apk';       // phone.json knows the newest one, see below
-
-const COPY = `<div class="line"><code id="line">${LINE}</code><button id="copy">Copy</button></div>`;
-const MODES = {
-  laptop: { title: 'Say it, and your laptop does it.', offer: onPhone
-    ? `<p>This version is for a Windows 11 laptop, so open this page there to install it.</p><button class="btn" id="share">Send the link to my laptop</button>`
-    : `${COPY}<ol><li>Open <kbd>PowerShell</kbd> from the Start menu.</li><li>Paste the line and press <kbd>Enter</kbd>. It shows what it will do and asks first.</li><li>When it is ready, say "Jarvis, wake up".</li></ol>` },
-  both: { title: 'Tell your laptop, and your phone does it.', offer: onPhone
-    ? `<p>Here your laptop does the work, so open this page there to install it. Then it shows a code, and this phone scans it.</p><button class="btn" id="share">Send the link to my laptop</button>`
-    : `${COPY}<ol><li>Run this line in <kbd>PowerShell</kbd>, also if you have the laptop version already: it updates it.</li><li>Say "Jarvis, wake up", then "connect my phone".</li><li>On the phone, open Developer options, Wireless debugging, "Pair device with QR code", and scan the code on the laptop.</li></ol><p class="note">For Android 11 or newer. Older phones need a cable. <a href="${REPO}#your-android-phone-too">All steps</a></p>` },
-  phone: { title: 'Say it, and your phone does it.', offer: android
-    ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Open the file and allow the install.</li><li>Choose an AI and paste its key. A free one is enough to start.</li><li>Switch noca-voice on, as the app shows you. Then tap its button and speak.</li></ol><p class="note">Version <span data-version>0.7</span>, for Android 9 or newer. <a href="#blocked">Is the install blocked?</a></p>`
-    : onPhone ? `<p>This app needs an Android phone. Apple does not let one app use other apps.</p>`
-    : `<div class="scan"><img src="qr.svg" alt="QR code that opens this page on a phone" width="164" height="164"><div><p><b>Point your Android phone's camera here.</b> This page opens on the phone, and you install the app there.</p><p class="note">Version <span data-version>0.7</span>, for Android 9 or newer. <a data-apk href="${APK}">Or get the file here</a>.</p></div></div>` },
-  remote: { title: 'Say it to your phone, and your laptop does it.', offer: onPhone
-    ? android
-      ? `<a class="btn" data-apk href="${APK}">Download for Android</a><ol><li>Install the app. For this alone, it needs no AI key.</li><li>On your Windows laptop, open this page and install the laptop version.</li><li>There, say "Jarvis, let my phone control this laptop", and point the camera of this phone at the code.</li></ol><p class="note">Version <span data-version>0.7</span>. <a href="#blocked">Is the install blocked?</a></p>`
-      : `<p>This needs an Android phone and a Windows 11 laptop.</p>`
-    : `${COPY}<ol><li>Run this line in <kbd>PowerShell</kbd>, also if you have the laptop version already: it updates it.</li><li>Get the <a href="#phone" data-go="phone">Android app</a> on your phone, version 0.7 or newer.</li><li>Say "Jarvis, let my phone control this laptop", point the camera of the phone at the code, and compare the six digits.</li></ol><p class="note">Then open My laptop in the app. <a href="${REPO}#this-laptop-from-your-phone">All steps</a></p>` },
-};
-const SAY = [
-  ['"Answer Meera\'s mail: Friday works"', 'Writes the reply, reads it to you, and sends it after your yes.'],
-  ['"Find today\'s top 5 AI news and save it on my desktop"', 'Searches the web and writes the file, without opening a window.'],
-  ['"While I work, fill in this form"', 'Does it behind your own window. Your mouse and keyboard stay yours.'],
-  ['"Make it blue instead"', 'Changes the task it is doing, without starting over.'],
-  ['"Save this as morning music"', 'From then on, "morning music" does the same steps at once, without the AI.'],
-  ['"Where do I change the font? Show me"', 'Puts a box around it and explains. The click is yours.'],
-  ['"Never look at my WhatsApp"', 'Paints that app black in every picture the AI gets.'],
-  ['"Remind me at 5 to call Dad"', 'Says it at five, as long as the laptop is on.'],
-  ['"Any messages on my phone?"', 'Tells you what came in. Login codes and money apps are left out.'],
-  ['"Show my phone"', 'Opens your phone live in a window, for your mouse and keyboard.'],
-  ['"On my laptop, pause the music"', 'Said to your phone, in any app. The laptop at home does it.'],
-  ['"Is my download finished?"', 'Asked from the bus. The laptop looks, and the phone shows the answer.'],
-];
-$('#list').innerHTML = SAY.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
 
 const PTR = '<svg class="ptr" viewBox="0 0 24 24"><path d="M4 2l15 11-7 1.2L8.6 21z"/></svg>', DOT = '<div class="dot"></div>';
 const desk = (more = '') => `<div class="icon dir" style="top:4%">Biology</div><div class="icon dir" style="top:24%">Photos</div>${more}<div class="bar"><i></i><i></i><i></i><i></i></div>${PTR}`;
 const top_ = '<div class="st"><span>4:05</span><span>82%</span></div>', home = () => `${top_}<div class="home">${'<i></i>'.repeat(10)}<i class="aim"></i><i></i></div>${DOT}`;
-let run = 0, playing = 0;
+let run = 0;
 const wait = (ms, me) => new Promise((ok, no) => setTimeout(() => me === run ? ok() : no('old'), still ? 0 : ms));
 const add = (s, html) => { s.insertAdjacentHTML('beforeend', html); return s.lastElementChild; };
 const at = async (s, el, me) => {
@@ -109,38 +72,58 @@ async function chat(ask, me) {
   t.textContent = ''; a.querySelector('.msg').insertAdjacentHTML('afterend', '<p class="msg me">I\'ll be late today</p>'); if (ask === lap) speak(lap, 'Sent to Dad.');
 }
 
-async function play(n) {
-  const me = ++run, mode = body.dataset.mode, list = SCENES[mode], [say, act] = list[n]; playing = n;
-  document.querySelectorAll('#tries button').forEach((b, i) => b.setAttribute('aria-pressed', i === n));
+
+// The first screen tells the four stories, one after the other. Whoever taps one stays with it.
+const WAYS = [['laptop', 'Laptop'], ['both', 'Phone, from the laptop'], ['phone', 'Phone on its own'], ['remote', 'Laptop, from the phone']];
+let turn = 0, chosen = null, seen = true;
+const next = [0, 0, 0, 0];
+async function play(w) {
+  const me = ++run, [mode] = WAYS[w], list = SCENES[mode], [say, act] = list[next[w]++ % list.length], said = $('#said'), hero = $('.hero');
+  turn = w; body.dataset.mode = mode;
+  $$('#tries button').forEach((b, i) => b.setAttribute('aria-pressed', i === w));
+  const hearing = on => { said.classList.toggle('hearing', on); hero.classList.toggle('talk', on); };
   try {
-    lap.innerHTML = desk(); pho.innerHTML = home(); $('#said').classList.add('hearing'); words('');
-    await type($('#words'), 'Jarvis, ' + (/^(On|Text|Work|Save|Switch|Answer|Is|Send)/.test(say) ? say[0].toLowerCase() + say.slice(1) : say), me, 32);
-    await wait(350, me); $('#said').classList.remove('hearing'); await act(me); await wait(3600, me); if (!still && !document.hidden) play((n + 1) % list.length);
+    lap.innerHTML = desk(); pho.innerHTML = home(); hearing(true); words('');
+    await type($('#words'), 'Jarvis, ' + (/^(On|Text|Work|Save|Switch|Answer|Is|Send)/.test(say) ? say[0].toLowerCase() + say.slice(1) : say), me, 34);
+    await wait(450, me); hearing(false); await act(me); await wait(3400, me);
+    if (!still && seen && !document.hidden) play(chosen ?? (w + 1) % WAYS.length);
   } catch (e) { if (e !== 'old') throw e; }
 }
-let app;
-const newest = () => { if (app) { document.querySelectorAll('[data-apk]').forEach(a => a.href = app.url); document.querySelectorAll('[data-version]').forEach(v => v.textContent = app.name); } };
-fetch('phone.json').then(r => r.json()).then(j => { if (j.url.startsWith(REPO + '/releases/download/')) { app = j; newest(); } }).catch(() => {});
-function show(mode, focus) {
-  body.dataset.mode = mode; $('#title').textContent = MODES[mode].title; $('#offer').innerHTML = MODES[mode].offer; $('#offer').setAttribute('aria-labelledby', 't-' + mode); newest();
-  document.querySelectorAll('.pick button').forEach(b => { const on = b.dataset.to === mode; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
-  $('#tries').innerHTML = SCENES[mode].map(([s]) => `<button aria-pressed="false">${s}</button>`).join('');
-  play(0);
-}
-$('.pick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.to); });
-$('.pick').addEventListener('keydown', e => { const k = Object.keys(MODES), i = k.indexOf(body.dataset.mode), d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); show(k[(i + d + k.length) % k.length], true); } });
-$('#tries').addEventListener('click', e => { const b = e.target.closest('button'); if (b) play([...b.parentNode.children].indexOf(b)); });
-document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) show(a.dataset.go); if (e.target.closest('[href="#blocked"]')) $('#blocked').open = true; });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) play(playing); });
-$('#offer').addEventListener('click', async e => {
-  const b = e.target;
-  if (b.id === 'copy') { try { await navigator.clipboard.writeText(LINE); b.textContent = 'Copied'; } catch { getSelection().selectAllChildren($('#line')); b.textContent = 'Press Ctrl+C'; } setTimeout(() => { if (b.isConnected) b.textContent = 'Copy'; }, 2500); }
-  if (b.id === 'share') { try { await navigator.share({ title: 'noca-voice', url: location.href.split('#')[0] }); } catch (x) { if (x.name !== 'AbortError') { await navigator.clipboard?.writeText(location.href.split('#')[0]); b.textContent = 'Link copied'; } } }
+$('#tries').innerHTML = WAYS.map(([, name]) => `<button aria-pressed="false">${name}</button>`).join('');
+$('#tries').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { chosen = [...b.parentNode.children].indexOf(b); play(chosen); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && seen) play(turn); });
+new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was) play(turn); else if (!seen) run++; }).observe($('.stage'));
+play(android ? 2 : 0);
+
+// The right thing first for the device in front of it
+if (android) for (const c of $$('.cta')) c.innerHTML = '<a class="btn" href="#phone">Get it for Android</a><a class="btn line2" href="#laptop">And for Windows</a>';
+if (onPhone) $$('#laptop .setup .know').forEach(k => k.insertAdjacentHTML('beforebegin', '<button class="btn" id="share">Send this page to my laptop</button>'));
+else $('#apk').innerHTML = `<span class="scan"><img src="qr.svg" alt="QR code that opens this page on a phone" width="124" height="124"><span>Point the phone's camera here: this page opens there, with the download. ${$('#apk').innerHTML.replace('class="btn"', '').replace('Download for Android', 'Or get the file here')}</span></span>`;
+$('#share')?.addEventListener('click', async e => {
+  const url = location.href.split('#')[0] + '#laptop';
+  try { await navigator.share({ title: 'noca-voice', url }); } catch (x) { if (x.name !== 'AbortError') { await navigator.clipboard?.writeText(url); e.target.textContent = 'Link copied'; } }
 });
+
+// The newest version of the app stands in phone.json, which the app itself reads, too
+fetch('phone.json').then(r => r.json()).then(j => {
+  if (!j.url.startsWith('https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/')) return;
+  $$('[data-apk]').forEach(a => a.href = j.url); $$('[data-version]').forEach(v => v.textContent = j.name);
+}).catch(() => {});
+
+$$('.copy').forEach(b => b.addEventListener('click', async () => {
+  const code = b.previousElementSibling;
+  try { await navigator.clipboard.writeText(code.textContent); b.textContent = 'Copied'; } catch { getSelection().selectAllChildren(code); b.textContent = 'Press Ctrl+C'; }
+  setTimeout(() => b.textContent = 'Copy', 2500);
+}));
+const links = $('#links'), menu = $('#menu'), open = on => { links.classList.toggle('open', on); menu.setAttribute('aria-expanded', on); };
+menu.addEventListener('click', () => open(!links.classList.contains('open')));
+links.addEventListener('click', () => open(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && links.classList.contains('open')) { open(false); menu.focus(); } });
+// On a small screen the long parts are folded up. A link to one of them opens it
+if (matchMedia('(max-width:700px)').matches) $$('.fold').forEach(d => d.open = false);
+const unfold = () => { if (!/^#[\w-]+$/.test(location.hash)) return; const d = $(location.hash); if (d) (d.matches('details') ? d : d.querySelector('.fold') || d).open = true; };
+addEventListener('hashchange', unfold); unfold();
 const answer = (t, id) => { $('#after').textContent = t; $('#yes').classList.toggle('hit', id === 'yes'); $('#no').classList.toggle('hit', id === 'no'); };
 $('#yes').onclick = () => answer('Sent, once. The next mail needs a new yes.', 'yes');
 $('#no').onclick = () => answer('Not sent. It stays as a draft.', 'no');
-const want = { '#laptop': 'laptop', '#phone-from-laptop': 'both', '#phone': 'phone', '#laptop-from-phone': 'remote' }[location.hash];
-if (android) { const b = $('footer .btn'); b.dataset.go = 'phone'; b.textContent = 'Get the Android app'; }
-show(want || (android ? 'phone' : 'laptop'));
 }

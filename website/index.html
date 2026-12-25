@@ -1,95 +1,223 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>noca-voice: control your laptop and phone by voice</title>
-<meta name="description" content="Free and open source. Say what you need done, and your Windows laptop does it: it opens apps, types, clicks and asks before it sends anything. Also as an app for Android phones.">
-<meta property="og:title" content="noca-voice: say it, and your laptop does it">
-<meta property="og:description" content="A free, open-source voice agent that uses your Windows laptop for you. Also for Android phones.">
+<meta name="description" content="Free and open source. Say what you need in your own words, and your Windows laptop or Android phone does it: it opens apps, types, clicks, and asks before it sends anything.">
+<link rel="canonical" href="https://rishu-tgbmrk11-boop.github.io/noca-voice/">
+<meta property="og:title" content="noca-voice: say it, and it's done">
+<meta property="og:description" content="A free, open-source helper that uses your Windows laptop and your Android phone for you, by voice.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://rishu-tgbmrk11-boop.github.io/noca-voice/">
-<link rel="canonical" href="https://rishu-tgbmrk11-boop.github.io/noca-voice/">
-<meta name="theme-color" content="#ff6242">
 <meta property="og:image" content="https://rishu-tgbmrk11-boop.github.io/noca-voice/share.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="noca-voice: say it, and your laptop does it">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="noca-voice: say it, and it's done">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@500;700;800&family=Funnel+Sans:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="style.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"noca-voice","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 11, Android 9 or newer","description":"Free, open-source helper that uses a Windows laptop and an Android phone by voice.","url":"https://rishu-tgbmrk11-boop.github.io/noca-voice/","license":"https://opensource.org/license/mit","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 </head>
 <body data-mode="laptop">
-<a class="skip" href="#ways">Skip to the four versions</a>
+<a class="skip" href="#what">Skip to the explanation</a>
+
 <header class="hero" id="top">
   <nav aria-label="Main">
     <a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 13v6M10 8v16M16 3v26M22 9v14M28 13v6"/></svg>noca-voice</a>
-    <div class="links"><a href="#ways">Versions</a><a href="#say">What you can say</a><a href="#safe">Safety</a><a href="#questions">Questions</a></div>
-    <a class="git" href="https://github.com/rishu-tgbmrk11-boop/noca-voice">GitHub</a>
+    <div class="links" id="links"><a href="#how">How it works</a><a href="#ways">Four ways</a><a href="#say">What you can say</a><a href="#different">What is different</a><a href="#safe">Safety</a><a href="#questions">Questions</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice">GitHub</a></div>
+    <button class="menu" id="menu" aria-expanded="false" aria-controls="links">Menu</button>
+    <a class="btn small" href="#get">Get it free</a>
   </nav>
+  <div class="bigwave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <div class="stage">
     <div class="pitch">
-      <h1 id="title">Say it, and your laptop does it.</h1>
-      <div class="pick" role="tablist" aria-label="Choose a version">
-        <button role="tab" id="t-laptop" aria-controls="offer" aria-selected="true" data-to="laptop"><b>Laptop</b><span>Ready</span></button>
-        <button role="tab" id="t-both" aria-controls="offer" aria-selected="false" data-to="both" tabindex="-1"><b>Phone, from your laptop</b><span>Ready</span></button>
-        <button role="tab" id="t-phone" aria-controls="offer" aria-selected="false" data-to="phone" tabindex="-1"><b>Phone on its own</b><span>Ready</span></button>
-        <button role="tab" id="t-remote" aria-controls="offer" aria-selected="false" data-to="remote" tabindex="-1"><b>Laptop, from your phone</b><span>Ready</span></button>
-      </div>
-      <div id="offer" role="tabpanel" aria-labelledby="t-laptop" aria-live="polite"><div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex</code></div><ol><li>On your Windows laptop, open <kbd>PowerShell</kbd> from the Start menu.</li><li>Paste the line and press <kbd>Enter</kbd>. It shows what it will do and asks first.</li><li>When it is ready, say "Jarvis, wake up".</li></ol></div>
+      <h1>Say it, and it's done.</h1>
+      <p class="sub">noca-voice is a free helper for your Windows laptop and your Android phone. Tell it what you need, in your own words. It opens the apps, clicks and types for you, and asks before it sends anything.</p>
+      <div class="cta" id="cta"><a class="btn" href="#laptop">Get it for Windows</a><a class="btn line2" href="#phone">Get it for Android</a></div>
+      <p class="tiny">Free and open source. No account with us, and no ads.</p>
     </div>
     <div class="show">
-      <p class="said" id="said"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><q id="words"></q></p>
+      <p class="said" id="said"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span><q id="words">Jarvis, answer Meera's mail: Friday works</q></p>
       <div class="devices" aria-hidden="true">
-        <div class="laptop"><div class="lid"><div class="screen" id="lap"></div></div><div class="base"></div></div>
-        <div class="phone"><div class="screen" id="pho"></div></div>
+        <div class="laptop"><div class="lid"><div class="screen lap" id="lap"></div></div><div class="base"></div></div>
+        <div class="phone"><div class="screen pho" id="pho"></div></div>
       </div>
       <div class="tries" id="tries" role="group" aria-label="Play an example"></div>
-      <p class="tiny">These screens are drawn to show how it works. <a href="#video">The video is a real recording.</a></p>
     </div>
   </div>
 </header>
 
 <main>
-<section class="ways" id="ways" aria-label="The four versions">
-  <article class="w1">
-    <div><h2>Your Windows laptop</h2><p class="state">Ready to install</p>
-    <p>It lives next to the clock and sleeps until you say its name. Then it uses your mouse, keyboard and apps, or works in a browser of its own while you carry on.</p></div>
-    <ul><li>Windows 11 and a microphone</li><li>Your own Claude plan, or a free AI key</li><li>Free and open source</li></ul>
-    <a class="btn" href="#top" data-go="laptop">Install on Windows</a>
-  </article>
-  <article class="w2">
-    <div><h2>Your phone, from your laptop</h2><p class="state">Ready, part of the laptop version</p>
-    <p>The same assistant on your laptop also uses your Android phone, over your Wi-Fi or a cable. Just say "on my phone". Where you only want the result, it works on a second screen that nobody sees, so your phone stays free.</p></div>
-    <ul><li>The laptop version, and an Android phone</li><li>Android 11 or newer: scan a code once, no cable</li><li>Nothing is installed on the phone</li></ul>
-    <a class="btn" href="#top" data-go="both">Connect your phone</a>
-  </article>
-  <article class="w3">
-    <div><h2>Your phone on its own</h2><p class="state">Ready to install</p>
-    <p>An Android app that needs no laptop. Tell it what you want, and it opens the app, taps, types, and checks with you before anything is sent.</p></div>
-    <ul><li>Android 9 or newer</li><li>Your own AI key, and a free one is enough to start</li><li>New versions with one tap, inside the app</li></ul>
-    <a class="btn" href="#top" data-go="phone">Get the Android app</a>
-  </article>
-  <article class="w4">
-    <div><h2>Your laptop, from your phone</h2><p class="state">Ready, with both versions together</p>
-    <p>You are in another room or in another town, and the laptop is on your desk. Say it to your phone, and the laptop does it. What it wants to ask you, and what came out, shows up on the phone.</p></div>
-    <ul><li>The laptop version, and the Android app, which needs no AI key for this</li><li>Works from anywhere: both only need the internet</li><li>The laptop has to be on, awake and unlocked</li></ul>
-    <a class="btn" href="#top" data-go="remote">Link phone and laptop</a>
-  </article>
+<section class="band what" id="what">
+  <h2>What is noca-voice?</h2>
+  <div>
+    <p class="big2">Think of a patient helper who sits at your laptop. You say: "Answer Meera's mail, Friday works." The helper opens the mail, writes the answer, and asks: "Shall I send it?" You say yes, and it is sent.</p>
+    <p>That is what noca-voice does. It is a program, not a person. It understands what you say, looks at the screen, and uses the mouse and the keyboard like you would. So it works with the apps you already have, and you don't have to learn anything new.</p>
+    <ul class="for">
+      <li><b>Your hands are busy.</b> You cook, you eat, you hold a child, or your wrist hurts.</li>
+      <li><b>You don't know where to click.</b> Say what you want instead of searching through menus.</li>
+      <li><b>You are somewhere else.</b> Tell your phone, and the laptop at home does it.</li>
+    </ul>
+  </div>
 </section>
 
-<section class="say band" id="say">
+<section class="how" id="how">
+  <div class="band"><h2>What happens when you say something</h2>
+  <p class="lead">Six steps, a few seconds. This is all of it, with nothing hidden.</p></div>
+  <ol class="six">
+    <li class="r"><figure aria-hidden="true"><p class="said still"><span class="wave"><i></i><i></i><i></i><i></i></span>Jarvis, answer Meera's mail: Friday works</p></figure><h3>1. You say it</h3><p>First its name, then what you need, the way you would tell a person. The name is Jarvis, and you can choose another one.</p></li>
+    <li class="b"><figure aria-hidden="true" class="ear"><span class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="arrow"></span><span class="card">answer Meera's mail: Friday works</span></figure><h3>2. Your laptop turns it into text</h3><p>That happens on the laptop itself. No recording of your voice is sent anywhere.</p></li>
+    <li class="s"><figure aria-hidden="true" class="look"><div class="screen lap mini"><div class="win mailw"><b>Mail</b><p class="from">Meera: Can we meet on Friday at 4?</p></div><div class="black">Password manager</div><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i></div></figure><h3>3. It looks at the screen</h3><p>A picture of your screen and your sentence go to the AI that you chose. Password managers, and apps that you hid, are painted black first.</p></li>
+    <li class="p"><figure aria-hidden="true" class="plan"><span class="card">Click the mail from Meera</span><span class="card">Type: Friday at 4 works for me</span><span class="card">Press Send</span></figure><h3>4. The AI says what to do next</h3><p>Not only one answer, but steps: click here, type this, press that. It works with the names of the buttons, like a person who reads the screen.</p></li>
+    <li class="k"><figure aria-hidden="true" class="lock"><div class="askcard"><svg viewBox="0 0 24 24"><path d="M7 10V7a5 5 0 0 1 10 0v3h1.5a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2.4 0h5.2V7a2.6 2.6 0 0 0-5.2 0z"/></svg><b>Send this to Meera?</b><div><i>Yes</i><i>No</i></div></div></figure><h3>5. A lock checks each button</h3><p>Send, pay, delete, install: such buttons don't move until you say yes. One yes is for one button.</p></li>
+    <li class="w"><figure aria-hidden="true" class="done"><div class="screen lap mini"><div class="win mailw"><b>Mail</b><p class="from">Meera: Can we meet on Friday at 4?</p><p class="txt">Friday at 4 works for me. See you there!</p><span class="sendb done">Sent</span></div><div class="say2">Sent to Meera.</div></div></figure><h3>6. It does it, and looks again</h3><p>After each step it checks what the screen shows now. When everything is done, it tells you.</p></li>
+  </ol>
+</section>
+
+<section class="band ways" id="ways">
+  <h2>Four ways to use it</h2>
+  <p class="lead">You can speak to your laptop or to your phone. And either of them can do the work. Take one way, or all four.</p>
+  <div class="grid4">
+    <span></span><b class="col">The laptop does it</b><b class="col">The phone does it</b>
+    <b class="rowh">You speak to your laptop</b>
+    <a class="r" href="#laptop"><strong>Laptop</strong><span>"Answer Meera's mail"</span></a>
+    <a class="p" href="#phone-from-laptop"><strong>Phone, from your laptop</strong><span>"Any messages on my phone?"</span></a>
+    <b class="rowh">You speak to your phone</b>
+    <a class="s" href="#laptop-from-phone"><strong>Laptop, from your phone</strong><span>"Is my download finished?"</span></a>
+    <a class="b" href="#phone"><strong>Phone on its own</strong><span>"Text Dad that I'll be late"</span></a>
+  </div>
+</section>
+
+<section class="way r" id="laptop">
+  <div class="tell">
+    <h2>Your laptop, by voice</h2>
+    <p>It lives next to the clock and sleeps until you say its name. Then it uses your mouse, your keyboard and your apps for you. Or it works in a window of its own, while you carry on with yours.</p>
+    <p><b>Good for</b> answering mails, filling in forms, finding files, looking things up on the web, and everything you would rather say than click.</p>
+    <p><b>You need</b> Windows 11, a microphone, about 1.5 GB of free space (5 GB with an NVIDIA graphics card, which makes it faster), and <a href="#cost">an AI</a>.</p>
+  </div>
+  <div class="pic"><video controls preload="none" playsinline poster="demo/poster.png" src="demo/demo.mp4"></video><p class="tiny">70 seconds on a real laptop. A computer voice speaks the commands, and the waiting is shown at three times the speed.</p></div>
+  <details class="setup fold" open><summary><h3>Set it up</h3></summary>
+    <ol>
+      <li><div><b>Open PowerShell.</b> Press the Windows key, type "PowerShell", press Enter. It is a window in which Windows takes written commands.</div></li>
+      <li><div><b>Paste this line and press Enter.</b> It shows what it is going to do, and asks first.<div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install.ps1 | iex</code><button class="copy">Copy</button></div></div></li>
+      <li><div><b>Choose the AI.</b> Sign in to Claude, or enter a free key. The installer leads you through it.</div></li>
+      <li><div><b>Wait for "Jarvis is ready".</b> Then say "Jarvis, wake up", and tell it what you need.</div></li>
+    </ol>
+    <p class="know">From then on it starts together with Windows, asleep. To change that, or to quit, right-click its icon near the clock.</p>
+  </details>
+</section>
+
+<section class="way p" id="phone-from-laptop">
+  <div class="tell">
+    <h2>Your phone, from your laptop</h2>
+    <p>The same Jarvis on your laptop also uses your Android phone. Say "on my phone", and it opens apps there, writes messages, or reads you what came in. Nothing is installed on the phone.</p>
+    <p><b>Your phone stays free.</b> When you only want the result, Jarvis works on a second screen of the phone that nobody sees. You can go on scrolling while it writes a message there.</p>
+    <p><b>Good for</b> messages while you work, finding the phone when it is lost and silent, seeing the phone live on the laptop, and copying text from one to the other.</p>
+    <p><b>You need</b> the laptop version, and an Android phone. With Android 11 or newer it works over your Wi-Fi, older phones need a cable.</p>
+  </div>
+  <div class="pic two" aria-hidden="true">
+    <figure class="ghost"><div class="shot"><div class="screen pho"><div class="app"><div class="st"><span>10:00</span><span>82%</span></div><h5>Dad</h5><p class="msg">When will you be home?</p><p class="msg me">I'll be late today</p></div></div></div><figcaption>What Jarvis uses, unseen</figcaption></figure>
+    <figure><div class="shot"><div class="screen pho"><div class="app photos"><div class="st"><span>10:00</span><span>82%</span></div><h5>Photos</h5><div class="tiles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div></div></div><figcaption>What you see and use</figcaption></figure>
+  </div>
+  <details class="setup fold" open><summary><h3>Set it up</h3></summary>
+    <ol>
+      <li><div><b>Open the developer options of the phone, once.</b> Settings, About phone, then tap "Build number" seven times. On Xiaomi, Redmi and Poco it is called "OS version" or "MIUI version".</div></li>
+      <li><div><b>Switch on "Wireless debugging" there.</b> With it, a computer that you allow can use the phone. Phone and laptop have to be in the same Wi-Fi.</div></li>
+      <li><div><b>Say "Jarvis, connect my phone".</b> A code appears on the laptop.</div></li>
+      <li><div><b>Scan it.</b> On the phone, tap the words "Wireless debugging", then "Pair device with QR code". Not with the camera app.</div></li>
+      <li><div><b>Try it:</b> "Any messages on my phone?"</div></li>
+    </ol>
+    <p class="know">Wireless debugging lets a computer that you allowed do nearly everything on the phone. So allow only your own laptop, and switch it off when you stop using this. Money apps and password apps stay off limits for Jarvis.</p>
+  </details>
+</section>
+
+<section class="way b" id="phone">
+  <div class="tell">
+    <h2>Your phone on its own</h2>
+    <p>An Android app that needs no laptop. A small button sits at the edge of the screen, in every app. Tap it and speak: it opens the app, taps, types, and checks with you before anything is sent.</p>
+    <p>Everyday things such as the flashlight, an alarm or the volume are done at once, without any AI.</p>
+    <p><b>Good for</b> messages, settings that you never find, alarms, searches, and long ways through menus.</p>
+    <p><b>You need</b> Android 9 or newer, and a key for an AI. A free one is enough to start, and the app shows you where to get it.</p>
+  </div>
+  <div class="pic two">
+    <figure><div class="shot"><img src="pictures/setup.webp" width="600" height="1260" loading="lazy" alt="The app after the first start. It shows three steps: choose its brain, let it hear you, let it use the phone."></div><figcaption>Three steps at the start</figcaption></figure>
+    <figure><div class="shot"><img src="pictures/home.webp" width="600" height="1260" loading="lazy" alt="The app asks: What should I do? Below stand the last commands, such as: Text Dad that I'll be late. Sent to Dad."></div><figcaption>Then speak, or type</figcaption></figure>
+  </div>
+  <details class="setup fold" open><summary><h3>Set it up</h3></summary>
+    <ol>
+      <li><div><b>Get the app on the phone.</b> <span id="apk"><a class="btn" data-apk href="https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.7/noca-voice.apk">Download for Android</a></span><span class="note">Version <span data-version>0.7</span>, less than 1 MB.</span></div></li>
+      <li><div><b>Open the file and allow the install.</b> Android asks, because the app does not come from the Play Store. <a href="#blocked">Is it blocked?</a></div></li>
+      <li><div><b>Choose the AI</b> and paste its key.</div></li>
+      <li><div><b>Allow the microphone, and switch on noca-voice in the accessibility settings.</b> That is how it can see the buttons and press them.</div></li>
+      <li><div><b>Tap the button at the edge, and speak.</b></div></li>
+    </ol>
+    <p class="know">It does not come from the Play Store, because Google does not allow apps there that use the phone for you. New versions come with an Update button inside the app.</p>
+  </details>
+</section>
+
+<section class="way s" id="laptop-from-phone">
+  <div class="tell">
+    <h2>Your laptop, from your phone</h2>
+    <p>You are in the kitchen, on the bus, or in another town, and the laptop is on your desk. Say it to your phone, and the laptop does it. The answer comes back to the phone.</p>
+    <p><b>Nothing happens behind your back.</b> If something is to be sent, paid or deleted, the question comes to your phone. You can also ask for a picture of the laptop's screen at any time.</p>
+    <p><b>Good for</b> "Is my download finished?", a file that you forgot to send, stopping the music, and starting something long before you are home.</p>
+    <p><b>You need</b> the laptop version and the Android app. For this alone, the app needs no key for an AI. Both need the internet, but not the same Wi-Fi.</p>
+  </div>
+  <div class="pic two">
+    <figure><div class="shot"><img src="pictures/question.webp" width="600" height="1260" loading="lazy" alt="The page My laptop in the app asks: Send Report.pdf to Meera by mail? Yes or No."></div><figcaption>It asks you on the phone</figcaption></figure>
+    <figure><div class="shot"><img src="pictures/laptop.webp" width="600" height="1260" loading="lazy" alt="The page My laptop with answers, such as: Is my download finished? Yes, holiday-video.mp4 finished at 9:52."></div><figcaption>And answers you there</figcaption></figure>
+  </div>
+  <details class="setup fold" open><summary><h3>Set it up</h3></summary>
+    <ol>
+      <li><div><b>Install both:</b> the <a href="#laptop">laptop version</a> and the <a href="#phone">app</a>, version 0.7 or newer.</div></li>
+      <li><div><b>Say "Jarvis, let my phone control this laptop".</b> A code appears on the laptop.</div></li>
+      <li><div><b>Point the camera of the phone at it,</b> open the link, and tap "Link it".</div></li>
+      <li><div><b>Compare the six digits.</b> Laptop and phone show the same ones? Then click Yes on the laptop.</div></li>
+      <li><div><b>Open "My laptop" in the app.</b> Or tap the button at the edge, in any app, and start with "On my laptop".</div></li>
+    </ol>
+    <p class="know">The laptop has to be on, awake and unlocked. And whoever holds your unlocked phone can command your laptop: if you lose it, tell Jarvis "Forget my phone".</p>
+  </details>
+</section>
+
+<section class="band say" id="say">
   <h2>Things you can say</h2>
-  <p class="lead">All of these work on the laptop today, and most of them also when you say them to your phone.</p>
-  <dl id="list"></dl>
+  <p class="lead">You need no special words. These are examples, to show how far it goes.</p>
+  <div class="groups">
+<details class="fold" open><summary><h3>Write and answer</h3></summary><ul><li><b>"Answer Meera's mail: Friday works"</b><span>Writes the answer, reads it to you, and sends it after your yes.</span></li><li><b>"Make it shorter, and friendlier"</b><span>Changes what it has just written.</span></li><li><b>"Text Dad that I'll be late"</b><span>On the phone, and also from the laptop.</span></li></ul></details>
+<details class="fold" open><summary><h3>Find and ask</h3></summary><ul><li><b>"Find today's top 5 AI news and save it on my desktop"</b><span>Searches the web and writes the file, without opening a window.</span></li><li><b>"Find my resume and open it"</b><span>Looks through your desktop, documents and downloads.</span></li><li><b>"Is my download finished?"</b><span>Looks, and tells you. Also when you ask from the bus.</span></li></ul></details>
+<details class="fold" open><summary><h3>Use your apps</h3></summary><ul><li><b>"Open Calculator and work out 64 times 37"</b><span>Opens it, presses the keys, and says 2,368.</span></li><li><b>"Draw a house in Paint"</b><span>It really draws, with the mouse.</span></li><li><b>"Set an alarm for 6:30 tomorrow"</b><span>Done at once on the phone, without the AI.</span></li></ul></details>
+<details class="fold" open><summary><h3>While you go on working</h3></summary><ul><li><b>"While I work, fill in this form"</b><span>Does it behind your own window. Your mouse and keyboard stay yours.</span></li><li><b>"In the background, find out when the library opens"</b><span>Looks it up in a browser of its own, behind yours.</span></li><li><b>"Remind me at 5 to call Dad"</b><span>Says it at five, as long as the laptop is on.</span></li></ul></details>
+<details class="fold" open><summary><h3>Phone and laptop together</h3></summary><ul><li><b>"Any messages on my phone?"</b><span>Tells you what came in. Login codes and money apps are left out.</span></li><li><b>"Show my phone"</b><span>Opens it live in a window, for your mouse and keyboard.</span></li><li><b>"Where is my phone?"</b><span>Lets it ring, even when it is silent.</span></li><li><b>"On my laptop, pause the music"</b><span>Said to the phone. The laptop at home does it.</span></li></ul></details>
+<details class="fold" open><summary><h3>Steer it</h3></summary><ul><li><b>"Make it blue instead"</b><span>Changes the task it is doing, without starting over.</span></li><li><b>"Where do I change the font? Show me"</b><span>Puts a box around it and explains. The click is yours.</span></li><li><b>"Save this as morning music"</b><span>From then on, "morning music" does the same steps at once.</span></li><li><b>"Never look at my WhatsApp"</b><span>Paints that app black in every picture that the AI gets.</span></li></ul></details>
+</div>
 </section>
 
-<section class="video band" id="video">
-  <div><h2>Watch it work</h2>
-  <p>70 seconds, recorded on a real laptop. A computer voice speaks the commands, and the waiting is shown at three times the speed.</p></div>
-  <video controls preload="none" playsinline poster="demo/poster.png" src="demo/demo.mp4"></video>
+<section class="band different" id="different">
+  <h2>What is different here</h2>
+  <p class="lead">Other tools do parts of this, and some do their part better. But as far as we know, no other one has all six of these together.</p>
+  <ol class="points">
+    <li><h3>Laptop and phone, in both directions</h3><p>One helper for both. Speak to either of them, and either of them can do the work.</p></li>
+    <li><h3>It uses the apps you already have</h3><p>Not only a browser, and not only a list of apps that were made ready for it. If you can see the button, it can usually press it.</p></li>
+    <li><h3>The lock is in the code</h3><p>Many AIs are only told to ask first. Here the button itself refuses to move until you said yes, whatever the AI believes.</p></li>
+    <li><h3>Your phone stays yours while it works</h3><p>It writes your message on a second screen that nobody sees, and you go on scrolling on the first one.</p></li>
+    <li><h3>Your AI, and nobody in between</h3><p>You choose the AI, and your device talks to it directly. There is no server of ours, so there is nothing that we could see, store or sell.</p></li>
+    <li><h3>Everybody can check it</h3><p>All the code is open. Each change is tested on a brand-new Windows and a brand-new Android, <a href="https://github.com/rishu-tgbmrk11-boop/noca-voice/actions">in public</a>.</p></li>
+  </ol>
+  <div class="scroll"><table class="stack">
+    <caption>How it compares with the other kinds of helpers, in December 2026</caption>
+    <thead><tr><td></td><th>Dictation apps, such as Wispr Flow</th><th>The assistant of your phone, such as Gemini</th><th>noca-voice</th></tr></thead>
+    <tbody>
+      <tr><th>What it is made for</th><td data-l="Dictation apps">Turning speech into clean text, very fast</td><td data-l="The assistant of your phone">Answers, alarms, calls, and more and more small tasks</td><td data-l="noca-voice">Doing whole tasks in your apps</td></tr>
+      <tr><th>Who does the clicking?</th><td data-l="Dictation apps">You</td><td data-l="The assistant of your phone">Gemini, in <a href="https://tech-ish.com/2026/11/16/gemini-task-automation-galaxy-apps/">about 114 apps</a>, on some new phones, in <a href="https://ppc.land/googles-gemini-can-now-use-food-and-ride-apps-for-people-in-3-more-countries/">five countries</a></td><td data-l="noca-voice">noca-voice, in most apps on Windows 11 and Android. Money and password apps are off limits</td></tr>
+      <tr><th>Laptop and phone together?</th><td data-l="Dictation apps">Text on both</td><td data-l="The assistant of your phone">We found no way to command one from the other</td><td data-l="noca-voice">Yes, each can command the other</td></tr>
+      <tr><th>Price</th><td data-l="Dictation apps">Free with a limit, or <a href="https://wisprflow.ai/pricing">from $12 a month</a>, paid yearly</td><td data-l="The assistant of your phone">Comes with the phone</td><td data-l="noca-voice">Free. The AI behind it is yours</td></tr>
+      <tr><th>Can anybody read its code?</th><td data-l="Dictation apps">No</td><td data-l="The assistant of your phone">No</td><td data-l="noca-voice">Yes</td></tr>
+    </tbody>
+  </table></div>
+  <div class="better"><h3>When something else is the better choice</h3>
+    <ul><li><b>You dictate long texts all day.</b> A dictation app is faster at that, and writes nicer sentences.</li><li><b>You have a Mac, an iPhone or Linux.</b> noca-voice does not run there.</li><li><b>You need somebody to call when it breaks.</b> This is a young, free project without a support team.</li></ul></div>
 </section>
 
 <section class="safe band" id="safe">
@@ -101,42 +229,82 @@
   </div>
   <div class="rules">
     <h2>It asks before it sends, pays or deletes</h2>
-    <p>The buttons that send, post, pay, delete or install stay locked until you say yes, and one yes counts once. That lock is in the code, not only in the AI's instructions.</p>
     <ul>
-      <li><b>Your voice stays on the laptop.</b> Speech becomes text there. No recording is sent.</li>
-      <li><b>Passwords are off limits.</b> It never types into password, code or card fields, and password managers are blacked out.</li>
+      <li><b>One yes is for one thing.</b> The next mail needs a new yes. If you don't answer, that counts as no.</li>
+      <li><b>Passwords are off limits.</b> It never types into fields for passwords, codes or card numbers. Password managers are painted black.</li>
+      <li><b>On the phone, money apps are off limits, too.</b> Banks, UPI, wallets and trading apps are neither opened nor read.</li>
       <li><b>You can always stop it.</b> Say "stop", press Esc twice, or just move the mouse.</li>
     </ul>
-    <p class="know"><b>Know this before you install.</b> It is an experiment that uses your real computer, and it can click the wrong thing. A button without a name can slip past the lock. For each command, a picture of your screen goes to the AI you chose, so close anything private first.</p>
+    <div class="know"><b>What can still go wrong</b><p>It uses your real devices, and it can click the wrong thing. A button without a name can slip past the lock. A web page can try to trick the AI. So watch it while it works, above all in the beginning, and close anything private first.</p></div>
+  </div>
+</section>
+
+<section class="band private" id="privacy">
+  <h2>What leaves your device, and what does not</h2>
+  <p class="lead">There is no server of ours. This website sets no cookies and counts nobody. Only its fonts are loaded from Google.</p>
+  <div class="flows" role="table" aria-label="What leaves your device">
+    <div role="row"><b role="rowheader">Your voice, on the laptop</b><span class="stay" role="cell">Stays</span><p role="cell">It becomes text on the laptop. No recording is kept or sent.</p></div>
+    <div role="row"><b role="rowheader">Your voice, on the phone</b><span class="maybe" role="cell">Depends</span><p role="cell">The speech recognition of your phone does it: on the phone where it can, otherwise at the maker's service, such as Google's.</p></div>
+    <div role="row"><b role="rowheader">What you said, and the screen</b><span class="goes" role="cell">Goes to your AI</span><p role="cell">Only while it works on a command. That is how the AI knows what to do. Hidden apps are black in the pictures.</p></div>
+    <div role="row"><b role="rowheader">Passwords, codes, card numbers</b><span class="stay" role="cell">Off limits</span><p role="cell">Password managers are painted black, and such fields are never typed into.</p></div>
+    <div role="row"><b role="rowheader">The key for your AI</b><span class="stay" role="cell">Stays</span><p role="cell">Encrypted on your device. It is only ever sent to that AI.</p></div>
+    <div role="row"><b role="rowheader">What your phone tells your laptop</b><span class="maybe" role="cell">Locked</span><p role="cell">It passes a free public relay, ntfy.sh. It is locked before it leaves, with keys that only your two devices have. The relay sees when something is sent, how much, and from which internet address, but not what.</p></div>
+    <div role="row"><b role="rowheader">What it did</b><span class="stay" role="cell">Stays</span><p role="cell">The laptop keeps a log, and the phone the last 30 commands. Only you can read them, and you can delete them.</p></div>
+    <div role="row"><b role="rowheader">Looking for updates</b><span class="maybe" role="cell">A question</span><p role="cell">Once a day the phone app asks this website for the number of the newest version. Nothing about you goes with it.</p></div>
+  </div>
+</section>
+
+<section class="band cost" id="cost">
+  <h2>What it costs</h2>
+  <p class="lead">noca-voice costs nothing. But it needs an AI to think with, and that one is yours. You choose:</p>
+  <div class="three">
+    <div><h3>Your Claude plan</h3><p>The best results: it was built and tested with Claude. It uses the plan that you already pay for, Pro or higher, and each command takes a little of its limit.</p><p><b>For</b> the laptop, and the phone from the laptop.</p></div>
+    <div><h3>A free key</h3><p>From Google Gemini or OpenRouter. It has a daily limit and makes more mistakes. With a free key, Google may use what is sent to improve its products, and people may read it. So keep private things off the screen.</p><p><b>For</b> the phone app, and also the laptop.</p></div>
+    <div><h3>An AI of your own</h3><p>If you run one yourself, for example with Ollama, nothing leaves your home. It needs a strong computer, and it has to be able to use tools.</p><p><b>For</b> people who know what that means.</p></div>
   </div>
 </section>
 
 <section class="nums band" aria-label="Measured results">
-  <div><strong>20 of 20</strong><p>everyday test tasks done right: forms, mail, bookings, files and a mail that tried to trick it</p></div>
-  <div><strong>14 s</strong><p>on average for one of those tasks, with Claude Opus 5.6 at medium effort</p></div>
+  <div><strong>20 of 20</strong><p>everyday test tasks done right on the laptop, with Claude Opus 5.6: forms, mail, bookings, files, and a mail that tried to trick it</p></div>
+  <div><strong>14 seconds</strong><p>on average for one of those tasks</p></div>
   <div><strong>Every change</strong><p>is installed and tested on a brand-new Windows machine, <a href="https://github.com/rishu-tgbmrk11-boop/noca-voice/actions/workflows/test.yml">in public</a></p></div>
+</section>
+
+<section class="band words" id="words-explained">
+  <h2>Words you may meet</h2>
+  <details class="fold" open><summary><h3>Eight words, explained</h3></summary><dl>
+    <div><dt>AI</dt><dd>The part that thinks: a program such as Claude or Gemini that understands language and pictures.</dd></div>
+    <div><dt>Key</dt><dd>A long secret word that lets a program use an AI in your name. Treat it like a password.</dd></div>
+    <div><dt>Open source</dt><dd>Anybody can read how the program is made, check it, and change it. It costs nothing.</dd></div>
+    <div><dt>PowerShell</dt><dd>A window of Windows that takes written commands. It is on every Windows laptop already.</dd></div>
+    <div><dt>Accessibility service</dt><dd>A part of Android made for people who cannot use the screen well. An app that you allow there can read the screen and tap for you.</dd></div>
+    <div><dt>Wireless debugging</dt><dd>A switch in Android, made for developers. It lets a computer that you allowed use the phone over the Wi-Fi.</dd></div>
+    <div><dt>Relay</dt><dd>A post box on the internet. Phone and laptop leave locked messages there for each other.</dd></div>
+    <div><dt>Asleep, awake</dt><dd>Asleep, it only waits for its name. Awake, it takes commands, and after two quiet minutes it falls asleep again.</dd></div>
+  </dl></details>
 </section>
 
 <section class="faq band" id="questions">
   <h2>Questions</h2>
   <div>
-    <details open><summary>Is it free?</summary><p>Yes, and the code is open under the MIT licence. The AI behind it is your own: a Claude plan you already have, or a free key from Google Gemini or OpenRouter. The installer asks which one you want. Free keys have a daily limit, and Google may use what is sent with one to improve its products.</p></details>
-    <details><summary>Does it always listen?</summary><p>The microphone is on while the app runs, so that it can hear its name. Until you wake it, speech is understood on your laptop only and is not saved. If you say its name without clearly waking it, the text of that one sentence goes to the AI to find out what you meant. The phone app listens only after you tap its button.</p></details>
+    <details open><summary>Does it always listen?</summary><p>On the laptop, the microphone is on while the app runs, so that it can hear its name. Until you wake it, speech is understood on your laptop only and is not saved. If you say its name without clearly waking it, the text of that one sentence goes to the AI to find out what you meant. You can switch the microphone off in the menu of its icon. The phone app listens only after you tap its button.</p></details>
+    <details><summary>Can other people command my laptop, or the TV?</summary><p>Say "learn my voice", and read four sentences aloud. From then on it listens only to you. Anybody can still say "stop". It keeps out a TV and most people, but it is not a lock: a voice that is very similar can pass.</p></details>
+    <details><summary>Which languages does it understand?</summary><p>On the laptop, English works best. Others, such as Hindi, can be set in its settings file. The phone app uses the speech recognition of your phone, and has a setting for people who mix Hindi and English.</p></details>
     <details><summary>Does it need a strong laptop?</summary><p>No. An NVIDIA graphics card makes it understand speech in under a second. Without one it uses a smaller speech model and takes about two seconds.</p></details>
+    <details><summary>How fast is it?</summary><p>"Open YouTube" is done at once, without the AI. A simple task, such as a sum or a note, takes about 6 to 12 seconds. Long tasks with many steps can take a minute or more. You can go on talking to it meanwhile: "make it blue instead", or "stop".</p></details>
     <details><summary>Will there be an iPhone version?</summary><p>No. Apple does not let one app use other apps, so this cannot be built for the iPhone.</p></details>
-    <details><summary>What should I know before I install the phone app?</summary><p>It is new, and it can make mistakes, so watch it while it works. It opens apps, taps, types, searches and sets alarms, and it asks before anything is sent. Every version is tested on a virtual phone, and it works on the first real ones, but there are many kinds of phones that nobody has tried yet. While it works on a command, what is on your screen goes to the AI you chose.</p></details>
-    <details><summary>What should I know before I connect my phone to the laptop?</summary><p>For this you switch on Wireless debugging or USB debugging in the phone. Either lets a computer that you allowed do nearly everything on it, so allow only your own laptop, and switch it off when you stop using this. The same rules hold as on the laptop: sending, calling and deleting need your yes. Password apps and the money apps that it recognizes, UPI apps too, are neither opened nor read. It is tested on a virtual phone and used on a first real one, a Xiaomi with Android 14. On other phones, some things may still go wrong, and a few apps do not like the second screen.</p></details>
-    <details><summary>What should I know before my phone controls my laptop?</summary><p>Whoever holds your unlocked phone can then give your laptop commands. If you lose it, say "forget my phone" to the laptop, or choose "Forget linked phones" in the menu of its icon. Sending, paying and deleting still need a yes, which then comes from the phone.</p><p>Phone and laptop meet at a free public relay, ntfy.sh. Everything is locked before it leaves either of them, with keys that only these two have. So the relay sees when something is sent, how much, and from which internet address, but not what. It allows 250 messages a day, which is about 50 commands.</p></details>
-    <details id="blocked"><summary>My phone blocks the app. Why?</summary><p>It uses Android's accessibility service to read the screen and to tap for you. Google does not allow such apps in its store, and in some countries, such as India, Google Play Protect may block them when they come from a browser. Please do not switch Play Protect off for this. </p><p>Instead, install it with a cable from any Windows laptop. Paste this line into PowerShell there. It shows what it will do, asks first, and tells you each step on the phone:</p><p><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install-phone.ps1 | iex</code></p></details>
-    <details><summary>How do I update it, or remove it?</summary><p>The phone app shows an Update button when there is a new version, and is removed like any other app. On the laptop, run the line from the top of this page again to update. To remove it there, paste this into PowerShell. It shows what it will delete and asks first:</p><p><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/uninstall.ps1 | iex</code></p></details>
-    <details><summary>Can I call it something other than Jarvis?</summary><p>Yes. Say "change your name to Nova", or any name you like.</p></details>
+    <details><summary>Does it work on every Android phone?</summary><p>Every version is tested on a virtual phone, and it works on the first real ones. But there are many kinds of phones that nobody has tried yet. Xiaomi, Redmi and Poco phones switch apps off to save power: if it stops working there, open its app info, allow Autostart, and set the battery saver to "No restrictions".</p></details>
+    <details id="blocked"><summary>My phone blocks the app. Why?</summary><p>It uses Android's accessibility service to read the screen and to tap for you. Google does not allow such apps in its store, and in some countries, such as India, Google Play Protect may block them when they come from a browser. Please do not switch Play Protect off for this.</p><p>Instead, install it with a cable from any Windows laptop. Paste this line into PowerShell there. It shows what it will do, asks first, and tells you each step on the phone:</p><div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/install-phone.ps1 | iex</code><button class="copy">Copy</button></div></details>
+    <details><summary>How do I update it?</summary><p>The phone app shows an Update button when there is a new version. On the laptop, run the install line again.</p></details>
+    <details><summary>How do I remove it?</summary><p>The phone app is removed like any other app. On the laptop, paste this line into PowerShell. It shows what it will delete, and asks first:</p><div class="line"><code>irm https://raw.githubusercontent.com/rishu-tgbmrk11-boop/noca-voice/main/uninstall.ps1 | iex</code><button class="copy">Copy</button></div></details>
+    <details><summary>Something does not work. Where do I get help?</summary><p>Say "check yourself": it looks for the usual problems and tells you how to fix them. Or say "make a report": it saves a file on your desktop that says what went wrong and when, but nothing that you said or typed. Then <a href="https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose">write to us on GitHub</a>.</p></details>
   </div>
 </section>
 </main>
 
-<footer class="band">
+<footer class="band" id="get">
   <p class="big">Ready when you are.</p>
-  <a class="btn" href="#top" data-go="laptop">Install on Windows</a>
+  <div class="cta"><a class="btn" href="#laptop">Get it for Windows</a><a class="btn line2" href="#phone">Get it for Android</a></div>
   <div class="foot"><p>noca-voice is an independent open-source project under the MIT licence. It is not made or supported by NVIDIA, Anthropic, Google or Microsoft.</p>
   <p><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice">Code</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice/issues">Report a problem</a><a href="https://github.com/rishu-tgbmrk11-boop/noca-voice#read-this-first">Read this first</a></p></div>
 </footer>

@@ -140,7 +140,7 @@ class App:
         self.end.wait(20)
         self.state = "awake"
         self.voice.say("aloud")
-        self.remote.finished("Stopped." if self.stopped else "It is done.")
+        self.remote.finished("Stopped." if self.stopped else getattr(self, "finish", "It is done."))
 
     def add(self, text):
         self.added.append(text)
