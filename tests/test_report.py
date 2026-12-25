@@ -1,5 +1,5 @@
 """A problem report must never hold what was said, typed or seen."""
-import os, sys, tempfile
+import os, re, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8")
 import report
@@ -26,5 +26,8 @@ bad = [w for w in ("darling", "Rahul", "secret", "Priya", "bank", "Asha", "asha"
 useful = [w for w in ("[5 words]", "do_steps click_on,type", "type_text (text)", "'requesting'", "loudness 0.003", "app.py", "line 12", "OSError", "5-hour limit 12%", "heard its name") if w not in text]
 print(text)
 print("private words that got through:", bad, "| useful things that are missing:", useful)
-print("all pass" if not bad and not useful else "FAILED")
-sys.exit(bool(bad or useful))
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+slow = [f for f in os.listdir(root) if f.endswith(".py") and re.search(r"\bplatform\.(node|uname|version|processor|system|release|win32_ver)\(", open(os.path.join(root, f), encoding="utf-8").read())]
+print("these ask Windows in a way that takes a second and has crashed Python 3.12:", slow)
+print("all pass" if not bad and not useful and not slow else "FAILED")
+sys.exit(bool(bad or useful or slow))

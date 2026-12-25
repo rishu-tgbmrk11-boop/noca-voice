@@ -222,6 +222,17 @@ count = len(app.did); P.send("ears"); live = P.n; P.send("say", id=live, text="o
 check("if the words got lost on the way, the whole sentence is enough", app.did[-1] == "only the end", app.did[-2:]); app.end.set()
 check("and it is answered", P.got(of=live, done=True)); until(lambda: not R.now); app.state = "asleep"
 
+# ---- the user pauses, and goes on ----
+P.heard.clear(); P.send("say", text="open YouTube"); first = P.n; until(lambda: app.did[-1] == "open YouTube"); app.only_opened = True; app.end.set(); P.got(of=first, done=True); until(lambda: not R.now)
+P.send("ears"); live = P.n; P.send("hear", id=live, after=first, text="and play Hanuman", still=True)
+check("what is said after a pause belongs to what was opened before it", until(lambda: app.did[-1] == "(begins) open YouTube and play Hanuman"), app.did[-3:])
+P.send("say", id=live, after=first, text="and play Hanuman Chalisa")
+check("also when it is complete", until(lambda: app.did[-1] == "(all) open YouTube and play Hanuman Chalisa"), app.did[-3:]); app.command = "open YouTube and play Hanuman Chalisa"; app.only_opened = False; app.end.set(); P.got(of=live, done=True); until(lambda: not R.now)
+P.send("say", after=live, text="and then make it louder"); third = P.n
+check("nothing else is done twice", until(lambda: app.did[-1] == "make it louder"), app.did[-3:]); app.only_opened = True; app.end.set(); P.got(of=third, done=True); until(lambda: not R.now)
+P.send("say", after=first, text="and stop there"); until(lambda: R.now)
+check("only the command right before the pause counts", app.did[-1] == "and stop there", app.did[-3:]); app.only_opened = False; app.end.set(); until(lambda: not R.now); app.state = "asleep"
+
 # ---- in the same Wi-Fi: straight to the phone ----
 check("the laptop calls only addresses at home, and never itself", all(r.dial(a) is None for a in ("8.8.8.8:80", "127.0.0.1:80", "169.254.1.1:80", "example.com:80", "localhost:80", "192.168.0.1", "", None, "10.0.0.1:x", "[::1]:80")))
 real, r.dial = r.dial, lambda a: socket.create_connection(("127.0.0.1", int(a.rpartition(":")[2])), 1)
@@ -256,6 +267,10 @@ class Door:
         self.line.sendall(r.b64(r.seal(P.link["up_key"], b"up", json.dumps({"n": P.n, "t": time.time() * 1000, "do": do, **k}).encode())).encode() + b"\n")
 
 
+real_seal, tries = r.seal, []
+r.seal = lambda key, way, data: tries.append(1) or (b"\x3c" + real_seal(key, way, data)[1:] if way == b"down" and len(tries) < 4 else real_seal(key, way, data))      # its first letter would be a P
+R.send(R.links[0], {"of": 1}); r.seal = real_seal
+check("no message looks like a picture", len(tries) == 4, tries)
 D = Door(); P.send("ears", at=[D.at])
 check("the laptop calls the phone, and shows that it knows the keys", until(lambda: any(d.get("near") for d in D.got)) and until(lambda: R.straight(R.links[0])), D.raw)
 posts, count = len(S.all), len(app.did)

@@ -798,14 +798,14 @@ class App:
 
     def start(self, command, live=None):
         """live: the user is still speaking it."""
-        self.command, self.live = command, live
+        self.command, self.live, self.only_opened = command, live, False
         self.taken, self.first_action, self.quiet_id = False, (self.agent.actions() + 1) // 2 * 2, time.time()
         self.state, self.line, self.halt = WORKING, "You: " + command, False
         self.quiet_since, self.patience, self.progress, self.doing = time.time(), 20, "", ""
         threading.Thread(target=self.work, args=(command,), daemon=True).start()
 
     # ---- a command that is still being spoken into the phone ----
-    live, opened, cooling = None, "", 0
+    live, opened, cooling, only_opened = None, "", 0, False
 
     def start_early(self, text):
         self.start(text, Live(text))
@@ -897,6 +897,7 @@ class App:
                 self.remote.step(said)
                 live.rest(text, lambda: self.halt)
                 if live.over and skills.plain(live.text) == skills.plain(text):
+                    self.only_opened = True     # if the user goes on, the next words belong to it
                     log("YOU", live.text)
                     log("AGENT", said + "  (without the AI, while it was spoken)")
                     log("TIME", f"{time.time() - began:.1f}s\n")
@@ -1192,7 +1193,10 @@ class App:
             elif did:
                 said, self.wordless = did[0], not did[1]
             else:
-                said = skills.quick(start) or hands.quick_open(start) or hands.quick_search(start)
+                said = skills.quick(start)
+                if not said:
+                    said = hands.quick_open(start) or hands.quick_search(start)
+                    self.only_opened = bool(said)
         except Exception as e:          # then Claude does it
             log("ERROR", f"without the AI: {type(e).__name__} {e}")
             said = asked = None

@@ -1,6 +1,6 @@
 """A problem report to send to whoever helps you. It says what happened and when, but never what you said, what was typed, or what was on the screen.
 Say "make a report", use the menu of the icon, or run: .venv\\Scripts\\python report.py"""
-import ctypes, glob, json, os, platform, re, subprocess, sys, time
+import ctypes, glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LINE = re.compile(r"^(\d\d:\d\d:\d\d)  (\S+)\s*(.*)$")
@@ -68,8 +68,8 @@ def laptop():
             config = {k: v for k, v in json.load(f).items() if k in ("language", "model", "effort", "auto_sleep_seconds", "sounds", "only_my_voice", "mouse_takeover", "voice")}
     except (OSError, ValueError):
         config = {}
-    return [("Version", ask("git", "-C", HERE, "log", "-1", "--format=%h of %cs") or "unknown"), ("Windows", platform.version()), ("Processor", platform.processor()), ("Memory", f"{memory[1] / 2 ** 30:.0f} GB"),
-            ("Graphics card", ask("nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader") or "no NVIDIA card"), ("Python", platform.python_version()),
+    return [("Version", ask("git", "-C", HERE, "log", "-1", "--format=%h of %cs") or "unknown"), ("Windows", ".".join(map(str, sys.getwindowsversion()[:3]))), ("Processor", os.environ.get("PROCESSOR_IDENTIFIER", "unknown")), ("Memory", f"{memory[1] / 2 ** 30:.0f} GB"),
+            ("Graphics card", ask("nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader") or "no NVIDIA card"), ("Python", sys.version.split()[0]),
             ("Screens", f"{u.GetSystemMetrics(80)}, the main one {u.GetSystemMetrics(0)} x {u.GetSystemMetrics(1)}, enlarged {u.GetDpiForSystem() * 100 // 96}%"),
             ("AI", brain.name() + (" " + ", ".join(brain.chosen()["models"]) if brain.chosen() else f" ({ask('claude', '--version') or 'not installed'})")), ("Settings", json.dumps(config))]
 

@@ -411,11 +411,16 @@ class MainActivity : Activity() {
             if (!mayHear) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return@button }
             val e = ears ?: Speech(this@MainActivity).also { ears = it }
             if (!e.canHear) { state.text = "This phone has no speech recognition. Please type it."; return@button }
-            speak.text = "Listening"
+            if (Far.hearing) { e.enough(); return@button }             // tapped again: that was all
+            speak.text = "Listening. Tap when done"
             e.patient = { Far.hearing }
             e.whole = { Instant.whole(it, emptyList()) }
             Far.listen(store) { step -> runOnUiThread { state.text = step } }      // the laptop hears the words while they are spoken, and begins
-            e.listen({ }, { f.setText(it); Far.hear(it) }) { said, why -> speak.text = "Speak"; if (said != null) { f.setText(said); send() } else { Far.unheard(); f.setText(""); state.text = why } }
+            // After a pause, what was said goes off, and the ears stay open for what comes next.
+            e.listenOn({ }, { f.setText(it); Far.hear(it) }, { true }, { said ->
+                f.setText("")
+                if (Far.question != null) Answers.of(said)?.let { Far.answer(it) } else Far.start(this@MainActivity, store, said)
+            }) { said, why -> speak.text = "Speak"; if (said != null) { f.setText(said); send(); Far.closed() } else { Far.unheard(); f.setText(""); if (why.isNotEmpty()) state.text = why } }
         }
         row.addView(speak, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
         put(row, 14)

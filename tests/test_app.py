@@ -502,6 +502,8 @@ same("more words reach it", a.agent.words, ["find my resume", "find my resume an
 app.hands.quick_open = lambda c: done.append(c) or "Paint is open." if c == "open paint" else None
 done.clear(); a = speak("open Paint", last="open Paint.")
 same("an app is open before the last word, and nothing more is needed", (a.before[1], done, a.agent.ran, sent[-1]["say"]), (["open paint"], ["open paint"], [], "Paint is open."))
+a.remote.do(link, 999, "say", {"text": "and draw a cat", "after": speak.n}); until(lambda: a.agent.ran)
+same("after a pause, the rest is joined to it", a.agent.ran, ["open Paint and draw a cat"])
 done.clear(); a = speak("open Paint", last="open Paint and draw a cat")
 same("if there is more to do, Claude does the rest, and knows what is open", (a.agent.ran, "Paint is open." in a.agent.told[0]), (["open Paint and draw a cat"], True))
 app.hands.early = lambda c: "open paint" if c.startswith("open paint and") else None
@@ -514,7 +516,7 @@ app.skills.shortcuts = lambda: {"good evening everybody": "open Paint"}
 done.clear(); a = speak("well then", last="good evening everybody")
 same("if it turns out to be the user's own shortcut, that is done", (a.agent.ran[0], done, a.remote.now), ("early well then", ["open paint"], None))
 app.skills.shortcuts = lambda: {}
-a = speak("delete all"); a.remote.hear(link, speak.n, "", "quiet", False); until(lambda: not a.remote.now)
+a = speak("delete all"); a.remote.hear(link, speak.n, "", "quiet", False); until(lambda: any(s.get("done") for s in sent), 5)
 same("given up in the middle of the sentence", (a.agent.halted, a.state, sent[-1]["say"]), (True, app.ASLEEP, "Stopped."))
 a = far(); a.cooled = []; a.agent.cool = lambda: a.cooled.append(1); a.state = app.AWAKE; a.sleep(quiet=True, keep=0.1); now = len(a.cooled); time.sleep(0.4)
 same("after a command from the phone the AI stays ready for a while", (now, len(a.cooled)), (0, 1))

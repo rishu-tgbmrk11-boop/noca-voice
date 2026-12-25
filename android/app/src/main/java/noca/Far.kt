@@ -270,7 +270,8 @@ object Far {
 
     /** A message on the straight line: its number, and whether it is new. Null if it is not from the laptop. */
     private fun near(store: Store, l: Link, text: String): Pair<Int, Boolean>? {
-        val d = try { if (text.startsWith("P")) picture(l, unb64(text.substring(1))) else JSONObject(String(unseal(l.downKey, "down", unb64(text)))) } catch (e: Exception) { return null }
+        fun words() = JSONObject(String(unseal(l.downKey, "down", unb64(text))))
+        val d = try { if (text.startsWith("P")) try { picture(l, unb64(text.substring(1))) } catch (e: Exception) { words() } else words() } catch (e: Exception) { return null }
         return d.optInt("m") to take(store, d, null)
     }
 
@@ -362,7 +363,7 @@ object Far {
     // ---- while the user is still speaking ----
     /** A command while it is being spoken. The laptop hears the words as they come: it gets ready at the first one, opens what is clear, and lets its AI think.
      *  What matters waits there for the last word, which comes with run(). Through the relay only a few of them are sent, because it counts. */
-    private class Live(val store: Store, val step: (String) -> Unit) {
+    private class Live(val store: Store, val after: Int, val step: (String) -> Unit) {
         val box = LinkedBlockingQueue<JSONObject>()
         @Volatile var n = 0
         @Volatile private var over = false
@@ -401,12 +402,12 @@ object Far {
                 box.removeAll { d -> d.has("step").also { if (it) step(d.getString("step")) } }
                 if (now.isEmpty()) continue
                 val straight = door?.line != null
-                val pause = still && now != paused && !Speech.GOES_ON.matches(now) && (straight || pauses < 3)
+                val pause = still && now != paused && !Speech.GOES_ON.matches(now) && !Speech.HALF.matches(now) && (straight || pauses < 3)
                 if (!pause && (now == told || !straight && (first || !BEGUN.containsMatchIn(now)))) continue
                 if (pause) { paused = now; pauses++ } else first = true
                 told = now
                 sent = true
-                post(l, envelope(store, l, "hear", JSONObject().put("id", id).put("text", now.take(1500)).put("still", pause)).second)
+                post(l, envelope(store, l, "hear", JSONObject().put("id", id).put("after", after).put("text", now.take(1500)).put("still", pause)).second)
             }
         }
 
@@ -420,25 +421,35 @@ object Far {
 
     private const val STILL = 330L                      // so long without a new word, and the sentence may be over: the laptop begins
     private val BEGUN = Regex("^(?:please )?(?:open|start|launch) .+ (?:and|then|aur|phir)\\b", RegexOption.IGNORE_CASE)       // what to open is clear, and more follows
+    /** The ears of the phone are open for the laptop. There may be pauses between several commands: after is the last one, which the next may belong to. */
+    private class Mic(val store: Store, val step: (String) -> Unit) { @Volatile var after = 0 }
+    @Volatile private var mic: Mic? = null
     @Volatile private var live: Live? = null
-    val hearing get() = live != null
+    @Volatile private var running = false
+    val hearing get() = mic != null
 
-    /** The user begins to speak a command for the laptop. step: gets what the laptop does meanwhile. */
-    fun listen(store: Store, step: (String) -> Unit) { live?.cancel(); live = if (doing.isEmpty() && store.far.isNotEmpty()) Live(store, step) else null }
-    fun hear(words: String) { live?.hear(words.trim()) }
-    fun unheard() { live?.cancel(); live = null }
+    /** The user begins to speak to the laptop. step: gets what it does meanwhile. */
+    fun listen(store: Store, step: (String) -> Unit) { unheard(); if (store.far.isNotEmpty()) { mic = Mic(store, step); begin() } }
+    private fun begin() { val m = mic ?: return; if (live == null && !running && doing.isEmpty()) live = Live(m.store, m.after, m.step) }
+    fun hear(words: String) { if (words.any { it.isLetterOrDigit() }) { begin(); live?.hear(words.trim()) } }
+    fun closed() { mic = null }
+    fun unheard() { live?.cancel(); live = null; mic = null }
 
     @Volatile private var stopAt = 0L
 
     /** Give the laptop a command and wait until it is done. Returns what it says. Not on the main thread. */
-    fun run(store: Store, command: String, watch: Agent.Watcher): String = connected(store) { l ->
+    fun run(store: Store, command: String, watch: Agent.Watcher): String { running = true; try { return carryOut(store, command, watch) } finally { running = false } }
+
+    private fun carryOut(store: Store, command: String, watch: Agent.Watcher): String = connected(store) { l ->
         stopAt = 0
+        val here = mic
         val begun = live?.also { live = null; it.end() }?.takeIf { it.n > 0 }
         if (begun == null) watch.step("Calling your laptop")
-        val (own, first) = send(store, l, "say", JSONObject().put("text", command.take(1500)).apply { if (begun != null) put("id", begun.n) })
+        val (own, first) = send(store, l, "say", JSONObject().put("text", command.take(1500)).put("after", here?.after ?: 0).apply { if (begun != null) put("id", begun.n) })
         if (begun != null) { boxes[own] = begun.box; first.drainTo(begun.box) }      // a laptop with an older version answers to this number
         val n = begun?.n ?: own
         val box = begun?.box ?: first
+        here?.after = n
         if (box.none { it.has("step") }) watch.step("Your laptop is on it")
         var heard = SystemClock.uptimeMillis()
         try {
@@ -547,8 +558,8 @@ object Far {
         }.start()
     }
 
-    /** Something said while it works. */
-    private fun more(store: Store, text: String): String = connected(store) { l ->
+    /** Something said while it works. Returns what the laptop says to that, mostly nothing. */
+    fun more(store: Store, text: String): String = connected(store) { l ->
         val (n, box) = send(store, l, "say", JSONObject().put("text", text.take(1500)))
         val d = box.poll(8, TimeUnit.SECONDS)
         boxes.remove(n)

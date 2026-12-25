@@ -9,8 +9,8 @@ Neither side opens a door. Both only call out to a relay (ntfy, and it can be on
   calls it. This laptop still opens no door, and everything on that line is locked in the same way.
 - While the user speaks into the phone, the words come one by one: see hear(). Then the work is half done when the sentence ends.
 The rules are those of a spoken command: sending, paying and deleting need a yes, which then comes from the phone."""
-import base64, ctypes, difflib, hashlib, io, ipaddress, json, logging, os, platform, queue, re, secrets, socket, struct, threading, time, urllib.parse
-import httpx
+import base64, ctypes, difflib, hashlib, io, ipaddress, json, logging, os, queue, re, secrets, socket, struct, threading, time, urllib.parse
+import httpcore, httpx      # httpcore: otherwise httpx loads it later, in several threads at once
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -220,6 +220,7 @@ class Remote:
         self.told, self.telling, self.over = queue.Queue(), False, {}               # words of a command that is being spoken; the last command of each phone that is complete
         self.locked = screen_locked
         self.near, self.calling = {}, set()             # the straight lines to phones in the same Wi-Fi
+        self.before = {}                                # for each phone: its last command, as (number, words, did it only open something)
         self.seen = {}                                  # for each phone: its last message before this start, and the numbers of those since then
 
     # ---- which phones ----
@@ -315,7 +316,7 @@ class Remote:
                         self.links.append(link)
                         self.save()
                     threading.Thread(target=self.listen, args=(link,), daemon=True).start()
-                    answer(ok=True, name=platform.node()[:40])
+                    answer(ok=True, name=socket.gethostname()[:40])
                     L["state"] = "done"
                     log("APP", "a phone was linked: it may give commands now")
                     return
@@ -421,7 +422,9 @@ class Remote:
             if picture:
                 data = seal(link["down_key"], b"picture", struct.pack(">I", len(data)) + data + picture)
             else:
-                data = b64(seal(link["down_key"], b"down", data))
+                plain, data = data, "P"
+                while data[0] == "P":           # on the straight line, this is the mark of a picture
+                    data = b64(seal(link["down_key"], b"down", plain))
             self.out.put((link, data, time.time() + (0 if "near" in what else 180 if picture or "done" in what or "ask" in what or "bye" in what else 15), link["m"], "bye" in what))
             if not self.posting:
                 self.posting = True
@@ -457,7 +460,7 @@ class Remote:
     def do(self, link, n, what, d):
         try:
             if what == "say":
-                self.say(link, d["id"] if isinstance(d.get("id"), int) else n, str(d.get("text", ""))[:2000].strip())
+                self.say(link, d["id"] if isinstance(d.get("id"), int) else n, str(d.get("text", ""))[:2000].strip(), d.get("after"))
             elif what == "stop":
                 self.app.stop()
             elif what in ("yes", "no"):
@@ -479,6 +482,15 @@ class Remote:
             self.send(link, {"of": n, "say": "Something went wrong on the laptop. The details are in its log.", "done": True})
 
     # ---- while the user is still speaking ----
+    def joined(self, link, after, text):
+        """After a pause the user goes on: "open YouTube" ... "and play a song". after: the number of the command before the pause.
+        If that one only opened something, both are one command, and opening it twice does no harm. Otherwise the AI still knows the first one."""
+        n, words, opened = self.before.get(link["up_topic"], (0, "", False))
+        if not after or after != n:
+            return text
+        rest = re.sub(r"^(?:(?:and then|and|then|also|aur|phir|और|फिर)\s+)+", "", text, flags=re.I)
+        return f"{words} and {rest}" if opened and rest else rest or text
+
     def tell(self):
         """Their words, one after the other. If several are waiting, only the newest count."""
         newest = {}
@@ -494,7 +506,7 @@ class Remote:
                     if self.app.agent and not self.locked():
                         self.app.prepare()
                 else:
-                    self.hear(link, d.get("id"), str(d.get("text", ""))[:2000].strip(), what, bool(d.get("still")))
+                    self.hear(link, d.get("id"), self.joined(link, d.get("after"), str(d.get("text", ""))[:2000].strip()), what, bool(d.get("still")))
             except Exception as e:
                 log("ERROR", f"words from the phone: {type(e).__name__} {e}")
 
@@ -545,7 +557,7 @@ class Remote:
             app.wake("from the phone", quiet=True)
         app.last = time.time()
 
-    def say(self, link, n, text):
+    def say(self, link, n, text, after=None):
         app = self.app
         if not text:
             return
@@ -553,9 +565,10 @@ class Remote:
         with self.turn:
             self.latest, self.over[link["up_topic"]] = (text, time.time()), n
             now = self.now
+            whole = self.joined(link, after, text)
             if now and now.get("live") and now["n"] == n and now["link"] is link:       # begun already
                 now["live"] = False
-                return app.go_on(text, True)
+                return app.go_on(whole, True)
             if app.state == "working" and not self.now and same(text, app.command):
                 self.now = {"link": link, "n": n, "asked": None, "slept": False, "told": time.time() - 12, "step": ""}
                 return                                  # this laptop heard it, too, and is on it already
@@ -577,7 +590,7 @@ class Remote:
                 return end(self.LOCKED)
             log("APP", "a command from the phone")
             self.take(link, n)
-            app.start(text)
+            app.start(whole)
 
     # ---- called by the app ----
     def step(self, text):
@@ -585,7 +598,7 @@ class Remote:
         now = self.now
         if now and text != now["step"] and (self.straight(now["link"]) or time.time() - now["told"] > 20):
             now["told"], now["step"] = time.time(), text
-            threading.Thread(target=self.send, args=(now["link"], {"of": now["n"], "step": short(text, 300)}), daemon=True).start()
+            self.send(now["link"], {"of": now["n"], "step": short(text, 300)})     # it only puts it into the queue, so the steps stay in order
 
     def part(self, text):
         """An answer while it is still being written, so that nobody has to wait for all of it. Through the relay only its first sentence, because of the limit."""
@@ -619,7 +632,10 @@ class Remote:
                 self.send(now["link"], {"of": now["n"], "asked": q, "ok": bool(p["ok"])})
 
     def finished(self, reply):
-        now, self.now = self.now, None
+        now = self.now
+        if now:
+            self.before[now["link"]["up_topic"]] = now["n"], self.app.command.rstrip(" ."), bool(getattr(self.app, "only_opened", False))
+        self.now = None
         if not now:
             return
         if now["slept"] and self.app.state == "awake":

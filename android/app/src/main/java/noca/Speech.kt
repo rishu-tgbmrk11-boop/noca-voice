@@ -34,7 +34,31 @@ class Speech(private val c: Context) {
         private const val PAUSE_PATIENT = 1300L         // while somebody works on it already, waiting costs nothing
         private const val PAUSE_PATIENT_SLOW = 2000L
         // Nobody ends a sentence with these. If the speech recognition does, it is asked to go on listening, and both halves count.
-        private val HALF = Regex(".+ (and|or|the|a|an|my|your|of|with|play|aur|ka|ke|ki|और|का|के|की)$", RegexOption.IGNORE_CASE)
+        val HALF = Regex(".+ (and|or|the|a|an|my|your|of|with|play|aur|ka|ke|ki|और|का|के|की)|(.* )?(do one thing|one more thing|ek kaam karo|ek kaam kar|suno|listen|एक काम करो|सुनो)", RegexOption.IGNORE_CASE)
+        private const val PAUSE_HALF = 4000L
+        private const val OPEN = 6500L                  // so long after the last word the ears stay open for more: see listenOn()
+
+        /** What is new in these words, of which some were handed out already. The speech recognition may have corrected one of those meanwhile. */
+        fun rest(now: String, given: String): String {
+            if (given.isEmpty()) return now
+            if (now.startsWith("$given ", true) || now.equals(given, true)) return now.substring(given.length).trim()
+            val w = now.split(' ')
+            val k = given.split(' ').size
+            fun off(j: Int) = far(w.take(j).joinToString(" ").lowercase(), given.lowercase()).toFloat() / given.length
+            val j = (maxOf(0, k - 2)..minOf(w.size, k + 2)).minByOrNull { off(it) } ?: return now
+            return if (off(j) <= 0.4f) w.drop(j).joinToString(" ") else now         // otherwise it has begun anew
+        }
+
+        private fun far(a: String, b: String): Int {
+            var row = IntArray(b.length + 1) { it }
+            for (i in 1..a.length) {
+                val next = IntArray(b.length + 1)
+                next[0] = i
+                for (j in 1..b.length) next[j] = minOf(row[j] + 1, next[j - 1] + 1, row[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+                row = next
+            }
+            return row[b.length]
+        }
         val GOES_ON = Regex(".*\\b(and|or|to|the|a|an|for|with|that|of|in|on|at|my|is|say|saying|aur|ki|ko|ka|ke|se|mein|और|कि|को|का|के|से|में)$", RegexOption.IGNORE_CASE)
         const val NOTHING = "I did not hear anything."
         private val WRONG = mapOf(
@@ -99,12 +123,50 @@ class Speech(private val c: Context) {
         if (store.hears == "ai") { stop(); record(ready, heard, done) } else listen(ready, heard, done, 3)
     }
 
+    /** Speech with pauses in it. given: what was handed out in this round of the speech recognition. half: the beginning of a sentence that has not gone on yet. fresh: not handed out yet. */
+    private class Flow(val stays: () -> Boolean, val part: (String) -> Unit) {
+        var given = ""
+        var half = ""
+        var fresh = ""
+        var any = false
+        var at = android.os.SystemClock.uptimeMillis()
+    }
+    private var flow: Flow? = null
+    private var shut: (() -> Unit)? = null              // ends it, and hands out what is left
+    /** Are the ears still open, although a part of the speech was handed out already? */
+    val open get() = flow?.any == true
+
+    /** Like listen(), but while stays() is true, a pause ends only a part of what is said. The ears stay open for the next one until nothing has come for a while. Then done gets null. */
+    fun listenOn(ready: () -> Unit, heard: (String) -> Unit, stays: () -> Boolean, part: (String) -> Unit, done: (String?, String) -> Unit) {
+        others = emptyList()
+        if (store.hears == "ai") { stop(); return record(ready, heard, done) }
+        val f = Flow(stays, part)
+        listen(ready, heard, done, 3, flow = f)
+        shut = {
+            val left = f.fresh.ifEmpty { f.half }
+            stop()
+            if (left.isNotEmpty()) part(left)
+            done(null, if (f.any || left.isNotEmpty()) "" else NOTHING)
+        }
+        main.postDelayed(object : Runnable {
+            override fun run() {
+                if (flow !== f) return
+                if ((f.any || stays()) && android.os.SystemClock.uptimeMillis() - f.at >= OPEN) { Diary.add("nothing more was said"); shut?.invoke() } else main.postDelayed(this, 300)
+            }
+        }, OPEN)
+    }
+
+    /** The user is finished, and does not want to wait for the end of the pause. */
+    fun enough() { shut?.invoke() }
+
     /** For a yes or a no: always the phone itself, which is faster. */
     fun listenShort(ready: () -> Unit, done: (String?, String) -> Unit) = listen(ready, {}, done, 3, more = 0)
 
     /** before: the first half of the sentence. more: how often it may go on after such a half. */
-    private fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit, tries: Int, before: String = "", more: Int = 2) {
+    private fun listen(ready: () -> Unit, heard: (String) -> Unit, done: (String?, String) -> Unit, tries: Int, before: String = "", more: Int = 2, flow: Flow? = null) {
+        val end = shut
         stop()
+        if (flow != null) { this.flow = flow; shut = end }
         val mine = turn
         // On the phone itself where it can, so that the voice goes nowhere.
         val own = itself(c)
@@ -127,6 +189,24 @@ class Speech(private val c: Context) {
             main.removeCallbacks(enough)
             if (ears === e) ears = null
             e.destroy()
+            if (flow != null && (flow.any || flow.stays())) {
+                val new = "${flow.half} ${if (words == null) "" else rest(words, flow.given)}".trim()
+                flow.given = ""
+                flow.fresh = ""
+                Diary.add("${if (new.isEmpty()) "nothing new" else "${new.split(' ').size} words"} ${after()}, the ears stay open")
+                if (new.isNotEmpty() && (HALF.matches(new) || words == null)) flow.half = new
+                else if (new.isNotEmpty()) { flow.half = ""; flow.any = true; flow.at = android.os.SystemClock.uptimeMillis(); flow.part(new) }
+                if (turn != mine || this.flow !== flow) return
+                if (words == null && wrong != NOTHING) {        // no internet, no microphone
+                    stop()
+                    if (new.isNotEmpty()) flow.part(new)
+                    return done(null, if (flow.any || new.isNotEmpty()) "" else wrong)
+                }
+                main.postDelayed({ if (turn == mine) listen({}, heard, done, 3, flow = flow) }, 40)
+                return
+            }
+            this.flow = null
+            shut = null
             val all = "$before ${words.orEmpty()}".trim()
             if (words != null && more > 0 && turn == mine && HALF.matches(all) && !whole(all)) {
                 Diary.add("half a sentence ${after()}, listening on")
@@ -141,6 +221,16 @@ class Speech(private val c: Context) {
         }
         enough = Runnable {
             if (over || turn != mine) return@Runnable
+            if (flow != null && flow.stays()) {         // only a part of it. The ears stay open
+                val new = flow.fresh
+                flow.given = last
+                flow.half = ""
+                flow.fresh = ""
+                flow.any = true
+                Diary.add("a part of ${new.split(' ').size} words ${after()}")
+                if (new.isNotEmpty()) flow.part(new)
+                return@Runnable
+            }
             e.stopListening()                           // it gives its last word now, or else we take what we have
             main.postDelayed({ if (!over && turn == mine) finish(last) }, 450)
         }
@@ -155,13 +245,19 @@ class Speech(private val c: Context) {
                 val now = best(b)
                 if (now.isEmpty() || now == last || over) return
                 last = now
-                heard("$before $now".trim())
                 val at = android.os.SystemClock.uptimeMillis()
+                val new = if (flow == null) now else "${flow.half} ${rest(now, flow.given)}".trim()
+                if (flow != null) {
+                    if (new.isEmpty() || new == flow.half || new == flow.fresh) return
+                    flow.fresh = new
+                    flow.at = at
+                }
+                heard("$before $new".trim())
                 if (came > 0) gap = maxOf(gap, at - came)
                 came = at
                 val pause = if (patient()) (gap * 3 / 2).coerceIn(PAUSE_PATIENT, PAUSE_PATIENT_SLOW) else (gap * 3 / 2).coerceIn(PAUSE, PAUSE_SLOW)
                 main.removeCallbacks(enough)
-                main.postDelayed(enough, if (GOES_ON.matches(now)) pause * 2 else if (whole(now)) PAUSE_WHOLE else pause)
+                main.postDelayed(enough, if (flow != null && flow.stays() && HALF.matches(new)) PAUSE_HALF else if (GOES_ON.matches(new)) pause * 2 else if (whole(new)) PAUSE_WHOLE else pause)
             }
             override fun onError(code: Int) {
                 if (last.isNotEmpty() && !over) return finish(last)          // it had understood something before
@@ -174,7 +270,7 @@ class Speech(private val c: Context) {
                     over = true
                     if (ears === e) ears = null
                     e.destroy()
-                    main.postDelayed({ if (turn == mine) listen(ready, heard, done, tries - 1, before, more) }, 400)
+                    main.postDelayed({ if (turn == mine) listen(ready, heard, done, tries - 1, before, more, flow) }, 400)
                     return
                 }
                 finish(null, WRONG[code] ?: OTHER)
@@ -216,6 +312,8 @@ class Speech(private val c: Context) {
 
     fun stop() {
         turn++
+        flow = null
+        shut = null
         ears?.destroy()
         ears = null
         quiet()

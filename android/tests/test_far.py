@@ -164,6 +164,9 @@ def words_live():
     def page():
         P.adb("shell", f"input keyevent KEYCODE_HOME; sleep 0.5; am start -n {APP}/noca.MainActivity --ez laptop true"); until("It is on.")
 
+    def quiet():
+        until("Button Speak", 12)           # the ears stay open for a while
+
     def say(*ears, press="Speak"):
         app.did.clear(); app.times.clear(); S.all.clear()
         T.hears(*ears); tap(press)
@@ -181,14 +184,28 @@ def words_live():
     check("the answer grows on the phone", "The cat has two ears." in until("two ears."), lines())
     app.end.set(); until("It is done."); wait(lambda: not R.now)
     say("open YouTube and play the", ">Hanuman Chalisa")
-    check("a sentence that was cut off in the middle goes on", wait(lambda: app.did and app.did[-1].endswith("open YouTube and play the Hanuman Chalisa") and app.did[-1].startswith("(all)"), 12), app.did); app.end.set(); wait(lambda: not R.now); time.sleep(1)
+    check("a sentence that was cut off in the middle goes on", wait(lambda: app.did and app.did[-1].endswith("open YouTube and play the Hanuman Chalisa") and app.did[-1].startswith("(all)"), 12), app.did); app.end.set(); wait(lambda: not R.now)
+    quiet()
     say(">open Paint ... and draw a cat")
-    check("after a pause in the middle, the rest is added", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(begins) open Paint" in app.did, app.did); app.end.set(); wait(lambda: not R.now); time.sleep(1)
-    say("open Paint with a", "!7")
-    check("if nothing more comes, half a sentence is enough", wait(lambda: app.did and app.did[-1].endswith("open Paint with a") and not app.did[-1].startswith("(begins)"), 12), app.did); app.end.set(); wait(lambda: not R.now); time.sleep(1)
+    check("after a short pause in the middle, the rest is added", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(begins) open Paint" in app.did, app.did); app.end.set(); wait(lambda: not R.now); quiet()
+    say(">open YouTube ... ... ... ... and play Hanuman Chalisa"); app.only_opened = True
+    wait(lambda: "(all) open YouTube" in app.did, 8); app.end.set()
+    check("after a pause of almost three seconds it still listens, without another tap", wait(lambda: app.did and app.did[-1] == "(all) open YouTube and play Hanuman Chalisa", 12), app.did); app.only_opened = False
+    app.end.set(); wait(lambda: not R.now); quiet()
+    say(">do one thing ... ... ... find my resume")
+    check("a beginning like that is no command of its own", wait(lambda: app.did and app.did[-1] == "(all) do one thing find my resume", 14) and not any(d.startswith("(all) do one thing") and "resume" not in d for d in app.did), app.did); app.end.set(); wait(lambda: not R.now); quiet()
+    app.added.clear(); say(">find my resume ... ... ... ... and mail it to me")
+    check("what is said while the laptop works is added to it", wait(lambda: app.added == ["and mail it to me"], 14), (app.added, app.did)); app.end.set(); wait(lambda: not R.now); quiet()
+    say("open Paint with a", "!7", "!7", "!7", "!7", "!7")
+    check("if nothing more comes, half a sentence is enough", wait(lambda: app.did and app.did[-1].endswith("open Paint with a") and not app.did[-1].startswith("(begins)"), 14), app.did); app.end.set(); wait(lambda: not R.now); quiet()
+    say(">open Paint ... ... ... ... ... ... ... ... ... ... ... ... ... ... stranger talking")
+    quiet(); app.end.set(); time.sleep(3)
+    check("after a longer silence the ears are closed", not any("stranger" in d for d in app.did) and "Button Speak" in lines(), (app.did, lines())); wait(lambda: not R.now)
+    say(">open Paint and draw"); wait(lambda: any("draw" in d for d in app.did)); tap("Tap when done")
+    check("a tap ends it at once", wait(lambda: app.did[-1] == "(all) open Paint and draw", 3) and "Button Speak" in until("Button Speak", 3), (app.did, lines())); app.end.set(); wait(lambda: not R.now)
     T.switch_on(); P.adb("shell", "input keyevent KEYCODE_HOME"); time.sleep(1)
-    say(">on my laptop open Paint and draw a cat", press="Ask Jarvis")
-    check("with the floating button it is the same, once it is clear that the laptop is meant", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(gets ready)" in app.did and any(d.startswith("(begins)") for d in app.did), app.did); app.end.set(); wait(lambda: not R.now); time.sleep(1)
+    say(">on my laptop open Paint ... ... ... ... and draw a cat", press="Ask Jarvis"); app.only_opened = True; wait(lambda: "(all) open Paint" in app.did, 10); app.end.set()
+    check("with the floating button it is the same, once it is clear that the laptop is meant", wait(lambda: app.did and app.did[-1] == "(all) open Paint and draw a cat", 12) and "(gets ready)" in app.did and any(d.startswith("(begins)") for d in app.did), app.did); app.only_opened = False; app.end.set(); wait(lambda: not R.now); time.sleep(8)
     r.dial = lambda a: None; R.straight(R.links[0]).close(); time.sleep(0.5)
     page(); time.sleep(1)
     say(">open Paint and draw a cat")
