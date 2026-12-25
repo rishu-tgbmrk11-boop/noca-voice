@@ -1,7 +1,7 @@
 {
- "code": 8,
- "name": "0.8",
- "url": "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.8/noca-voice.apk",
- "sha256": "f3b9589d23b082e036bc79ab9529251b543809e7262a511a009d93f00e6dbd53",
- "news": "Faster, and it works without a key for simple commands. Choose your people once, then say call Mum. It starts to speak while it still thinks."
+ "code": 9,
+ "name": "0.9",
+ "url": "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.9/noca-voice.apk",
+ "sha256": "317bc26032e93eb09ba17b1c23432d48c6fbc8b881fa2ad00c8b49dea2cae508",
+ "news": "Your laptop now begins while you are still speaking. In the same Wi-Fi it is much faster, and half sentences are not cut off any more."
 }
