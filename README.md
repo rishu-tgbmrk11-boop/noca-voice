@@ -66,6 +66,7 @@ It uses only NOCA's controller, not NOCA's own agent or its security sandbox.
 - `shortcuts.json` and `routines.json` hold your own commands and the tasks you saved, with the text they type.
 - `browser/` is the profile of its own background browser. If you sign in to a site there, it stays signed in.
 - `task.json` holds the plan and notes of the last long task, and `memory.txt` what you asked it to remember. Both stay on your computer, but Claude reads them.
+- **Commands from your phone** are off until you link one. How they travel, and who could give them, stands [below](#this-laptop-from-your-phone).
 - `logs/` on your computer keeps your commands, every step and any text it typed.
 
 ## Requirements
@@ -147,6 +148,27 @@ What you should know:
 - A phone that sleeps may leave the Wi-Fi. Then it asks you to unlock it.
 - It is tested on a virtual phone and used on a first real one, a Xiaomi with Android 14. Please [report](https://github.com/rishu-tgbmrk11-boop/noca-voice/issues/new/choose) what goes wrong on yours.
 - iPhones cannot be used this way.
+
+### This laptop, from your phone
+
+You are in another room, or on the bus, and the laptop at home does what you tell your phone. Both need the internet, but not the same Wi-Fi, and no port is opened.
+
+1. Install the [app](android/README.md#install) on the phone, version 0.7 or newer. For this alone it needs no AI key and no accessibility service.
+2. On the laptop, right-click its icon near the clock and choose "Control this laptop from my phone". Or say "let my phone control this laptop".
+3. Point the camera of the phone at the code and open the link. Compare the six digits, and click Yes on the laptop.
+
+Then open **My laptop** in the app, and type or speak. Or tap the floating button in any app and start with "On my laptop": "On my laptop, pause the music."
+
+- What needs a yes comes to the phone as a question. The laptop itself stays quiet meanwhile, and sleeps again afterwards.
+- "Show me its screen" sends one picture. Apps that you hid are black in it.
+- **The laptop has to be on, awake and unlocked.** On its lock screen it can do nothing, and says so. It can stay awake for the phone while it is plugged in: that is in the menu of its icon.
+
+What you should know:
+
+- **Whoever holds your unlocked phone can command your laptop.** Lost it? Choose "Forget linked phones" in the menu of the icon, or say "forget my phone".
+- Phone and laptop meet at a relay, the free public server of [ntfy](https://ntfy.sh). Everything is locked before it leaves either of them (AES-256-GCM, with keys that only these two have), so the relay sees that something is sent, when, how much and from which internet address, but not what. Answers and pictures wait there, locked, for up to 12 and 3 hours.
+- Every message is numbered and dated. What was changed, repeated or held back for more than two minutes is not carried out.
+- The free relay takes 250 messages a day, which is enough for about 50 commands. With an ntfy server of your own there is no such limit: put `"relay": "https://your.server"` into `config.json` before you link the phone.
 
 ## Use
 
@@ -243,6 +265,7 @@ Say "check yourself" first: it finds most problems and says how to fix them. If 
 | `behind.py` | Uses an app window that stays behind yours |
 | `phone.py`, `hand.jar` | Your Android phone, over a cable or Wi-Fi. `hand.jar` is built from `android/hand` |
 | `mirror.py`, `qr.py` | The phone live in a window, and the code that links it |
+| `remote.py` | Commands from your phone, from anywhere |
 | `doctor.py` | Checks that everything works, and says how to fix it |
 | `instant.py` | Everyday actions in the window in front, without the AI |
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
@@ -277,6 +300,7 @@ The other tests use none:
 .venv\Scripts\python tests\test_report.py    # that a problem report holds nothing private
 .venv\Scripts\python tests\test_gate.py      # which buttons need a yes
 .venv\Scripts\python tests\test_phone.py     # what it may do on a phone, with a pretend one
+.venv\Scripts\python tests\test_remote.py    # commands from the phone, and what a stranger or a bad relay could try
 .venv\Scripts\python tests\test_behind.py    # a real browser and a real app in the background; you can go on working
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
 .venv\Scripts\python tests\test_instant.py   # scrolling, tabs, undo and clicks by name, and what is left to Claude

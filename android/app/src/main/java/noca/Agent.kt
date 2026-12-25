@@ -46,7 +46,7 @@ object Agent {
     private val working = AtomicBoolean()
     val busy get() = working.get()
 
-    fun stop() { ai?.stop() }
+    fun stop() { ai?.stop(); Far.stop() }
 
     private var shown: Screen = Screen()                // what the numbers of the AI stand for
     private var left = 0                                // how many times the user's yes still counts
@@ -63,8 +63,10 @@ object Agent {
 
     /** Run on a thread of its own. Returns what to say. others: what else the speech recognition thought it heard. */
     fun run(hands: Hands, store: Store, command: String, watch: Watcher, others: List<String> = emptyList()): String {
-        val brain = store.brain ?: return "First choose an AI in the app."
         if (!working.compareAndSet(false, true)) return "I am still working on something."
+        val far = Far.meant(store, command)
+        if (far != null) try { return if (hands.locked) "Unlock the phone first." else Far.run(store, far, watch) } catch (e: Problem) { return e.message!! } finally { working.set(false) }
+        val brain = store.brain ?: return "First choose an AI in the app.".also { working.set(false) }
         val soon = try { Instant.run(hands, store, command) } catch (e: Exception) { null }
         if (soon != null || hands.locked) {
             working.set(false)

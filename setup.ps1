@@ -51,7 +51,7 @@ if (-not $SkipModels) {
 if (-not $SkipModels) { Invoke-Step 'Downloading the voice model (26 MB)' { & $py -c "import voiceid; voiceid.model_path()" } }
 if (-not $SkipModels) { Invoke-Step 'Downloading its natural voice (63 MB)' { & $py natural.py } }
 Write-Host "`n== Checking that it works" -ForegroundColor Cyan
-$failed = foreach ($t in 'decide', 'gate', 'phone', 'brain', 'report', 'hands', 'skills', 'instant', 'app') {
+$failed = foreach ($t in 'decide', 'gate', 'phone', 'brain', 'report', 'hands', 'skills', 'instant', 'remote', 'app') {
     $said = & $py "tests\test_$t.py"
     if ($LASTEXITCODE -eq 0) { Write-Host "$t`: $($said | Select-Object -Last 1)" } else { $t; Write-Host "$t`: FAILED"; $said | Where-Object { $_ -match '^BAD|Error|private words' } | Select-Object -First 10 | Out-Host }
 }

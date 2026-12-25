@@ -32,6 +32,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- The code on the laptop opens website/link.html, and that this. The app asks first, and linking also needs a yes on the laptop. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nocavoice" android:host="link" />
+            </intent-filter>
         </activity>
 
         <activity android:name="noca.AskActivity" android:exported="true" android:theme="@style/Clear" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="">

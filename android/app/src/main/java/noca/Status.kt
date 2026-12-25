@@ -19,7 +19,7 @@ class Status(private val c: Context) {
         })
     }
 
-    private fun note(title: String, text: String) = Notification.Builder(c, "work").setSmallIcon(R.drawable.small).setColor(INK).setContentTitle(title).setContentText(text)
+    private fun note(title: String, text: String, board: String = "work") = Notification.Builder(c, board).setSmallIcon(R.drawable.small).setColor(INK).setContentTitle(title).setContentText(text)
         .setStyle(Notification.BigTextStyle().bigText(text)).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE)
         .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
 
@@ -29,10 +29,18 @@ class Status(private val c: Context) {
     fun done(command: String, reply: String) = show(note(reply, "\u201c$command\u201d").setAutoCancel(true).setTimeoutAfter(600_000))
     fun clear() = board.cancel(1)
 
+    /** The laptop needs a yes, and the app is not open: this one may be seen and heard. */
+    fun question(text: String) {
+        board.createNotificationChannel(NotificationChannel("ask", "Questions of your laptop", NotificationManager.IMPORTANCE_HIGH))
+        runCatching { board.notify(2, note("Your laptop asks", text, "ask").setAutoCancel(true).setTimeoutAfter(140_000)
+            .setContentIntent(PendingIntent.getActivity(c, 2, Intent(c, MainActivity::class.java).putExtra("laptop", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build()) }
+    }
+    fun answered() = board.cancel(2)
+
     private fun show(b: Notification.Builder) { runCatching { board.notify(1, b.build()) } }
 }
 
 /** The Stop button of that notification. */
 class StopIt : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { Hands.me?.bubble?.cancel() }
+    override fun onReceive(c: Context, i: Intent) { Far.stop(); Hands.me?.bubble?.cancel() }
 }

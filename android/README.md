@@ -16,6 +16,8 @@ Say it, and your phone does it: this app opens apps, taps, types and scrolls for
 - Free AIs can be slow. It measures how long each model takes, and goes on with the next one when one is slow.
 - New versions come inside the app: it looks once a day and shows an Update button. The first time, Android asks you to allow it.
 
+- **My laptop:** with [noca-voice on your Windows laptop](../README.md), the phone also gives the laptop commands, from anywhere. For that alone, the app needs no AI key and no accessibility service. [How it works, and what to know](../README.md#this-laptop-from-your-phone).
+
 ## Its rules, checked in the code
 
 - Buttons that send, post, call, delete, pay, book or install, and permission questions, stay locked until you say yes. One yes is for one button.
@@ -29,6 +31,8 @@ The rules are written by [build_rules.py](build_rules.py) out of the files of th
 ## What is sent where
 
 What is on the screen while it works on a command goes to the AI you chose, with your own key, and to nobody else. There is no server of ours. Once a day it asks this project's website on GitHub whether there is a newer version, and sends nothing about you with it. Your voice is turned into text by the speech recognition of your phone: on the phone itself where the phone can do that, otherwise by the service it uses for that, such as Google's. In the settings you can also let the AI itself listen, which is best for mixed languages: then the recording of each command goes to it, too. Codes in messages, such as those for logging in, are left out of what the AI gets to read. The key is encrypted with Android's key store. The last 30 commands stay on the phone, and so does a log for finding problems, without words, texts or names; you can share that in the settings.
+
+Commands for your own laptop do not go to the AI of the phone. They go to the laptop, locked, through a relay that cannot read them.
 
 With a **free** Google Gemini key, Google may use what is sent to improve its products, and people may read it. So keep private things off the screen, or use a paid key.
 
@@ -62,6 +66,7 @@ python publish.py "What is new"              # a signed version for the Update b
 # on an emulator without personal things on it: these press real buttons. Emulators have no speech recognition,
 # so the test version brings pretend ears (app/src/debug), which are not in the real app
 python tests/test_app.py app/build/outputs/apk/debug/app-debug.apk
+python tests/test_far.py app/build/outputs/apk/debug/app-debug.apk    # My laptop, against the real remote.py; on Windows only
 python tests/tasks.py haiku                  # everyday tasks with a real AI; uses your own Claude limit
 ```
 
@@ -71,6 +76,7 @@ python tests/tasks.py haiku                  # everyday tasks with a real AI; us
 | `Hands.kt` | Taps, types, scrolls and opens apps |
 | `Agent.kt` | One command: asks the AI, does what it says, shows it the new screen |
 | `Instant.kt` | What needs no AI |
+| `Far.kt` | Commands for the user's laptop |
 | `Gate.kt`, `Rules.java` | What needs a yes |
 | `Ai.kt` | Talks to the AI, with limits and errors |
 | `Update.kt` | New versions: finds, checks and installs them |

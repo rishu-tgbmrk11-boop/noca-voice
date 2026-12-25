@@ -22,6 +22,7 @@ import kotlin.math.abs
 const val INK = 0xFF1D0D09.toInt()
 const val BLUE = 0xFF9CC0FF.toInt()
 const val RED = 0xFFFF6242.toInt()
+const val SUN = 0xFFFFD05C.toInt()
 
 /** The five lines of the logo. They move while it listens. */
 class Wave(c: Context, private val color: Int) : View(c) {
@@ -189,7 +190,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     fun listen(again: Int = 2) {
         if (Agent.busy) return
         val mine = ++round
-        if (!store.ready) return put("First open the app and choose an AI.", stoppable = false).also { fade(4000) }
+        if (!store.ready && store.far.isEmpty()) return put("First open the app and choose an AI.", stoppable = false).also { fade(4000) }
         if (!speech.canHear) {
             hands.startActivity(android.content.Intent(hands, MainActivity::class.java).putExtra("type", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return

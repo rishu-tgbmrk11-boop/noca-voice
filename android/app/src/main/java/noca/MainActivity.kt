@@ -51,11 +51,14 @@ class MainActivity : Activity() {
         }
         setContentView(scroll)
         if (b != null) where = b.getString("where", "home")
+        came(intent.takeIf { b == null })
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
     }
 
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); b.putString("where", where) }
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); intent = i; came(i) }
+    override fun onPause() { super.onPause(); Far.changed = null }
+    override fun onDestroy() { super.onDestroy(); ears?.close() }
     override fun onResume() {
         super.onResume()
         draw()
@@ -142,10 +145,13 @@ class MainActivity : Activity() {
 
     private fun draw() {
         page.removeAllViews()
+        Far.changed = null
+        (page.parent as? View)?.setBackgroundColor(if (where == "laptop") SUN else BLUE)
         when {
             where == "key" -> drawKey()
             where == "settings" -> drawSettings()
             where == "hide" -> drawHide()
+            where == "laptop" -> drawLaptop()
             !store.ready || !hasHands -> drawSetup()
             else -> drawHome()
         }
@@ -180,6 +186,9 @@ class MainActivity : Activity() {
                 put(words("That happens with every app that is not from the Play Store. Open the app info, tap the three dots at the top right, and choose \"Allow restricted settings\". The three dots only appear after you tried to switch it on once."), 6)
                 put(button("Open app info", false) { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, 12, false)
             }
+            put(words("Only want to control your laptop?", 21f, true), 30)
+            put(words("That needs none of these steps, only noca-voice on your Windows laptop."), 4)
+            put(button("My laptop", false) { go("laptop") }, 12, false)
         }
     }
 
@@ -274,6 +283,7 @@ class MainActivity : Activity() {
             row.addView(button("Do it") { send() })
             if (Speech.canHear(this@MainActivity)) row.addView(button("Speak", false) { Hands.me?.bubble?.listen() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
             put(row, 14)
+            put(button(if (store.far.isEmpty()) "Control my laptop" else "My laptop", false) { go("laptop") }, 10, false)
             if (typing) { f.requestFocus(); f.postDelayed({ getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(f, 0) }, 200) }
             if (Hands.me == null) put(words("Android has paused it. Switch noca-voice off and on again in the accessibility settings." + if (SAVES) " If it happens again: open the app info, allow Autostart, and set the battery saver to No restrictions. Phones of this brand switch apps off to save power." else "", 17f, true), 16)
         }
@@ -292,6 +302,133 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    // ---- the laptop ----
+    private var code = ""                               // what the code on the laptop said, until the user has decided
+    private var digits = ""
+    private var wrong = ""
+    private var ears: Speech? = null
+
+    private fun came(i: Intent?) {
+        if (i?.getBooleanExtra("laptop", false) == true) where = "laptop"
+        val u = i?.data ?: return
+        if (u.scheme == "nocavoice" && u.host == "link") { code = u.path.orEmpty().trim('/'); digits = ""; wrong = ""; where = "laptop" }
+        i.data = null
+    }
+
+    private fun drawLaptop() {
+        val link = Far.link(store)
+        part(SUN) {
+            top(if (code.isNotEmpty()) "Link with a laptop?" else if (link == null) "Your laptop, from here." else link.name, true)
+            when {
+                digits.isNotEmpty() -> {
+                    put(words("Does your laptop show the same digits? Then click Yes there.", 17f), 14)
+                    put(words(digits, 44f, true), 10)
+                }
+                code.isNotEmpty() -> {
+                    put(words("Go on only if you have just opened this code on your own laptop. This phone can then give that laptop commands, and what you say here goes to it.", 17f), 14)
+                    val told = words(wrong, 17f, true)
+                    put(button("Link it") {
+                        told.text = "Calling the laptop"
+                        val now = code
+                        Thread {
+                            val bad = try { Far.pair(store, now) { d -> runOnUiThread { digits = d; draw() } }; "" } catch (e: Problem) { e.message!! } catch (e: Exception) { Diary.add("linking: ${e.javaClass.simpleName}"); "Linking did not work." }
+                            runOnUiThread { if (code == now) { digits = ""; wrong = bad; if (bad.isEmpty()) code = ""; draw() } }
+                        }.start()
+                    }, 16, false)
+                    put(button("Cancel", false) { code = ""; wrong = ""; go("home") }, 10, false)
+                    put(told, 12)
+                }
+                link == null -> put(words("You are in another room, or on the bus. Say it here, and your laptop at home does it."), 14)
+                else -> talkTo()
+            }
+        }
+        part(Color.WHITE, true) {
+            if (code.isNotEmpty()) put(words("Afterwards, sending, paying and deleting on the laptop still need your yes. That question then comes to this phone."))
+            else if (link == null) {
+                put(words("Link it once", 21f, true))
+                put(words("1. Install noca-voice on your Windows laptop, from the website.\n2. There, right-click its icon near the clock and choose \"Control this laptop from my phone\". Or say \"Jarvis, let my phone control this laptop\".\n3. Point the camera of this phone at the code, and open the link."), 6)
+                put(button("Open the website", false) { open("https://rishu-tgbmrk11-boop.github.io/noca-voice/") }, 14, false)
+                put(words("Good to know", 21f, true), 26)
+                put(words("\u2022 The laptop has to be on, awake and unlocked.\n\u2022 It works from anywhere with internet. Phone and laptop meet at a free relay, ntfy.sh. What they say is locked before it leaves them, so the relay sees only when and how much.\n\u2022 Whoever holds this phone unlocked can command the laptop. If you lose it, choose \"Forget linked phones\" on the laptop."), 6)
+            } else {
+                val live = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                fun show() {
+                    live.removeAllViews()
+                    Far.question?.let { q ->
+                        live.put(words(q, 21f, true), 0)
+                        val row = LinearLayout(this@MainActivity)
+                        row.addView(button("Yes") { Far.answer(true) })
+                        row.addView(button("No", false) { Far.answer(false) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+                        live.put(row, 12)
+                    }
+                    if (Far.doing.isNotEmpty() && Far.question == null) { live.put(words(Far.doing, 21f, true), 0); live.put(button("Stop", false) { Far.stop() }, 10, false) }
+                    Far.picture?.let { live.put(screen(it), 14) }
+                    val said = ArrayList<ArrayList<Pair<Boolean, String>>>()        // the newest command on top, each with its answers below
+                    for (t in Far.talk) { if (t.first || said.isEmpty()) said.add(ArrayList()); said.last().add(t) }
+                    for (one in said.asReversed().take(12)) for ((n, t) in one.withIndex()) live.put(words(t.second, 17f, t.first), if (n == 0) 18 else 2)
+                    if (Far.talk.isEmpty() && Far.doing.isEmpty()) {
+                        live.put(words("You could say", 21f, true))
+                        for (s in listOf("Is my download finished?", "Pause the music", "Find my resume and mail it to me")) live.put(button(s, false) { Far.start(this@MainActivity, store, s) }, 10, false)
+                    }
+                    live.put(words("With the floating button it works in every app: start with \"On my laptop\"."), 26)
+                    live.put(button("End the link", false) { ask("End the link with ${link.name}?") { Far.forget(store); draw() } }, 14, false)
+                }
+                Far.changed = { if (store.far.isEmpty()) draw() else show() }
+                show()
+                put(live)
+            }
+        }
+    }
+
+    private fun ask(question: String, act: () -> Unit) = AlertDialog.Builder(this).setTitle(question).setPositiveButton("Yes") { _, _ -> act() }.setNegativeButton("No", null).show()
+
+    private fun LinearLayout.talkTo() {
+        val state = words(Far.state.ifEmpty { "Looking for it" }, 17f)
+        put(state, 6)
+        Thread {
+            val s = try { Far.hello(store) } catch (e: Problem) { e.message!! } catch (e: Exception) { "" }
+            runOnUiThread { Far.state = s; state.text = s }
+        }.start()
+        val f = field("For example: open my resume", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT, ground = Color.WHITE)
+        f.imeOptions = EditorInfo.IME_ACTION_SEND
+        f.contentDescription = "Your command for the laptop"
+        fun send() { val t = f.text.toString().trim(); if (t.isNotEmpty()) { f.setText(""); Far.start(this@MainActivity, store, t) } }
+        f.setOnEditorActionListener { _, _, _ -> send(); true }
+        put(f, 16)
+        val row = LinearLayout(this@MainActivity)
+        row.addView(button("Do it") { send() })
+        lateinit var speak: TextView
+        speak = button("Speak", false) {
+            if (!mayHear) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return@button }
+            val e = ears ?: Speech(this@MainActivity).also { ears = it }
+            if (!e.canHear) { state.text = "This phone has no speech recognition. Please type it."; return@button }
+            speak.text = "Listening"
+            e.listen({ }, { f.setText(it) }) { said, why -> speak.text = "Speak"; if (said != null) { f.setText(said); send() } else { f.setText(""); state.text = why } }
+        }
+        row.addView(speak, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+        put(row, 14)
+        lateinit var look: TextView
+        look = button("Show me its screen", false) {
+            look.text = "Asking for a picture"
+            Thread {
+                val r = runCatching { Far.look(store).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }
+                runOnUiThread { look.text = "Show me its screen"; if (r.isSuccess && r.getOrNull() != null) { Far.picture = r.getOrNull(); Far.changed?.invoke() } else state.text = r.exceptionOrNull()?.takeIf { it is Problem }?.message ?: "The picture did not arrive." }
+            }.start()
+        }
+        put(look, 10, false)
+    }
+
+    /** The laptop's screen: as wide as the phone, and larger after a tap. */
+    private fun screen(b: android.graphics.Bitmap): View {
+        val v = android.widget.ImageView(this).apply { setImageBitmap(b); adjustViewBounds = true; contentDescription = "The screen of your laptop. Tap to make it larger" }
+        val frame = android.widget.HorizontalScrollView(this).apply { addView(v) }
+        val wide = resources.displayMetrics.widthPixels - dp(44)
+        fun size(k: Float) { v.layoutParams = android.widget.FrameLayout.LayoutParams((wide * k).toInt(), (wide * k * b.height / b.width).toInt()) }
+        size(1f)
+        v.setOnClickListener { size(if (v.layoutParams.width > wide) 1f else 2.6f) }
+        return frame
     }
 
     private fun start(command: String) {

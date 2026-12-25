@@ -154,7 +154,6 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
         }
     }
 
-    private fun near(host: String) = host == "localhost" || Regex("(127|10)\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+").matches(host)
 
     private fun sleep(ms: Long) {
         val end = SystemClock.uptimeMillis() + ms
@@ -196,3 +195,6 @@ class Ai(private val brain: Store.Brain, private val key: String, private val st
         return s.replace(Regex("<(think|thought)>.*?</\\1>", RegexOption.DOT_MATCHES_ALL), "").trim()
     }
 }
+
+/** An address at home: only there, messages may travel without https. */
+fun near(host: String) = host == "localhost" || Regex("(127|10)\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+").matches(host)

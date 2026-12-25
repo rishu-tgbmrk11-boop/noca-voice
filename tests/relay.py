@@ -84,7 +84,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
         try:
-            say = lambda m: (self.wfile.write(json.dumps(m).encode() + b"\n"), self.wfile.flush())
+            here = lambda m: {**m, "attachment": {**m["attachment"], "url": f"http://{self.headers['Host']}/file/" + m["attachment"]["url"].split("/file/")[1]}} if "attachment" in m else m
+            say = lambda m: (self.wfile.write(json.dumps(here(m)).encode() + b"\n"), self.wfile.flush())
             say({"id": "o", "event": "open", "topic": topics[0]})
             while True:
                 with s.wait:
@@ -105,6 +106,63 @@ class Handler(BaseHTTPRequestHandler):
             with s.wait:
                 s.lines.remove(mine)
             self.close_connection = True
+
+
+class Voice:
+    silent, said = False, []
+
+    def say(self, text, part=False):
+        if not self.silent:
+            self.said.append(text)
+
+
+class App:
+    """As much of the app as remote.py uses. A command runs until the test lets it end."""
+    def __init__(self, r, base):
+        self.cfg, self.state, self.line, self.pending, self.voice, self.agent = {"name": "Jarvis"}, "asleep", "", None, Voice(), self
+        self.did, self.added, self.end, self.stopped, self.remote = [], [], threading.Event(), 0, r.Remote(self, base)
+
+    def wake(self, why, quiet=False):
+        self.state = "awake"
+
+    def sleep(self, quiet=False):
+        self.state = "asleep"
+        self.voice.say("Going to sleep.")
+
+    def start(self, text):
+        self.state = "working"
+        self.did.append(text)
+        self.end.clear()
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def work(self):
+        self.end.wait(20)
+        self.state = "awake"
+        self.voice.say("aloud")
+        self.remote.finished("Stopped." if self.stopped else "It is done.")
+
+    def add(self, text):
+        self.added.append(text)
+        return True
+
+    def stop(self):
+        self.stopped += 1
+        self.end.set()
+
+    def answer(self, ok):
+        p = self.pending
+        if p and not p["done"].is_set():
+            p["ok"] = ok
+            p["done"].set()
+
+    def question(self, text, wait=5):
+        """What app.permissions() does."""
+        p = self.pending = {"text": text, "done": threading.Event(), "ok": False}
+        asked = self.remote.ask(p)
+        p["done"].wait(wait)
+        self.pending = None
+        self.remote.asked(p)
+        return asked, p["ok"]
 
 
 if __name__ == "__main__":
