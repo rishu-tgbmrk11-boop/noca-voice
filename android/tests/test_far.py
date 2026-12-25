@@ -139,6 +139,16 @@ threading.Thread(target=R.listen, args=(links[0],), daemon=True).start()
 secret = P.adb("shell", f"run-as {APP} cat shared_prefs/noca.xml") if APP.endswith(".test") else ""
 check("the keys lie encrypted on the phone", not any(links[0][k] in secret for k in ("up_key", "down_key", "up_topic")), secret[:300])
 check("nothing readable went through the relay", not any(w in str(S.all) for w in ("resume", "Meera", "Jarvis")))
+if APP.endswith(".test"):            # the way of the floating button: an AI is chosen (which is never asked here), and the accessibility service is on
+    P.adb("shell", f"am force-stop {APP}; run-as {APP} sed -i 's#</map>#<string name=\"kind\">own</string><string name=\"address\">http://10.0.2.2:9/v1</string><string name=\"model\">none</string></map>#' shared_prefs/noca.xml")
+    P.adb("shell", f"settings put secure enabled_accessibility_services {APP}/noca.Hands; settings put secure accessibility_enabled 1; sleep 3; am start -n {APP}/noca.MainActivity")
+    until("What should I do?"); tap("", ("Input",)); P.type("On my laptop, open Paint"); tap("Do it")
+    check("\"on my laptop\" goes to the laptop from everywhere, and only what it should do", wait(lambda: app.did[-1] == "open Paint"), (app.did[-2:], lines()))
+    got.clear(); threading.Thread(target=lambda: got.append(app.question("Close the old one?", 40)), daemon=True).start()
+    until("Close the old one?"); tap("Yes")
+    check("its question stands above whatever is open", wait(lambda: got == [(True, True)]), (got, lines()))
+    app.end.set()
+    check("and the answer comes back", wait(lambda: any("It is done." in t + x for _, t, x, _ in P.notifications()), 12), P.notifications())
 time.sleep(1); P.adb("shell", f"am start -n {APP}/noca.MainActivity --ez laptop true"); until("End the link")
 for _ in range(4):
     if "End the link" in lines(): break
