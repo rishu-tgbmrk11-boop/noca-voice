@@ -120,6 +120,7 @@ class App:
     """As much of the app as remote.py uses. A command runs until the test lets it end."""
     def __init__(self, r, base):
         self.cfg, self.state, self.line, self.pending, self.voice, self.agent = {"name": "Jarvis"}, "asleep", "", None, Voice(), self
+        self.command = ""
         self.did, self.added, self.end, self.stopped, self.remote = [], [], threading.Event(), 0, r.Remote(self, base)
 
     def wake(self, why, quiet=False):
@@ -130,7 +131,7 @@ class App:
         self.voice.say("Going to sleep.")
 
     def start(self, text):
-        self.state = "working"
+        self.state, self.command = "working", text
         self.did.append(text)
         self.end.clear()
         threading.Thread(target=self.work, daemon=True).start()

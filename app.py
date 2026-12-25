@@ -17,7 +17,7 @@ COLORS = {ASLEEP: "#6b7280", AWAKE: "#22c55e", WORKING: "#f59e0b"}
 NOISE = {"you", "thank you", "thanks for watching", "bye", "thank you for watching", "okay", "ok", "hmm", "yeah", "so", "oh"}
 FILLER = {"hey", "hi", "hello", "ok", "okay", "yo", "please", "bro"}
 WAKE = "wake up"
-_THIS = r"(?:this|my|the) (?:laptop|computer|pc)"
+_THIS = r"(?:this|my|your|the) (?:laptop|computer|pc)"
 LINK = re.compile(rf"(?:let|allow) my phone (?:to )?(?:control|use) {_THIS}|(?:i want to )?(?:control|use) {_THIS} (?:from|with|through|by) my phone|(?:link|pair) my phone(?: app)?(?: (?:to|with) {_THIS})?|use my phone as (?:a |my )?remote(?: control)?")
 UNLINK = re.compile(r"(?:forget|unlink|remove) (?:my |the |all )*(?:linked )?phones?")
 # Teaches Whisper the name. From unclear sounds it can repeat these words, so none of them may wake it or be a command.
@@ -306,7 +306,7 @@ class App:
         self.chiming = 0.0              # until when the microphone hears our own soft sound
         self.ignored = 0                # how often it heard words while asleep that were not for it
         self.last, self.server, self.pending = time.time(), None, None
-        self.starting = threading.Lock()
+        self.starting, self.command = threading.Lock(), ""
         self.remote = remote.Remote(self, self.cfg.get("relay"))        # commands from the user's own phone
         self.me, self.lesson = voiceid.VoiceId(), None  # lesson: the clips so far, while it learns the user's voice
         self.told_stranger, self.taken = 0, False
@@ -550,6 +550,9 @@ class App:
             self.voice.hush()           # "stop" said over its answer only means: stop talking
             return
         action, detail = decide(self.state, text, name, bool(self.pending))
+        if action in ("run", "add", "wake and run") and self.remote.echo(split_name(detail, name)[1]):
+            log("HEARD", "the same command that just came from the phone")
+            return
         if action == "maybe wake":      # Claude needs some seconds: keep listening meanwhile
             threading.Thread(target=self.maybe_wake, args=(detail, starts_with_name(text, name), speech), daemon=True).start()
             return
@@ -771,6 +774,7 @@ class App:
                 self.voice.say(r["text"] if r["text"].startswith("Your timer") else f"Reminder: {r['text']}")
 
     def start(self, command):
+        self.command = command
         self.taken, self.first_action, self.quiet_id = False, (self.agent.actions() + 1) // 2 * 2, time.time()
         self.state, self.line, self.halt = WORKING, "You: " + command, False
         self.quiet_since, self.patience, self.progress, self.doing = time.time(), 20, "", ""
@@ -912,6 +916,8 @@ class App:
         self.answer(False)
         if reply == "Stopped." and self.taken:
             reply = "You have the mouse. Say carry on when I should continue."
+            if self.remote.now:
+                reply = "Somebody moved the mouse of your laptop, so I stopped. Say carry on, and I will continue."
         told = self.agent.told_user     # already spoken while it was being written
         left = reply[len(told):] if told and reply.startswith(told) else reply
         rest = re.search(r"\bSLEEP\W*$", reply)

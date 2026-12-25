@@ -6,7 +6,7 @@ Neither side opens a door. Both only call out to a relay (ntfy, and it can be on
 - Every message is locked with AES-256-GCM, numbered and dated. What was changed, repeated or held back on the way is thrown away.
 - The relay sees that something is sent, when and how much, but not what.
 The rules are those of a spoken command: sending, paying and deleting need a yes, which then comes from the phone."""
-import base64, ctypes, hashlib, io, ipaddress, json, logging, os, platform, re, secrets, struct, threading, time, urllib.parse
+import base64, ctypes, difflib, hashlib, io, ipaddress, json, logging, os, platform, queue, re, secrets, struct, threading, time, urllib.parse
 import httpx
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -69,6 +69,12 @@ def short(text, most):
     """Not more than so many bytes, and no half letter at the end."""
     data = text.encode()
     return text if len(data) <= most else data[:most - 3].decode("utf-8", "ignore") + "..."
+
+
+def same(a, b):
+    """The same command, heard by two microphones."""
+    a, b = (" ".join(re.findall(r"\w+", x.lower())) for x in (a, b))
+    return bool(a and b) and difflib.SequenceMatcher(None, a, b).ratio() > 0.75
 
 
 class Relay:
@@ -137,6 +143,7 @@ class Remote:
         self.app, self.base = app, relay or RELAY
         self.links, self.linking, self.now = [], None, None     # now: the command from a phone that is being carried out
         self.lock, self.turn, self.relays = threading.RLock(), threading.Lock(), {}
+        self.out, self.posting, self.latest = queue.Queue(), False, ("", 0.0)       # latest: the last command from a phone, and when
         self.locked = screen_locked
 
     # ---- which phones ----
@@ -147,6 +154,7 @@ class Remote:
         except (OSError, ValueError, KeyError):
             self.links = []
         for link in self.links:
+            link["m"] += 100                            # the phone ignores numbers that it has seen
             threading.Thread(target=self.listen, args=(link,), daemon=True).start()
 
     def save(self):
@@ -285,20 +293,42 @@ class Remote:
         self.send(link, {"re": n, "name": self.app.cfg["name"], "state": self.app.state, "line": short(self.app.line, 200)} if what == "hello" else {"re": n})
         threading.Thread(target=self.do, args=(link, n, what, d), daemon=True).start()
 
-    def send(self, link, what):
-        """To the phone. False if that did not work."""
-        with self.lock:                                 # in the right order
+    def send(self, link, what, picture=None):
+        """To the phone, in the right order. What matters is tried again for three minutes, if the internet is gone for a moment."""
+        with self.lock:
             link["m"] += 1
-            data = b64(seal(link["down_key"], b"down", json.dumps({"m": link["m"], "t": round(time.time() * 1000), **what}, ensure_ascii=False).encode()))
-            for wait in (1, 3, 0):
+            if link in self.links:
+                self.save()
+            data = json.dumps({"m": link["m"], "t": round(time.time() * 1000), **what}, ensure_ascii=False).encode()
+            if picture:
+                data = seal(link["down_key"], b"picture", struct.pack(">I", len(data)) + data + picture)
+            else:
+                data = b64(seal(link["down_key"], b"down", data))
+            self.out.put((link, data, time.time() + (180 if picture or "done" in what or "ask" in what or "bye" in what else 15)))
+            if not self.posting:
+                self.posting = True
+                threading.Thread(target=self.post, daemon=True).start()
+        return True
+
+    def post(self):
+        while True:
+            link, data, end = self.out.get()
+            wait = 1
+            while True:
                 try:
-                    self.relay(link["relay"]).leave(link["down_topic"], data)
-                    return True
+                    relay = self.relay(link["relay"])
+                    (relay.leave if isinstance(data, str) else relay.leave_file)(link["down_topic"], data)
+                    break
                 except (httpx.HTTPError, ValueError) as e:
-                    wrong = e
+                    if time.time() + wait > end:
+                        log("ERROR", f"an answer to the phone could not be sent: {type(e).__name__}")
+                        break
                     time.sleep(wait)
-        log("ERROR", f"an answer to the phone could not be sent: {type(wrong).__name__}")
-        return False
+                    wait = min(15, wait * 2)
+
+    def echo(self, text):
+        """The user stands next to the laptop and speaks into the phone: then this microphone hears the same command."""
+        return time.time() - self.latest[1] < 15 and same(text, self.latest[0])
 
     # ---- what the phone wants ----
     def do(self, link, n, what, d):
@@ -329,6 +359,10 @@ class Remote:
             return
         end = lambda words: self.send(link, {"of": n, "say": words, "done": True})
         with self.turn:
+            self.latest = text, time.time()
+            if app.state == "working" and not self.now and same(text, app.command):
+                self.now = {"link": link, "n": n, "asked": None, "slept": False, "told": time.time() - 12, "step": ""}
+                return                                  # this laptop heard it, too, and is on it already
             if app.pending:
                 return end("First answer the question, please.")
             if app.state == "working":
@@ -397,8 +431,5 @@ class Remote:
         im.thumbnail((1600, 1600))
         jpg = io.BytesIO()
         im.save(jpg, "JPEG", quality=55, optimize=True)
-        with self.lock:
-            link["m"] += 1
-            head = json.dumps({"m": link["m"], "t": round(time.time() * 1000), "of": n}).encode()
-            self.relay(link["relay"]).leave_file(link["down_topic"], seal(link["down_key"], b"picture", struct.pack(">I", len(head)) + head + jpg.getvalue()))
+        self.send(link, {"of": n}, jpg.getvalue())
         log("APP", "sent a picture of the screen to the phone")

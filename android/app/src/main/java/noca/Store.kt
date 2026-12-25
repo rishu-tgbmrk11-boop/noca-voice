@@ -91,5 +91,8 @@ class Store(c: Context) {
         p.edit().putString("past", JSONArray(all.map { x -> JSONObject().put("you", x.first).put("it", x.second) }).toString()).apply()
     }
 
+    /** Really written, before anything goes out that must never be numbered twice. */
+    fun keep() { p.edit().commit() }
+
     fun forget() = p.edit().remove("past").remove("diary").apply()
 }

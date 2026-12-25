@@ -185,6 +185,15 @@ check("a no is a no", answers[2] == (True, False))
 app.end.set(); P.got(of=P.n, done=True); until(lambda: app.state == "asleep")
 check("a question of somebody at the laptop is not sent to the phone", app.question("Local?", 0.1) == (False, False))
 
+# ---- standing next to the laptop ----
+app.state, app.command = "working", "Play Hanuman Chalisa on YouTube"; count = len(app.did)
+P.send("say", text="play Hanuman chalisa on YouTube."); until(lambda: R.now)
+check("a command that the laptop itself heard is not done twice", R.now and len(app.did) == count)
+app.state = "awake"; R.finished("It plays.")
+check("and its answer comes to the phone", (P.got(of=P.n, done=True) or {}).get("say") == "It plays.")
+check("the other way round, the laptop knows what the phone just said", R.echo("Play hanuman chalisa on youtube") and not R.echo("open Paint"))
+app.state = "asleep"
+
 # ---- stopping, busy, locked ----
 P.send("say", text="long task"); job = P.n; until(lambda: R.now); P.send("stop")
 check("stop from the phone stops it", (P.got(of=job, done=True) or {}).get("say") == "Stopped."); app.stopped = 0
@@ -235,8 +244,10 @@ check("after a broken connection it listens again by itself", until(lambda: any(
 P2 = P.n; P.heard.clear()
 threading.Thread(target=P.read, args=(P.link["down_topic"], P.link["down_key"], b"down", P.heard), daemon=True).start()
 P.send("hello"); check("and works", P.got(re=P.n))
-S.full = True; began = time.time(); ok = R.send(R.links[0], {"x": 1}); S.full = False
-check("a full relay does not hang it", ok is False and time.time() - began < 8 and any("could not be sent" in l for l in logged), logged[-3:])
+count = len(app.did); P.send("say", text="weak internet"); until(lambda: len(app.did) == count + 1); P.got(re=P.n)
+S.full = True; began = time.time(); app.end.set(); until(lambda: not R.now); took = time.time() - began; time.sleep(4); S.full = False
+check("without internet nothing hangs, and the answer comes as soon as it is back", took < 1 and (P.got(12, of=P.n, done=True) or {}).get("say") == "It is done.", (took, P.heard[-2:]))
+until(lambda: app.state == "asleep")
 check("a long answer is cut to what the relay takes", len(r.b64(r.seal(R.links[0]["down_key"], b"down", json.dumps({"say": r.short("ह" * 5000, r.LONGEST)}, ensure_ascii=False).encode()))) < 4096)
 for base in ("http://example.com", "ftp://x", "http://8.8.8.8"):
     try:
@@ -246,11 +257,12 @@ for base in ("http://example.com", "ftp://x", "http://8.8.8.8"):
 
 # ---- the end of a link ----
 again = r.Remote(app, S.base); again.begin()
-check("after a restart the phone is still linked, and its counter goes on", again.links and again.links[0]["n"] == R.links[0]["n"] and again.links[0]["up_key"] == P.link["up_key"]); again.links = []
+check("after a restart the phone is still linked, and its counter goes on", again.links and again.links[0]["n"] == R.links[0]["n"] and again.links[0]["up_key"] == P.link["up_key"])
+check("and it does not use numbers that the phone has seen", again.links[0]["m"] > R.links[0]["m"]); again.links = []
 check("forgetting works", R.forget() == 1 and not os.path.exists(r.KNOWN) and P.got(bye=True))
 P.send("say", text="after the end"); time.sleep(0.5)
 check("then nothing counts any more", app.did[-1] != "after the end")
-check("the log holds no words of a command", not any(w in " ".join(logged) for w in ("YouTube", "Meera", "disturb", "Redmi")), logged)
+check("the log holds no words of a command", not any(w in " ".join(logged) for w in ("YouTube", "Meera", "disturb", "Redmi", "Hanuman")), logged)
 check("the real screen lock can be asked for", r.screen_locked() in (True, False))
 print(f"{bad} wrong" if bad else f"all {n} checks of the phone's commands pass")
 sys.stdout.flush()

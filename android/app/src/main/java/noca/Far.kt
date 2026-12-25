@@ -174,6 +174,7 @@ object Far {
     @Synchronized private fun envelope(store: Store, l: Link, what: String, more: JSONObject?): Pair<Int, String> {
         val n = (store.farCount.toIntOrNull() ?: 0) + 1
         store.farCount = "$n"
+        store.keep()
         val d = (more ?: JSONObject()).put("n", n).put("t", System.currentTimeMillis()).put("do", what)
         return n to b64(seal(l.upKey, "up", d.toString().toByteArray()))
     }

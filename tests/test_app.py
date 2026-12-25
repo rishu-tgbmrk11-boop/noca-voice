@@ -67,6 +67,7 @@ def new(state=app.AWAKE, near=0.15):
     a.looked, a.progress = time.time() + 999, ""
     a.me, a.lesson, a.told_stranger, a.taken, a.mouse = Me(), None, 0, False, takeover.TakeOver()
     a.save = lambda k, v: a.cfg.update({k: v})
+    a.command = ""
     a.quiet_since, a.patience, a.starting, a.server, a.turn = time.time(), 20, threading.Lock(), None, threading.Lock()
     a.remote = app.remote.Remote(a)
     return a
@@ -427,12 +428,17 @@ a = far(answer="IGNORE"); a.remote.do(link, 9, "say", {"text": "hmm"}); until(la
 same("also a command that makes no sense gets an answer", "did not sound like a command" in sent[0]["say"], True)
 a = far(); a.agent.run = lambda c: 1 / 0; a.remote.do(link, 10, "say", {"text": "x"}); until(lambda: sent)
 same("an error is told, too", ("Something went wrong" in sent[0]["say"], a.remote.now, a.voice.silent), (True, None, False))
+a = far(app.AWAKE); a.remote.latest = "open YouTube and play a song", time.time(); hear(a, "Open YouTube, and play a song."); hear(a, "Jarvis, stop the music")
+same("what the user says into the phone is not done a second time by the laptop that hears it", a.agent.ran, ["Jarvis, stop the music"])
+a = far(); a.agent.answer = "Stopped."; a.start = lambda c, s=a.start: (s(c), setattr(a, "taken", True)); a.agent.run = lambda c: (time.sleep(0.2), "Stopped.")[1]
+a.remote.do(link, 12, "say", {"text": "x"}); until(lambda: sent)
+same("somebody moved the mouse: the phone hears why it stopped", "moved the mouse" in sent[0]["say"], True)
 a = far(app.AWAKE); hear(a, "Jarvis, open Paint")
 same("a spoken command sends nothing to the phone, and is answered aloud", (sent, a.voice.said), ([], ["Sent to Meera."]))
 a = far(app.AWAKE); made = []; a.remote.pair = lambda: made.append(1) or {"text": "https://x/link#AAAA"}
 import phone
 phone.Phone.find = lambda self, patience=5: (_ for _ in ()).throw(ValueError("none"))
-for said in ("Jarvis, let my phone control this laptop.", "I want to control my laptop from my phone", "link my phone app", "use my phone as a remote control"):
+for said in ("Jarvis, let my phone control this laptop.", "I want to control my laptop from my phone", "link my phone app", "Let my phone control your laptop."):
     a.state = app.AWAKE; hear(a, said)
 same("it shows the code when asked to", (len(made), a.agent.ran), (4, []))
 hear(a, "connect my phone")
