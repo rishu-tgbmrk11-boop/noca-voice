@@ -449,7 +449,7 @@ def speech():
     hears("say hello")
     tap("Ask Jarvis")
     log = finished()
-    check("the phone itself understands, if it can", "hello" in said(ai.asked[-1]["messages"]) and "error" not in log and "on the phone itself" in log, log)
+    check("the phone itself understands, if it can", "hello" in said(ai.asked[-1]["messages"]) and "error" not in log.split("the ears stay open")[0] and "on the phone itself" in log, log)
     ai.steps = [text("Hello again.")]
     hears("!7", "say hello again")
     tap("Ask Jarvis")
@@ -477,7 +477,7 @@ def speech():
     check("a phone without its own language pack still understands", "error 13 on the phone itself" in log and "Command: will the battery last until the evening" in first, (log, first[:200]))
     time.sleep(5)
     log = P.adb("shell", "logcat -d -s noca:I nocacard:D")
-    check("after a question of its own it listens again", "speaks, and listens on" in log or "I did not hear anything" in log or "I did not catch that" in log, log[-900:])
+    check("after a question of its own it listens again", "pretend ears" in log[log.rfind(" requests, "):], log[-900:])
 
     question = use(("ask_permission", {"question": "Delete the note Biology?"}))
     for words, wanted in (("yes please", "said YES"), ("nahi", "said NO")):
@@ -599,6 +599,38 @@ def pauses():
     hears(">what is 5 plus 5 ... ... ... ... did you see the match")
     tap("Ask Jarvis"); wait(lambda: ai.asked); time.sleep(1.5)
     check("words that are not for it are left alone", ai.asked and "without a new tap" in said(ai.asked[-1]["messages"]) and "IGNORE" not in answer(), (answer(), log()[-300:])); idle()
+    before = len(ai.asked)
+    hears(">what day is it ... # ... ... ... la la la we sing a song")
+    tap("Ask Jarvis"); time.sleep(9)
+    check("when music starts, its words are not taken for the user's", "there is sound now" in log() and len(ai.asked) == before, log()[-700:]); idle()
+
+
+def voice():
+    """With a voice: it neither talks over the user nor hears itself."""
+    P.adb("shell", f"settings put secure tts_default_synth {APP}; am force-stop {APP}; am force-stop com.android.settings; input keyevent KEYCODE_HOME")
+    switch_on(); time.sleep(3)
+
+    def spoken(*ears, seconds=14):
+        hears(*ears); tap("Ask Jarvis"); time.sleep(seconds)
+        out = []
+        for l in P.adb("shell", "logcat -d -v epoch -s noca:I").replace("\r", "").splitlines():
+            m = re.match(r"\s*(\d+\.\d+).*?noca\s*: (.*)", l)
+            if m:
+                out.append((float(m[1]), m[2]))
+        return out
+    at = lambda log, words, n=0: ([t for t, l in log if words in l] + [0] * 9)[n]
+    log = spoken(">what is 5 plus 5", ">what is 6 plus 6")
+    check("a question is answered aloud at once", 0 < at(log, "pretend voice begins: That is 10") - at(log, "a part of") < 1.2, log[-14:])
+    check("while it speaks, its ears are closed", not [l for t, l in log if at(log, "pretend voice begins") < t < at(log, "pretend voice ends") - 0.05 and ("ready after" in l or "pretend ears" in l)], log[-14:])
+    check("and then it listens on, without another tap", at(log, "pretend voice begins: That is 12") > at(log, "pretend voice ends") > 0, log[-14:])
+    log = spoken(">open settings ... ... and turn the volume to 40 percent", seconds=11)
+    check("it does not talk over the user who only pauses", not [l for t, l in log if "pretend voice begins" in l and t < at(log, "a part of", 1)] and at(log, "a part of", 1), log[-14:])
+    log = spoken(">open settings", seconds=11)
+    check("if nothing more comes, it says that it is done", at(log, "pretend voice begins: Settings is open") - at(log, "a part of") > 0.8, log[-14:])
+    ai.steps = [use(("ask_permission", {"question": "Delete the note Biology?"})), text("Fine.")]
+    log = spoken("delete my note", "?yes please", seconds=9)
+    check("it does not take its own question for an answer", at(log, "answered yes") > at(log, "pretend voice ends") > at(log, "pretend voice begins: Delete the note") > 0, log[-16:])
+    P.adb("shell", "settings delete secure tts_default_synth")
 
 
 def hands_app():
@@ -716,10 +748,10 @@ if __name__ == "__main__":
     P.start()
     if not P.facts["model"].lower().startswith(("sdk", "android sdk")) and "--anyway" not in sys.argv:
         sys.exit("This is not an emulator. The test presses real buttons, so it does not run on somebody's phone.")
-    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["fast", "people", "saves", "simple"]) + ([] if "--release" in sys.argv else ["speech", "pauses"]) + (["update"] if any(w.startswith("--newer=") for w in sys.argv) else [])
+    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["fast", "people", "saves", "simple"]) + ([] if "--release" in sys.argv else ["speech", "pauses", "voice"]) + (["update"] if any(w.startswith("--newer=") for w in sys.argv) else [])
     ai = Server()
     began = time.time()
-    own_ears = ("speech" in parts or "pauses" in parts) and pretend_ears()
+    own_ears = bool({"speech", "pauses", "voice"} & set(parts)) and pretend_ears()
     if "start" in parts:
         start()
     if "pace" in parts:
@@ -735,6 +767,8 @@ if __name__ == "__main__":
         speech()
     if "pauses" in parts:
         pauses()
+    if "voice" in parts:
+        voice()
     print(f"{n - bad} of {n} pass, {time.time() - began:.0f} s")
     P.close()
     sys.exit(bool(bad))

@@ -5,5 +5,11 @@
         <service android:name="noca.Parrot" android:exported="true" android:label="Pretend ears">
             <intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter>
         </service>
+        <service android:name="noca.Mimic" android:exported="true" android:label="Pretend voice">
+            <intent-filter>
+                <action android:name="android.intent.action.TTS_SERVICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

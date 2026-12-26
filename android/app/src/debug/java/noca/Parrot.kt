@@ -11,7 +11,7 @@ import android.util.Log
 import java.io.File
 
 /** Pretend ears for the tests, because an emulator has none. Each time it listens, it "hears" the next line of files/ears.txt. A line like "!13" is an error with that number, after "~" it never notices that the sentence is over,
- *  and after ">" the words come one by one, as from a person: "..." is a pause, and it takes the last word when it is told to stop. A line after "?" waits until a yes or a no is asked for. */
+ *  and after ">" the words come one by one, as from a person: "..." is a pause, "#" starts some (silent) music, and it takes the last word when it is told to stop. A line after "?" waits until a yes or a no is asked for. */
 class Parrot : RecognitionService() {
     private val main = Handler(Looper.getMainLooper())
 
@@ -34,6 +34,7 @@ class Parrot : RecognitionService() {
             var said = ""
             for (w in line.drop(1).split(' ')) {
                 if (w == "...") { at += 700; continue }
+                if (w == "#") { later(at) { music() }; continue }
                 at += 260
                 said = "$said $w".trim()
                 val now = said
@@ -54,4 +55,15 @@ class Parrot : RecognitionService() {
         main.postAtTime({ runCatching { c.results(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(now)) }) } }, c, SystemClock.uptimeMillis() + 120)
     }
     private var heard: String? = null
+
+    /** Seven seconds that Android takes for music. */
+    private fun music() {
+        val t = android.media.AudioTrack.Builder().setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(16_000).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+            .setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(32_000 * 7).build()
+        t.write(ByteArray(32_000 * 7), 0, 32_000 * 7)
+        t.play()
+        Log.i("noca", "pretend music")
+        main.postDelayed({ t.release() }, 7000)
+    }
 }
