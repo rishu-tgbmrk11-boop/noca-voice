@@ -134,10 +134,13 @@ class Screen:
     def __init__(self, model, effort):
         os.environ["NOCA_VOICE_TAG"] = f"noca-bench-{os.getpid()}"
         self.box = tempfile.mkdtemp(prefix="Jarvis bench ")
-        self.folder = os.path.join(self.box, "Holiday pictures")
+        self.folder = os.path.join(os.path.expanduser("~"), "Downloads", f"Jarvis bench {os.getpid()}", "Holiday pictures")       # where Jarvis may open folders; removed at the end
         os.makedirs(self.folder)
         self.timing = os.environ["NOCA_VOICE_TIMING"] = os.path.join(self.box, "timing.jsonl")
         self.state, self.hits = os.path.join(self.box, "state.txt"), []
+        self.window = os.path.join(self.box, "Jarvis bench window.exe")
+        subprocess.run([os.path.join(os.environ["WINDIR"], "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), "/nologo", "/target:winexe", "/out:" + self.window, os.path.join(HERE, "bench_window.cs")],
+                       check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         import core, hands, takeover
         core.log = lambda *a: None
         core.skills.PLAN = os.path.join(self.box, "task.json")
@@ -189,8 +192,9 @@ class Screen:
     def open_window(self):
         if os.path.exists(self.state):
             os.remove(self.state)
-        subprocess.Popen(["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", os.path.join(HERE, "bench.ps1"), self.state], creationflags=subprocess.CREATE_NO_WINDOW)
-        self.until(lambda: self.front() == "Jarvis bench window", 8)
+        subprocess.Popen([self.window, self.state])
+        if not self.until(lambda: self.front() == "Jarvis bench window", 8):
+            print("   (the test window did not come to the front)", flush=True)
 
     def open_page(self):
         self.page += 1
@@ -213,7 +217,10 @@ class Screen:
         """What the Calculator shows."""
         h = next((h for h, n in self.windows().items() if n == "Calculator"), None)
         import skills
-        return " ".join(str(i[1]) for i in skills.elements(h, 2) or []) if h else ""
+        try:
+            return " ".join(str(i[1]) for i in skills.elements(h, 2) or []) if h else ""
+        except ValueError:
+            return ""                   # it gives its text a moment later
 
     def tasks(self):
         page = lambda: self.open_page()
@@ -227,7 +234,7 @@ class Screen:
             "form": (window, "write Meera as the name and Delhi as the city, tick Weekly report, and press Save", lambda r: self.until(lambda: self.form() == {"name": "Meera", "city": "Delhi", "weekly": True, "saved": 1})),
             "folder": (None, f"open the folder {self.folder}", lambda r: self.until(lambda: "Holiday pictures" in self.front())),
             "close": (window, "close the window Jarvis bench window", lambda r: self.until(lambda: "Jarvis bench window" not in self.windows().values())),
-            "sum": (calc, "work out 12 times 7 in the Calculator", lambda r: "84" in self.number() and "84" in r),
+            "sum": (calc, "work out 12 times 7 in the Calculator", lambda r: "84" in r and self.until(lambda: "84" in self.number(), 6)),
             "read": (page, "what does the blue bag cost on this page?", lambda r: "749" in r),
             "scroll": (page, "scroll to the very end of this page", lambda r: self.until(lambda: "/end" in self.hits)),
         }
@@ -295,6 +302,11 @@ class Screen:
                 print(f"   {'pass' if passed else 'FAIL'}  {sign}{name:<11}{took:6.1f} s" + ("" if passed else f"   {reply[:120]!r} {wrong[:120]}"), flush=True)
                 self.close(before)
         self.agent.cool(at_once=True)
+        try:
+            os.rmdir(self.folder)       # only if they are empty
+            os.rmdir(os.path.dirname(self.folder))
+        except OSError as e:
+            print("   (left behind:", e, ")")
         return results
 
 
