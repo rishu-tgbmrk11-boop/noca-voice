@@ -657,6 +657,41 @@ def tidy(one):
     return kind, one
 
 
+SHORT = {"N": "click_on", "C": "click", "T": "type", "K": "keys", "S": "scroll", "G": "drag", "W": "wait"}
+
+
+def in_steps(lines):
+    """The short way to write steps, one per line, as the same steps that tidy() and every check know."""
+    steps = []
+    for n, line in enumerate((l for l in lines.splitlines() if l.strip()), 1):
+        letter, _, rest = line.lstrip().partition(" ")
+        kind, rest, words = SHORT.get(letter), rest if letter == "T" else rest.strip(), rest.split()
+        try:
+            if kind == "click_on" and rest:
+                one = {"name": rest}
+            elif kind == "type" and rest:
+                one = {"text": rest.replace("⏎", "\n")}         # not \\n, which is also in C:\\notes
+            elif kind == "keys" and rest:
+                one = {"keys": rest}
+            elif kind == "wait" and len(words) == 1:
+                one = {"seconds": float(words[0]) / 1000}
+            elif kind == "click" and 2 <= len(words) <= 4:
+                one = {"x": float(words[0]), "y": float(words[1])}
+                for w in words[2:]:
+                    one.update({"count": int(w)} if w.isdigit() else {"button": {"left": "left", "right": "right", "middle": "middle"}[w]})
+            elif kind == "drag" and len(words) == 4:
+                one = dict(zip(("x", "y", "x2", "y2"), map(float, words)))
+            elif kind == "scroll" and len(words) in (1, 2, 4) and words[0] in ("up", "down", "left", "right"):
+                x, y = map(float, words[2:]) if len(words) == 4 else (WIDTH / 2, WIDTH * 0.28)
+                one = {"direction": words[0], "amount": int(words[1]) if len(words) > 1 else 5, "x": x, "y": y}
+            else:
+                raise ValueError
+        except (ValueError, KeyError):
+            raise ValueError(f"Nothing was done. Line {n} is not a step: {line[:60]!r}") from None
+        steps.append({"do": kind, **one})
+    return steps
+
+
 def click_named(name):
     """Click what has this name. A page or menu that is just opening gets a moment to show it."""
     end = time.time() + patience
@@ -1150,14 +1185,16 @@ MOST_STEPS = 60
 
 
 @tool
-def do_steps(steps: list[dict]):
+def do_steps(steps: str | list[dict]):
     """Do up to 60 steps in a row and get one screenshot at the end. Much faster than separate calls.
     Use it when every step can already be decided: from the current screen, or because you know the names on the way, e.g. click a field, type, press enter,
     or draw a whole shape with many drags.
-    Each step is one of: {"do":"click_on","name":"Settings"}, {"do":"click","x":1,"y":2,"button":"left","count":1}, {"do":"type","text":"..."},
-    {"do":"keys","keys":["ctrl","s"]}, {"do":"scroll","x":1,"y":2,"direction":"down","amount":5},
-    {"do":"drag","x1":1,"y1":2,"x2":3,"y2":4}, {"do":"wait","seconds":1}."""
+    One step per line, a letter and what it needs:
+    N Settings (click what has this name)   C 100 200 (click there; C 100 200 2 double, C 100 200 right)   T hello (type; ⏎ for a new line)
+    K ctrl+s (keys)   S down 5 (scroll; S down 5 100 200 at that place)   G 1 2 3 4 (drag from 1,2 to 3,4)   W 1000 (wait, milliseconds)"""
     began = signal()
+    if isinstance(steps, str):
+        steps = in_steps(steps)
     if len(steps) > MOST_STEPS:
         raise ValueError(f"At most {MOST_STEPS} steps at a time. Nothing was done.")
     plan = []

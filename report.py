@@ -41,6 +41,8 @@ def safe_line(line):
         try:
             given = json.loads(given)
             steps = given.get("steps")
+            if isinstance(steps, str):          # one step per line, and only its letter says nothing private
+                steps = [{"do": l.strip()[:1]} for l in steps.splitlines() if re.match(r"\s*[NCTKSGW] ", l)]
             more = " " + ",".join(str(s.get("do")) for s in steps[:60] if isinstance(s, dict)) if isinstance(steps, list) else f" ({', '.join(sorted(map(str, given)))})" if given else ""
         except (ValueError, AttributeError):
             more = ""

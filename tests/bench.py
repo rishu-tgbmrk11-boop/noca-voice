@@ -3,13 +3,13 @@
     .venv\\Scripts\\python tests\\bench.py                 in the background: you can go on working
     .venv\\Scripts\\python tests\\bench.py --screen        ten simple tasks on the real screen. Keep your hands off: it stops as soon as you move the mouse
     ... --times 3   --only calculator form   --name "what is being tested"
-    ... --against C:\\path\\to\\another\\copy        both versions at the same time, so that both have the same internet (only in the background)
+    ... --against C:\\path\\to\\another\\copy        both versions at the same time, so that both have the same internet. On the screen: in turns
 
 A task during which the internet was gone counts for neither, and is done again. Every run is kept in tests/results/bench. Speed without the success rate means nothing, so both stand side by side."""
-import argparse, ctypes, http.client, http.server, json, os, statistics as st, subprocess, sys, tempfile, threading, time
+import argparse, ctypes, ctypes.wintypes, http.client, http.server, json, os, statistics as st, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ROOT = os.environ.get("NOCA_BENCH_ROOT") or os.path.dirname(HERE)      # the version that is tested
 KEPT = os.path.join(HERE, "results", "bench")
 sys.path.insert(0, ROOT)
 sys.stdout.reconfigure(encoding="utf-8")
@@ -205,7 +205,7 @@ class Screen:
             self.hands.do({"action": "hotkey", "target": self.hands.FOCUS, "keys": ["ctrl", "w"]})
             self.until(lambda: "Bench page" not in self.front(), 2)
         for h, name in self.windows().items():
-            if h not in before and any(w in name for w in ("Calculator", "Jarvis bench window", "Holiday pictures", "Bench page")):
+            if h not in before and any(w in name for w in ("Calculator", "Jarvis bench window", "Holiday pictures")):     # never a browser: the user's own tabs may be in it
                 self.u.PostMessageW(ctypes.c_void_p(h), 0x10, 0, 0)
         time.sleep(0.6)
 
@@ -232,21 +232,31 @@ class Screen:
             "scroll": (page, "scroll to the very end of this page", lambda r: self.until(lambda: "/end" in self.hits)),
         }
 
+    place = None                        # where the pointer was left
+
+    def pointer(self):
+        p = ctypes.wintypes.POINT()
+        self.u.GetCursorPos(ctypes.byref(p))
+        return p.x, p.y
+
     def watch(self):
         """The user takes the mouse: stop at once."""
-        p = ctypes.wintypes.POINT()
+        first = self.agent.actions()
         while not self.over:
-            self.u.GetCursorPos(ctypes.byref(p))
-            if self.busy and self.mouse.look(time.time(), (p.x, p.y), self.agent.actions()):
+            now = self.pointer()
+            idle = self.agent.actions() == first        # nothing of ours has moved it yet, also not since the last task
+            if idle and self.place and abs(now[0] - self.place[0]) + abs(now[1] - self.place[1]) > 40 or self.mouse.look(time.time(), now, self.agent.actions()):
                 self.taken = True
                 self.agent.stop()
                 return
             time.sleep(0.05)
 
-    def run(self, names, times):
-        self.over, self.busy, results = False, False, []
-        for n in range(times):
-            for name in names or self.tasks():
+    def run(self, names, times, sign=""):
+        self.over, results = False, []
+        net, left, n = Internet(), {t: times for t in names or self.tasks()}, 0
+        while any(left.values()) and n < times + 2 and not self.taken:
+            n += 1
+            for name in [t for t in left if left[t]]:
                 if self.taken:
                     break
                 setup, words, good = self.tasks()[name]
@@ -260,7 +270,6 @@ class Screen:
                 time.sleep(0.5)
                 had = len(read(self.timing))
                 self.mouse.begin((self.agent.actions() + 1) // 2 * 2)
-                self.busy = True
                 threading.Thread(target=self.watch, daemon=True).start()
                 began = time.time()
                 try:
@@ -270,23 +279,48 @@ class Screen:
                     wrong = ""
                 except Exception as e:
                     reply, passed, wrong, took = "", False, f"{type(e).__name__}: {e}", time.time() - began
-                self.busy, self.over = False, True
+                self.over = True
                 time.sleep(0.1)
-                self.over = False
+                self.over, self.place = False, self.pointer()
                 if self.taken:
                     print("   You took the mouse, so I stopped. Nothing of this task counts.", flush=True)
                     self.close(before)
                     break
+                if net.was_gone(began, time.time()):
+                    print(f"   ----  {sign}{name:<11}{took:6.1f} s   the internet was gone: does not count", flush=True)
+                    self.close(before)
+                    continue
+                left[name] -= 1
                 results.append({"task": name, "passed": passed, "seconds": round(took, 2), "cost": round(self.agent.meter.cost, 3), "said": reply[:160], "lines": read(self.timing)[had:]})
-                print(f"   {'pass' if passed else 'FAIL'}  {n + 1}. {name:<11}{took:6.1f} s" + ("" if passed else f"   {reply[:120]!r} {wrong[:120]}"), flush=True)
+                print(f"   {'pass' if passed else 'FAIL'}  {sign}{name:<11}{took:6.1f} s" + ("" if passed else f"   {reply[:120]!r} {wrong[:120]}"), flush=True)
                 self.close(before)
         self.agent.cool(at_once=True)
         return results
 
 
+def in_turns(a, model, effort):
+    """On the screen only one can work at a time: once through with the old version, once with the new one, and so on."""
+    done = {a.name: [], "against " + a.name: []}
+    for n in range(a.times):
+        for name, root, sign in (("against " + a.name, a.against, "old"), (a.name, ROOT, "new"))[::1 if n % 2 == 0 else -1]:
+            part = f"part of {name}"
+            path = os.path.join(KEPT, f"screen {part}.json")
+            if os.path.exists(path):
+                os.remove(path)
+            r = subprocess.run([sys.executable, os.path.abspath(__file__), "--screen", "--times", "1", "--name", part, "--sign", sign + "  ", "--model", model, "--effort", effort, *(["--only", *a.only] if a.only else [])],
+                               env={**os.environ, "NOCA_BENCH_ROOT": os.path.abspath(root), "PYTHONUTF8": "1"})
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    done[name] += json.load(f)["results"]
+                os.remove(path)
+            if r.returncode == 3:       # the user wants the laptop back
+                return done
+    return done
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--screen", action="store_true"), p.add_argument("--times", type=int, default=3), p.add_argument("--only", nargs="*"), p.add_argument("--name", default="now"), p.add_argument("--against"), p.add_argument("--model"), p.add_argument("--effort")
+    p.add_argument("--screen", action="store_true"), p.add_argument("--times", type=int, default=3), p.add_argument("--only", nargs="*"), p.add_argument("--name", default="now"), p.add_argument("--against"), p.add_argument("--against-model"), p.add_argument("--sign", default="", help=argparse.SUPPRESS), p.add_argument("--model"), p.add_argument("--effort")
     a = p.parse_args()
     config = {"model": "sonnet", "effort": ""}
     if os.path.exists(os.path.join(ROOT, "config.json")):
@@ -294,13 +328,16 @@ def main():
             config.update({k: v for k, v in json.load(f).items() if k in config})
     model, effort = a.model or config["model"], config["effort"] if a.effort is None else a.effort
     print(f"{'On the screen' if a.screen else 'In the background'}, {model} {effort}, {a.times} times:", flush=True)
-    names, done = a.only or list(BEHIND), {}
-    if a.screen:
-        done[a.name] = Screen(model, effort).run(a.only, a.times)
+    names, done, taken = a.only or list(BEHIND), {}, False
+    if a.screen and a.against:
+        done = in_turns(a, model, effort)
+    elif a.screen:
+        screen = Screen(model, effort)
+        done[a.name], taken = screen.run(a.only, a.times, a.sign), screen.taken
     elif a.against:
-        def one(name, root, sign):
+        def one(name, root, sign, model):
             done[name] = behind(names, a.times, model, effort, root, sign)
-        both = [threading.Thread(target=one, args=x) for x in ((a.name, ROOT, "new  "), ("against " + a.name, a.against, "old  "))]
+        both = [threading.Thread(target=one, args=x) for x in ((a.name, ROOT, "new  ", model), ("against " + a.name, a.against, "old  ", a.against_model or model))]
         [t.start() for t in both], [t.join() for t in both]
     else:
         done[a.name] = behind(names, a.times, model, effort)
@@ -309,11 +346,11 @@ def main():
         if not done[name]:
             print(f"{name}: nothing was measured.")
             continue
-        short = table(done[name], name)
+        short = table(done[name], name) if not a.sign else {}
         with open(os.path.join(KEPT, f"{'screen' if a.screen else 'behind'} {name}.json"), "w", encoding="utf-8") as f:
             json.dump({"name": name, "when": time.strftime("%Y-%m-%d %H:%M"), "model": model, "effort": effort, **short, "results": done[name]}, f, ensure_ascii=False)
     sys.stdout.flush()
-    os._exit(0)
+    os._exit(3 if taken else 0)
 
 
 if __name__ == "__main__":

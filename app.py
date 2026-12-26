@@ -987,7 +987,8 @@ class App:
                 self.progress = f"Step {done + 1} of {len(parts)}: {parts[done]}"
                 self.line = self.progress
         elif name == "do_steps":
-            self.line = f"Doing {len(given.get('steps') or [])} steps..."
+            steps = given.get("steps") or []
+            self.line = f"Doing {len(steps.strip().splitlines()) if isinstance(steps, str) else len(steps)} steps..."
         elif name in ("open_app", "open_website"):
             self.line = f"Opening {given.get('name') or given.get('url')}..."
         elif name != "ask_permission":
