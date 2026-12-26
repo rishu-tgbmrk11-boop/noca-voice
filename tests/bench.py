@@ -143,12 +143,12 @@ class Screen:
         os.environ["NOCA_VOICE_TAG"] = f"noca-bench-{os.getpid()}"
         self.box = tempfile.mkdtemp(prefix="Jarvis bench ")
         self.folder = os.path.join(os.path.expanduser("~"), "Downloads", f"Jarvis bench {os.getpid()}", "Holiday pictures")       # where Jarvis may open folders; removed at the end
-        os.makedirs(self.folder)
         self.timing = os.environ["NOCA_VOICE_TIMING"] = os.path.join(self.box, "timing.jsonl")
         self.state, self.hits = os.path.join(self.box, "state.txt"), []
         self.window = os.path.join(self.box, "Jarvis bench window.exe")
         subprocess.run([os.path.join(os.environ["WINDIR"], "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), "/nologo", "/target:winexe", "/out:" + self.window, os.path.join(HERE, "bench_window.cs")],
                        check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        os.makedirs(self.folder)        # last, so that nothing is left behind if something before it fails
         import core, hands, takeover
         core.log = lambda *a: None
         core.skills.PLAN = os.path.join(self.box, "task.json")
