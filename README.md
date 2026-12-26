@@ -283,6 +283,8 @@ Say "check yourself" first: it finds most problems and says how to fix them. If 
 | `instant.py` | Everyday actions in the window in front, without the AI |
 | `speaker.py` | Plays its voice and sounds at once, and knows exactly when it is making noise |
 | `voiceid.py` | Tells your voice from others |
+| `promise.py` | Checks on the screen whether a "Done" is true before you hear it |
+| `clock.py` | Measures how long each part of a step takes |
 | `takeover.py` | Notices that you took the mouse |
 | `natural.py` | Its natural voice |
 | `report.py` | Problem reports without anything private |
