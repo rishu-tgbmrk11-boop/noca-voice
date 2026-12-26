@@ -1,7 +1,7 @@
 {
- "code": 10,
- "name": "0.9.1",
- "url": "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.9.1/noca-voice.apk",
- "sha256": "e6914daf653a87c05b039c309f14f4017a5f30a6075bf6ea6e42530f9940435e",
- "news": "For your laptop: you can pause while you speak. The phone goes on listening for about six seconds, and what you say next belongs to the same command."
+ "code": 11,
+ "name": "0.9.2",
+ "url": "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/phone-v0.9.2/noca-voice.apk",
+ "sha256": "a77d5178f10485083687b411d2ee0c457633d56750518282a3d4f7b6f3030f50",
+ "news": "You can pause while you speak: the phone waits about four seconds for the rest, and new words reach a task that is already running. For your laptop, it waits about six."
 }
