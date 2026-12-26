@@ -182,6 +182,27 @@ def items_now():
     return front, items
 
 
+class Ahead:
+    """Reads the names in the window while at_rest() looks whether the screen stands still. They count only if nothing new came until then."""
+    def __init__(self):
+        self.found, self.front = None, u32.GetForegroundWindow() or 0
+        self.thread = threading.Thread(target=self.read, daemon=True)
+        self.thread.start()
+
+    def read(self):
+        self.found = items_now()
+
+    def done(self):
+        return not self.thread.is_alive()
+
+    def get(self):
+        self.thread.join()
+        return self.found if self.found and self.found[0] == self.front == (u32.GetForegroundWindow() or 0) else None
+
+
+names_ahead = [None, None]              # a picture of the screen, and the names that belong to it
+
+
 def begin_command():
     """Before the first action of a command: remember the window as it is, if the screen is still as in the command's picture."""
     if shown[1] == signal()[3]:
@@ -245,7 +266,7 @@ def picture(im, must=False):
             if not must or sent[0] is shown[0]:
                 return SAME
     with clock.part("names in the window"):
-        front, items = items_now()
+        front, items = (names_ahead[0] is full and names_ahead[1].get()) or items_now()
     words = None if must else in_words(im, front, items)
     shown[:] = im, signal()[3]
     known.update(front=front, items=items, words=known["words"] + 1 if words else 0)
@@ -259,12 +280,12 @@ def picture(im, must=False):
     return Image(data=out.getvalue(), format="jpeg")
 
 
-def settled(*wait):
+def settled(*wait, names=True):
     with clock.part("screen comes to rest"):
-        return at_rest(*wait)
+        return at_rest(*wait, names=names)
 
 
-def at_rest(least=0.25, most=2.5, before=None):
+def at_rest(least=0.25, most=2.5, before=None, names=True):
     """Wait until nothing new happens on the screen (or `most` seconds), then return it. What moves all the time, such as a video, does not count: see still.py.
     before: the small picture from before something was opened. Then it first waits for that to show up, at most `least` seconds, and longer while the window is still empty."""
     began, eye = time.time(), still.Eye(None if before is not None else u32.GetForegroundWindow() or None)
@@ -272,14 +293,22 @@ def at_rest(least=0.25, most=2.5, before=None):
         time.sleep(least)
     while before is not None and time.time() < began + least and still.moved(before, still.small(grab())).sum() < 600:
         time.sleep(0.1)
-    came = time.time()
+    came, reading, then = time.time(), None, None
+    names_ahead[:] = None, None
     while True:
         im = grab()
-        rest, now = eye.look(still.small(im)), time.time()
+        look = still.small(im)
+        rest, now = eye.look(look), time.time()
+        if then is not None and still.moved(then, look).sum() >= still.NOTHING:
+            then = None                 # something changed, even if only a video: what was read before that is old
         if rest and (before is None or not eye.empty() and now > came + 0.5 or eye.calm >= 9 and not eye.plays.any()):
+            if then is not None:
+                names_ahead[:] = im, reading
             return im
         if now > came + most:
             return im
+        if names and then is None and (not reading or reading.done()):
+            reading, then = Ahead(), look
         time.sleep(0.12)
 
 
@@ -753,7 +782,7 @@ def pause(*wait):
     if away():
         away().loaded()
         return time.sleep(0.05)
-    settled(*wait)
+    settled(*wait, names=False)
     seen[1] = u32.GetForegroundWindow() or 0        # a step may open a window of its own
 
 

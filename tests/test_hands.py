@@ -24,7 +24,7 @@ class U:
     def GetSystemMetrics(s,n):return (W,H)[n] if n<2 else 1
     def WindowFromPoint(s,p):return front[0]
     def GetAncestor(s,h,n):return h
-h.api,h.u32,h.owner,h.clipboard,h.settled,h.grab=Api(),U(),lambda w:owners[w],lambda n=None:None,lambda *a:h.ImageGrab.Image.new('RGB',(W,H)),lambda:h.ImageGrab.Image.new('RGB',(W,H))
+h.api,h.u32,h.owner,h.clipboard,h.settled,h.grab=Api(),U(),lambda w:owners[w],lambda n=None:None,lambda *a,**k:h.ImageGrab.Image.new('RGB',(W,H)),lambda:h.ImageGrab.Image.new('RGB',(W,H))
 h.skills.under=lambda *a:None;h.skills.typing_into=lambda *a:None
 h.mmap=None;h.signals=bytearray(32+320*180*3);h.items_now=lambda:(1,None);h.time.sleep=lambda s:None
 def cmd(f,run=1,stops=0,new=0,c=[0]):c[0]+=1;h.signals[:20]=struct.pack('5i',run,stops,new,c[0],f);h.state=None
@@ -76,7 +76,7 @@ same('removed apps',[h.removed(n) for n in('Unity Hub','unity hub beta','PyCharm
 cmd(111);t('an app that was removed is not opened',lambda:h.open_app('Unity Hub'),False,0);same('nothing was opened',opened,[])
 import threading,time;closed=threading.Event();h.os.startfile=lambda w:closed.wait(5);b=time.time()
 t('a message of Windows does not hold it up',lambda:h.skills.launch('x',0.3),False,0);same('and that at once',time.time()-b<1,True);closed.set();h.os.startfile=opened.append
-front[0]=111;screen=[h.ImageGrab.Image.new('RGB',(W,H),'white')];h.settled=lambda *a:screen[0];h.grab=lambda:screen[0]
+front[0]=111;screen=[h.ImageGrab.Image.new('RGB',(W,H),'white')];h.settled=lambda *a,**k:screen[0];h.grab=lambda:screen[0]
 def message(n,c=[50]):c[0]+=1;h.signals[20:28]=struct.pack('2i',c[0],n)
 def kind(x):return 'picture' if not isinstance(x,str) else 'same' if 'same' in x else 'later'
 cmd(111);message(3);h.shown[0]=None

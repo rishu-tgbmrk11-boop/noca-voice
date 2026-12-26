@@ -41,13 +41,24 @@ def case(name, screen, most, *how, opening=False, whole=True):
     global bad, n
     began = time.time()
     hands.grab = lambda: Image.fromarray(screen(time.time() - began))
+    beside = lambda a: np.asarray(a)[100:1000, 1300:1500].astype(int)       # where neither a video nor a wheel is
+
+    def names():                        # stands for the names in the window: they are as old as the moment when reading began, and reading takes a while
+        old = beside(screen(time.time() - began))
+        time.sleep(0.1 + 0.3 * rng.random())
+        return hands.u32.GetForegroundWindow() or 0, old
+    hands.items_now = names
     im = np.asarray(hands.settled(*how, hands.still.small(Image.fromarray(desk))) if opening else hands.settled(*how)).astype(int)
     took, done = time.time() - began, (abs(im[850:1000] - page[850:1000]) < 5).all()
-    good = took < most and done == whole
+    fresh = hands.names_ahead[1] and hands.names_ahead[1].get()
+    old = bool(fresh) and (abs(fresh[1] - beside(im)) > 12).sum() > 60
+    ahead[0] += bool(fresh)
+    good = took < most and done == whole and not old
     n, bad = n + 1, bad + (not good)
-    print("ok " if good else "BAD", f"{name}: {took:.1f} s", "" if good else f"| at most {most}, the page was {'there' if done else 'not there yet'}", flush=True)
+    print("ok " if good else "BAD", f"{name}: {took:.1f} s", "" if good else f"| at most {most}, the page was {'there' if done else 'not there yet'}{', and the names were older than the picture' if old else ''}", flush=True)
 
 
+ahead = [0]
 for name, f, most in (("nothing moves", lambda t: page, 1), ("something small turns round", lambda t: wheel(page, t), 1.9), ("a video plays", lambda t: film(page), 2),
                       ("a video, and the page around it still loads", lambda t: film(part(t, 1.5)), 2.9), ("a page still loads", lambda t: part(t, 1.5), 2.6)):
     case("after a click, " + name, f, most, .25, 2.5)
@@ -56,6 +67,8 @@ for name, f, most in (("quickly there", lambda t: desk if t < .3 else page, 1.8)
     case("opening, " + name, f, most, 2, 4, opening=True)
 case("opening, and it stays empty", lambda t: desk if t < .3 else blank, 3, 2, 4, opening=True, whole=False)
 case("opening, and nothing comes at all", lambda t: desk, 4, 2, 4, opening=True, whole=False)
+n, bad = n + 1, bad + (ahead[0] < 5)
+print("ok " if ahead[0] >= 5 else "BAD", f"the names were read ahead in {ahead[0]} of {n - 1} cases", flush=True)
 
 
 def steps(name, screen, low, high, seconds):
