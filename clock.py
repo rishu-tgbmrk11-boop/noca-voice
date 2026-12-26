@@ -50,5 +50,5 @@ class Rounds:
                 n, self.now = self.now, None
                 note("model", (t - self.asked) * 1000, first_token=round(((n["first"] or t) - self.asked) * 1000), out=n["out"], read=n["read"], new=n["new"], model=n["model"])
                 self.asked = t
-        elif kind == "user" and not m.get("isReplay"):
+        elif kind == "user" and not m.get("isReplay") and not self.now:
             self.asked = t              # the result of an action goes back to the AI: from here on, it is its turn again

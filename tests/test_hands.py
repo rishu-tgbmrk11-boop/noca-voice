@@ -2,7 +2,7 @@
 import os, struct, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hands as h
-SIZES=['1920x1080','1366x768','1024x768','2560x1600'];W,H=map(int,os.environ.get('TEST_SCREEN',SIZES[0]).split('x'));h.scale=W/1280;Z=W/1920
+SIZES=['1920x1080','1366x768','1024x768','2560x1600'];W,H=map(int,os.environ.get('TEST_SCREEN',SIZES[0]).split('x'));h.scale=W/h.WIDTH;Z=W/1920
 class R:
     def __init__(s,c,b):s.status_code,s.b=c,b
     def json(s):return s.b
@@ -95,9 +95,9 @@ def view(items,extra=lambda d:None):
     for k,n,v,r in items:d.rectangle(r,outline='black',width=3);d.text((r[0]+9*Z,r[1]+9*Z),n+v,fill='black',font_size=28*Z)
     extra(d);return im
 def after(before,items,extra=lambda d:None,first=lambda d:None):
-    cmd(111);h.known.update(front=1,items=before,words=0);h.shown[:]=view(before,first).resize((1280,round(H/h.scale))),h.signal()[3];h.sent[0]=h.shown[0];h.items_now=lambda:(1,items);message(1);h.turn[:]=[0,0];return h.picture(view(items,extra))
+    cmd(111);h.known.update(front=1,items=before,words=0);h.shown[:]=view(before,first).resize((1280,round(H*1280/W))),h.signal()[3];h.sent[0]=h.shown[0];h.items_now=lambda:(1,items);message(1);h.turn[:]=[0,0];return h.picture(view(items,extra))
 def said(x):return x if isinstance(x,str) else 'PICTURE'
-a=said(after([B],[B]+M));same('a menu that opened is told in words',(any(f'+ Menu item "Shipped" {x},{y}' in a for x in (166,167) for y in (161,162)),'Save' in a),(True,False))
+a=said(after([B],[B]+M));same('a menu that opened is told in words',(any(f'+ Menu item "Shipped" {x},{y}' in a for x in (int(250*h.WIDTH/1920),int(250*h.WIDTH/1920)+1) for y in (int(242*h.WIDTH/1920),int(242*h.WIDTH/1920)+1)),'Save' in a),(True,False))
 h.grab=lambda:view([B]+M);same('look still gives a real picture',said(h.look()),'PICTURE')
 a=said(after([B,T('not ticked')],[B,T('ticked')]));same('a tick is told in words','+ Checkbox "Night light" = ticked' in a,True)
 logo=lambda c:lambda d:d.ellipse(P(1100,500,1400,800),fill=c)

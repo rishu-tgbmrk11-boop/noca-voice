@@ -381,7 +381,7 @@ class Agent:
             im = skills.cover(ImageGrab.grab(include_layered_windows=True))
         self.signals[32:32 + 320 * 180 * 3] = im.convert("RGB").resize((320, 180)).tobytes()    # what Claude saw when the command came
         with clock.part("encode") as size:
-            im = im.resize((1280, round(im.height * 1280 / im.width)))
+            im = im.resize((skills.WIDTH, round(im.height * skills.WIDTH / im.width)))
             jpg = io.BytesIO()
             im.save(jpg, "JPEG", quality=70)
             size["kb"] = jpg.tell() // 1024

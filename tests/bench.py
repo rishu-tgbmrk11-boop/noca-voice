@@ -3,9 +3,10 @@
     .venv\\Scripts\\python tests\\bench.py                 in the background: you can go on working
     .venv\\Scripts\\python tests\\bench.py --screen        ten simple tasks on the real screen. Keep your hands off: it stops as soon as you move the mouse
     ... --times 3   --only calculator form   --name "what is being tested"
+    ... --against C:\\path\\to\\another\\copy        both versions at the same time, so that both have the same internet (only in the background)
 
-Every run is kept in tests/results/bench. Speed without the success rate means nothing, so both stand side by side."""
-import argparse, ctypes, glob, http.server, json, os, statistics as st, subprocess, sys, tempfile, threading, time
+A task during which the internet was gone counts for neither, and is done again. Every run is kept in tests/results/bench. Speed without the success rate means nothing, so both stand side by side."""
+import argparse, ctypes, http.client, http.server, json, os, statistics as st, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -59,20 +60,56 @@ def table(results, title):
 
 
 def read(path):
+    lines = []
     try:
-        with open(path, encoding="utf-8") as f:
-            return [json.loads(l) for l in f if l.strip()]
-    except (OSError, ValueError):
-        return []
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for l in f:
+                try:
+                    lines.append(json.loads(l))
+                except ValueError:
+                    pass                # two programs wrote at the same moment
+    except OSError:
+        pass
+    return lines
+
+
+class Internet:
+    """Is the way to Claude open? Looked at all the time, apart from Jarvis: what goes wrong while it is closed says nothing about a version."""
+    SLOW = 3                                # seconds for a look that normally takes half a second
+
+    def __init__(self):
+        self.gone = []                      # from when to when
+        for k in range(3):                  # more than one, or a look that hangs would hide what comes after it
+            threading.Thread(target=self.look, args=(k * 0.7,), daemon=True).start()
+
+    def look(self, later):
+        time.sleep(later)
+        while True:
+            began = time.time()
+            try:
+                c = http.client.HTTPSConnection("api.anthropic.com", timeout=6)
+                c.request("GET", "/")
+                c.getresponse().read()
+                c.close()
+                good = time.time() - began < self.SLOW
+            except OSError:
+                good = False
+            if not good:
+                self.gone.append((began, time.time()))
+            time.sleep(2)
+
+    def was_gone(self, since, until):
+        return any(a < until and b > since for a, b in list(self.gone))
 
 
 # ---- in the background: the tasks of tasks.py ----
-def behind(names, times, model, effort):
-    results = []
-    for n in range(times):
+def behind(names, times, model, effort, root=ROOT, sign=""):
+    net, results, left, n = Internet(), [], {t: times for t in names}, 0
+    while any(left.values()) and n < times + 3:
+        names, n = [t for t in left if left[t]], n + 1
         box = tempfile.mkdtemp()
         env = {**os.environ, "NOCA_VOICE_TIMING": os.path.join(box, "timing.jsonl"), "PYTHONUTF8": "1"}
-        r = subprocess.Popen([sys.executable, os.path.join(HERE, "tasks.py"), "--work", "--model", model, "--effort", effort, *names], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env)
+        r = subprocess.Popen([sys.executable, os.path.join(root, "tests", "tasks.py"), "--work", "--model", model, "--effort", effort, *names], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env)
         had = 0
         for line in r.stdout:
             try:
@@ -80,9 +117,15 @@ def behind(names, times, model, effort):
             except ValueError:
                 continue
             lines = read(env["NOCA_VOICE_TIMING"])
+            time.sleep(0.1)
+            if net.was_gone(time.time() - x["seconds"] - 1, time.time()):
+                had = len(lines)
+                print(f"   ----  {sign}{x['task']:<11}{x['seconds']:6.1f} s   the internet was gone: does not count", flush=True)
+                continue
+            left[x["task"]] -= 1
             results.append({"task": x["task"], "passed": x["passed"], "seconds": x["seconds"], "cost": x["cost"], "said": x["reply"][:160], "lines": lines[had:]})
             had = len(lines)
-            print(f"   {'pass' if x['passed'] else 'FAIL'}  {n + 1}. {x['task']:<11}{x['seconds']:6.1f} s" + ("" if x["passed"] else f"   {x['reply'][:120]!r} {x['wrong'][:80]}"), flush=True)
+            print(f"   {'pass' if x['passed'] else 'FAIL'}  {sign}{x['task']:<11}{x['seconds']:6.1f} s" + ("" if x["passed"] else f"   {x['reply'][:120]!r} {x['wrong'][:80]}"), flush=True)
     return results
 
 
@@ -243,7 +286,7 @@ class Screen:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--screen", action="store_true"), p.add_argument("--times", type=int, default=3), p.add_argument("--only", nargs="*"), p.add_argument("--name", default="now"), p.add_argument("--model"), p.add_argument("--effort")
+    p.add_argument("--screen", action="store_true"), p.add_argument("--times", type=int, default=3), p.add_argument("--only", nargs="*"), p.add_argument("--name", default="now"), p.add_argument("--against"), p.add_argument("--model"), p.add_argument("--effort")
     a = p.parse_args()
     config = {"model": "sonnet", "effort": ""}
     if os.path.exists(os.path.join(ROOT, "config.json")):
@@ -251,13 +294,24 @@ def main():
             config.update({k: v for k, v in json.load(f).items() if k in config})
     model, effort = a.model or config["model"], config["effort"] if a.effort is None else a.effort
     print(f"{'On the screen' if a.screen else 'In the background'}, {model} {effort}, {a.times} times:", flush=True)
-    results = Screen(model, effort).run(a.only, a.times) if a.screen else behind(a.only or list(BEHIND), a.times, model, effort)
-    if not results:
-        return print("Nothing was measured.")
-    short = table(results, a.name)
+    names, done = a.only or list(BEHIND), {}
+    if a.screen:
+        done[a.name] = Screen(model, effort).run(a.only, a.times)
+    elif a.against:
+        def one(name, root, sign):
+            done[name] = behind(names, a.times, model, effort, root, sign)
+        both = [threading.Thread(target=one, args=x) for x in ((a.name, ROOT, "new  "), ("against " + a.name, a.against, "old  "))]
+        [t.start() for t in both], [t.join() for t in both]
+    else:
+        done[a.name] = behind(names, a.times, model, effort)
     os.makedirs(KEPT, exist_ok=True)
-    with open(os.path.join(KEPT, f"{'screen' if a.screen else 'behind'} {a.name}.json"), "w", encoding="utf-8") as f:
-        json.dump({"name": a.name, "when": time.strftime("%Y-%m-%d %H:%M"), "model": model, "effort": effort, **short, "results": results}, f, ensure_ascii=False)
+    for name in sorted(done, reverse=True):
+        if not done[name]:
+            print(f"{name}: nothing was measured.")
+            continue
+        short = table(done[name], name)
+        with open(os.path.join(KEPT, f"{'screen' if a.screen else 'behind'} {name}.json"), "w", encoding="utf-8") as f:
+            json.dump({"name": name, "when": time.strftime("%Y-%m-%d %H:%M"), "model": model, "effort": effort, **short, "results": done[name]}, f, ensure_ascii=False)
     sys.stdout.flush()
     os._exit(0)
 

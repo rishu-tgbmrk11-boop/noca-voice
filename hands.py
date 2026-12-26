@@ -16,7 +16,9 @@ api = httpx.Client(
     base_url="https://127.0.0.1:18005", timeout=45,
     verify=ssl.create_default_context(cafile=os.path.join(C, "server-cert.pem")),
     headers={"Authorization": "Bearer " + open(os.path.join(C, "token")).read().strip()})
-WIDTH = 1280                      # screenshots are shrunk to this width to save usage
+WIDTH = skills.WIDTH              # screenshots are shrunk to this width to save usage, and x and y are places in them
+LOOK = 1280                       # to notice what changed, they are compared at this width: in a smaller picture a tick could go unnoticed
+to_width = lambda im, width: im if im.width <= width else im.resize((width, round(im.height * width / im.width)))
 scale = ctypes.windll.user32.GetSystemMetrics(0) / WIDTH
 lock = threading.Lock()           # one action at a time; also freezes input while a popup is open
 BLOCKED = {"claude.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe",
@@ -189,7 +191,7 @@ def begin_command():
     if (apart(a, small(im)) > 20).sum() > 12:
         return                          # something changed meanwhile, so the next answer has to be a picture
     front, items = items_now()
-    shown[:] = im.resize((WIDTH, round(im.height / scale))), signal()[3]
+    shown[:] = to_width(im, LOOK), signal()[3]
     sent[0] = shown[0]
     known.update(front=front, items=items, words=0)
 
@@ -200,7 +202,8 @@ def in_words(im, front, items):
         return None
     line = lambda i: f'{i[0]} "{i[1][:120]}"' + (f" = {i[2][:120]}" if i[2] else "")
     where = lambda i: ((i[3][0] + i[3][2]) / 2 / scale, (i[3][1] + i[3][3]) / 2 / scale)
-    key = lambda i: (line(i), round(where(i)[0] / 8), round(where(i)[1] / 8))
+    near = 8 * WIDTH / LOOK
+    key = lambda i: (line(i), round(where(i)[0] / near), round(where(i)[1] / near))
     before, after = {key(i) for i in known["items"]}, {key(i) for i in items}
     new, gone = [i for i in items if key(i) not in before], [i for i in known["items"] if key(i) not in after]
     if not 0 < len(new) + len(gone) <= 40:
@@ -234,7 +237,7 @@ def picture(im, must=False):
         return "Done."
     if more_waiting():
         return "Done. The result comes with the last action of this message."
-    im = im.resize((WIDTH, round(im.height / scale)))
+    full, im = im, to_width(im, LOOK)
     # A new command brings its own picture of the screen, so an older one no longer counts.
     if shown[0] is not None and shown[1] == signal()[3] and shown[0].size == im.size:
         # Strict on purpose: even a small tick box counts as a change.
@@ -251,7 +254,7 @@ def picture(im, must=False):
     sent[0] = im
     with clock.part("encode") as size:
         out = io.BytesIO()
-        im.save(out, "JPEG", quality=70)
+        to_width(full, WIDTH).save(out, "JPEG", quality=70)
         size["kb"] = out.tell() // 1024
     return Image(data=out.getvalue(), format="jpeg")
 
@@ -353,7 +356,7 @@ def view(must=False):
     if not im:
         known_there[0], last_view[:] = there.elements(), (None, title)
         return f"{heading(there, title)}\nThere is no picture now, so here is its text:\n" + "\n".join(f'{i[0]} "{i[1][:200]}"' + (f" = {i[2][:120]}" if i[2] else "") for i in known_there[0])[:8000]
-    im = im.resize((round(im.width / zoom(im)), round(im.height / zoom(im))))
+    full, im = im, to_width(im, LOOK)
     try:
         items = there.elements()
     except ValueError:
@@ -367,8 +370,10 @@ def view(must=False):
             tell = differences(before, items)
             if 0 < len(tell) <= 30:
                 return f"Done. This changed on the {'phone' if there is my_phone else 'page'} (+ new, - gone). Use look if you want a picture.\n" + "\n".join(tell)
-    out = io.BytesIO()
-    im.save(out, "JPEG", quality=70)
+    with clock.part("encode") as size:
+        out = io.BytesIO()
+        to_width(full, WIDTH).save(out, "JPEG", quality=70)
+        size["kb"] = out.tell() // 1024
     return [heading(there, title), Image(data=out.getvalue(), format="jpeg")]
 
 
@@ -719,7 +724,7 @@ def pause(*wait):
 
 @tool
 def look():
-    """Take a screenshot. All x,y values in other tools are pixels in this 1280-wide image."""
+    """Take a screenshot. All x,y values in other tools are pixels in this image."""
     with lock:
         if away():
             return view(True)
@@ -1063,16 +1068,17 @@ def close_up(x: float, y: float):
         if not im:
             raise ValueError("There is no picture now. Use read_window.")
     k = im.height / my_phone.photo().height if away() is my_phone else zoom(im) if away() else scale
-    w, h = 400, 225                     # of the usual picture; the screen itself has more detail than that
+    w, h = round(400 * WIDTH / LOOK), round(225 * WIDTH / LOOK)     # of the usual picture; the screen itself has more detail than that
+    much = 1200 / w
     left, top = max(0, min(round(im.width / k) - w, round(x - w / 2))), max(0, min(round(im.height / k) - h, round(y - h / 2)))
-    part = im.crop((round(left * k), round(top * k), round((left + w) * k), round((top + h) * k))).resize((w * 3, h * 3))
+    part = im.crop((round(left * k), round(top * k), round((left + w) * k), round((top + h) * k))).resize((1200, 675))
     d, font = ImageDraw.Draw(part), ImageFont.load_default(16)
     for v in range(-(-left // 50) * 50, left + w, 50):
-        d.line(((v - left) * 3, 0, (v - left) * 3, 10), fill="red", width=2)
-        d.text(((v - left) * 3 + 3, 8), str(v), fill="red", font=font)
+        d.line(((v - left) * much, 0, (v - left) * much, 10), fill="red", width=2)
+        d.text(((v - left) * much + 3, 8), str(v), fill="red", font=font)
     for v in range(-(-top // 25) * 25, top + h, 25):
-        d.line((0, (v - top) * 3, 10, (v - top) * 3), fill="red", width=2)
-        d.text((12, (v - top) * 3 - 9), str(v), fill="red", font=font)
+        d.line((0, (v - top) * much, 10, (v - top) * much), fill="red", width=2)
+        d.text((12, (v - top) * much - 9), str(v), fill="red", font=font)
     out = io.BytesIO()
     part.convert("RGB").save(out, "JPEG", quality=80)
     return Image(data=out.getvalue(), format="jpeg")
