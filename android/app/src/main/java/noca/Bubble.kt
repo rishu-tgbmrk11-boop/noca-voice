@@ -325,7 +325,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     }
 
     private companion object {
-        const val PATIENCE = 2300L                      // people pause for one or two seconds
+        const val PATIENCE = 3500L                      // people pause for one or two seconds, and sometimes for three
         val STOP = Regex("(?:please )?(?:stop|cancel|stop it|stop that|ruko|ruk jao|bas|रुको|रुक जाओ|बस)(?: please| now)?[.!]?", RegexOption.IGNORE_CASE)
         val AND = Regex("^(?:(?:and then|and|then|also|aur|phir|और|फिर)(?:\\s+|$))+", RegexOption.IGNORE_CASE)
         val ASKS = Regex("^(?:(?:please|hey|and|so|jarvis),? )*(?:what|how|when|where|who|why|which|is|are|do|does|did|will|can i|tell me|time|date|battery|calculate|\\d|kya|kitn|kab|kahan|kaun|kyun|क्या|कितन|कब|कहाँ|कौन)|(?:kya|kitn[aei]|baje)\\b", RegexOption.IGNORE_CASE)

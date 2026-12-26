@@ -560,7 +560,8 @@ def pauses():
         return check("this virtual phone can have pretend ears", False)
     idle = lambda: until("Ask Jarvis") and time.sleep(5.5)          # until the ears are closed again
     P.adb("shell", f"am force-stop {APP}; am force-stop com.android.settings; input keyevent KEYCODE_HOME")
-    switch_on()
+    speaks(False)                       # its voice has a test of its own: see voice()
+    switch_on(); time.sleep(2)
     log = lambda: P.adb("shell", "logcat -d -s noca:I")
 
     def wait(good, seconds=15):
@@ -605,8 +606,14 @@ def pauses():
     check("when music starts, its words are not taken for the user's", "there is sound now" in log() and len(ai.asked) == before, log()[-700:]); idle()
 
 
+def speaks(on):
+    """The setting for that, while the app does not run."""
+    P.adb("shell", f"am force-stop {APP}; run-as {APP} sed -i '/name=.speaks/d;s#</map>#<boolean name=\"speaks\" value=\"{str(on).lower()}\" /></map>#' shared_prefs/noca.xml")
+
+
 def voice():
     """With a voice: it neither talks over the user nor hears itself."""
+    speaks(True)
     P.adb("shell", f"settings put secure tts_default_synth {APP}; am force-stop {APP}; am force-stop com.android.settings; input keyevent KEYCODE_HOME")
     switch_on(); time.sleep(3)
 
@@ -625,6 +632,8 @@ def voice():
     check("and then it listens on, without another tap", at(log, "pretend voice begins: That is 12") > at(log, "pretend voice ends") > 0, log[-14:])
     log = spoken(">open settings ... ... and turn the volume to 40 percent", seconds=11)
     check("it does not talk over the user who only pauses", not [l for t, l in log if "pretend voice begins" in l and t < at(log, "a part of", 1)] and at(log, "a part of", 1), log[-14:])
+    log = spoken(">volume to 30 percent ... ... ... ... and open settings", seconds=11)
+    check("not even after almost three seconds", at(log, "a part of", 1) and not [l for t, l in log if "pretend voice begins" in l and t < at(log, "a part of", 1)], log[-14:])
     log = spoken(">open settings", seconds=11)
     check("if nothing more comes, it says that it is done", at(log, "pretend voice begins: Settings is open") - at(log, "a part of") > 0.8, log[-14:])
     ai.steps = [use(("ask_permission", {"question": "Delete the note Biology?"})), text("Fine.")]
