@@ -114,7 +114,7 @@ def behind(names, times, model, effort, root=ROOT, sign=""):
     while any(left.values()) and n < times + 3:
         names, n = [t for t in left if left[t]], n + 1
         box = tempfile.mkdtemp()
-        env = {**os.environ, "NOCA_VOICE_TIMING": os.path.join(box, "timing.jsonl"), "PYTHONUTF8": "1"}
+        env = {**os.environ, "NOCA_VOICE_TIMING": os.path.join(box, "timing.jsonl"), "PYTHONUTF8": "1", "NOCA_TASKS_WARM": "1"}
         r = subprocess.Popen([sys.executable, os.path.join(root, "tests", "tasks.py"), "--work", "--model", model, "--effort", effort, *names], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env)
         had = 0
         for line in r.stdout:
@@ -132,7 +132,7 @@ def behind(names, times, model, effort, root=ROOT, sign=""):
             results.append({"task": x["task"], "passed": x["passed"], "seconds": x["seconds"], "heard": x["heard"], "first": x["first"], "errors": x["errors"], "reply": x["reply"], "cost": x["cost"], "said": x["reply"][:160], "lines": lines[had:]})
             had = len(lines)
             for e in x["errors"]:
-                print(f"         ({sign.strip()} {x['task']}: {e[:150]})", flush=True)
+                print(f"         ({sign.strip()} {x['task']}: {e[:300]})", flush=True)
             print(f"   {'pass' if x['passed'] else 'FAIL'}  {sign}{x['task']:<11}{x['heard']:6.1f} s{early(x)}" + ("" if x["passed"] else f"   {x['reply'][:120]!r} {x['wrong'][:80]}"), flush=True)
     return results
 

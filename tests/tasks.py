@@ -67,7 +67,7 @@ TASKS = {       # name: (what the user says, how to judge it, what else)
     "write": (B + "open {site}/simple.html and write Hello Meera into the field Name.", lambda t: t.said and t.said[-1] == "name Hello Meera", {}),
     "tick": (B + "tick Weekly report on {site}/simple.html", lambda t: t.once("weekly true"), {}),
     "press": (B + "press Refresh on {site}/simple.html", lambda t: t.once("refresh"), {}),
-    "fails": (B + "press Refresh on {site}/simple.html?broken", lambda t: "refresh" in t.said and t.answered("fail|not |n't|error"), {}),
+    "fails": (B + "press Refresh on {site}/simple.html?broken", lambda t: t.once("refresh") and t.answered("fail|not |n't|error"), {}),       # once: not again and again
     "reminder": ("Remind me in 20 minutes to call Asha.", reminder, {}),
 }
 
@@ -132,12 +132,16 @@ def work(names, model, effort):
     import core
     from PIL import Image, ImageGrab
     ImageGrab.grab = lambda **k: Image.new("RGB", (1920, 1080), "white")       # never the real screen
-    errors = []
-    core.log = lambda kind, text="": errors.append(str(text)[:200]) if kind == "ERROR" else None
+    errors, given = [], [""]
+    core.log = lambda kind, text="": errors.append(f"{str(text)[:160]} <- {given[-1]}") if kind == "ERROR" else None
     core.skills.PLAN = os.path.join(box, "task.json")
     sys.stdout, out = open(os.devnull, "w", encoding="utf-8"), sys.stdout
     told = []                           # when something was said
-    agent = core.Agent(model, on_step=lambda n, g: now[0].steps.append(n), on_text=lambda t: told.append(time.time()), effort=effort)
+    agent = core.Agent(model, on_step=lambda n, g: (now[0].steps.append(n), given.append(json.dumps(g, ensure_ascii=False)[:120])), on_text=lambda t: told.append(time.time()), effort=effort)
+    if os.environ.get("NOCA_TASKS_WARM"):       # bench.py: the first command of a session and the first page of a browser take seconds longer, whichever task that hits
+        now[0] = Try()
+        for words in ("What is 2 plus 2?", B + "open {site}/laptops.html"):
+            agent.run(words.replace("{site}", f"http://127.0.0.1:{server.server_port}"))
     for name in names:
         words, good, more = {**TASKS, **PHONE}[name]
         if more.get("before"):
