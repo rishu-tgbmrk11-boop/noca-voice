@@ -58,7 +58,7 @@ if (-not $SkipModels) { Invoke-Step 'Downloading the voice model (26 MB)' { & $p
 if (-not $SkipModels) { Invoke-Step 'Downloading its natural voice (63 MB)' { & $py fetch.py voice } }
 $script:step++
 Write-Host "`n== Step $step of ${steps}: Checking that it works" -ForegroundColor Cyan
-$checks = 'fetch', 'quick', 'decide', 'gate', 'phone', 'brain', 'report', 'hands', 'skills', 'instant', 'remote', 'app'
+$checks = 'fetch', 'quick', 'decide', 'gate', 'phone', 'brain', 'report', 'hands', 'short', 'skills', 'instant', 'remote', 'app'
 $n = 0
 $failed = foreach ($t in $checks) {
     $n++

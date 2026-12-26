@@ -301,13 +301,17 @@ After every change, it is installed on a brand-new Windows machine at GitHub, te
 ```powershell
 .venv\Scripts\python tests\tasks.py         # uses some of your Claude limit
 .venv\Scripts\python tests\tasks.py --phone # nine tasks on an Android emulator
+.venv\Scripts\python tests\bench.py         # where the time of a step goes, and whether a change makes it faster; also uses your limit
 ```
+
+While Jarvis works, `clock.py` writes how many milliseconds each part of a step took to `logs/timing.jsonl`: only names of parts and numbers, nothing that was said, typed or read.
 
 The other tests use none:
 
 ```powershell
 .venv\Scripts\python tests\test_decide.py     # what counts as a wake word, a command or a yes
 .venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
+.venv\Scripts\python tests\test_short.py     # the short way to write several steps, and that each one is checked like any other
 .venv\Scripts\python tests\test_brain.py     # another AI than Claude, with a pretend server: limits, errors, stop and corrections
 .venv\Scripts\python tests\test_report.py    # that a problem report holds nothing private
 .venv\Scripts\python tests\test_gate.py      # which buttons need a yes
