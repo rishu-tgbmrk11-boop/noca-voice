@@ -61,7 +61,7 @@ It uses only NOCA's controller, not NOCA's own agent or its security sandbox.
 - Text on a web page can try to trick the AI into doing something else. Be careful on sites you do not trust.
 - In code, it refuses to click or type in terminals, Registry Editor and the Claude app, so that it cannot approve things there for you. It is also told never to press Allow for another AI in the browser. This lowers the risk; it does not remove it.
 - **Files:** it can find, read and open files in Desktop, Documents, Downloads, Pictures, Videos and Music. What it reads is sent to Claude. In code, it skips files that look like passwords or keys, never opens programs, and saves only new files, so nothing is replaced. With the mouse it can still do more, so these limits are not a lock.
-- **Your voice:** if you let it learn your voice, a description of it (numbers, no recording) is kept in `voice.npz` on your computer and never sent anywhere. It keeps out a TV and most other people. It is not a lock: a similar voice or a recording of you can pass.
+- **Your voice:** if you let it learn your voice, a description of it (numbers, no recording) is kept in `voice.npz` (and next to it the voices it should not listen to) on your computer and never sent anywhere. It keeps out a TV and most other people. It is not a lock: a similar voice or a recording of you can pass.
 - Web searches go through Claude Code's own search.
 - `shortcuts.json` and `routines.json` hold your own commands and the tasks you saved, with the text they type.
 - `browser/` is the profile of its own background browser. If you sign in to a site there, it stays signed in.
@@ -188,7 +188,8 @@ What you should know:
 | "What are you doing?", while it works | Tells you, and goes on |
 | "Make it blue instead", while it works | Changes the running task without starting over |
 | "Stop" | Stops the current task. F10, Esc twice, or simply moving the mouse while it works does the same. Say "carry on" to let it continue. |
-| "Learn my voice" | Reads you four sentences to repeat. From then on it only listens to you; anyone can still say "stop". One person has to read all of them. Once it knows a voice, only that voice can start this by speaking; anyone else needs the menu of the tray icon, *Learn my voice again*. *Take back the voice from before* undoes it. |
+| "Learn my voice" | Reads you six sentences to repeat. From then on it only listens to you; anyone can still say "stop". One person has to read all of them. Once it knows a voice, only that voice can start this by speaking; anyone else needs the menu of the tray icon, *Learn my voice again*. *Take back the voice from before* undoes it. |
+| "Learn my brother's voice" / "Don't listen to my sister" | For somebody who sounds so much like you that Jarvis mixes you up. They read the same sentences, and from then on it compares: whoever sounds more like them than like you is not listened to. Only you can start this, or the menu of the tray icon. |
 | "Listen to everyone" / "Only listen to me" / "Forget my voice" | Changes that. It is also in the menu of the tray icon. |
 | "Jarvis stop", while it talks | Stops talking |
 | "Jarvis yes" / "Jarvis no" | Answers when it asks for permission. Anything unclear counts as no. |

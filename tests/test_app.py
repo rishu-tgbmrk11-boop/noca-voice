@@ -39,7 +39,10 @@ class Me:
     def is_me(self, audio, easier=0.0): return self.like >= 0.42 - easier, self.like
     before = os.path.join(tempfile.gettempdir(), "no such voice")
     def surely_me(self, audio): return self.like >= 0.5
-    def fits(self, prints, one): return all(abs(p - one) < 0.2 for p in prints)
+    others, apart = (), 0.3
+    def fits(self, prints, one, short=False): return all(abs(p - one) < 0.2 for p in prints)
+    def learn_other(self, prints): self.others = [prints]; return self.apart
+    def forget_others(self): self.others = ()
     def print_of(self, audio): return self.like
     def learn(self, prints): self.learned, self.knows = prints, True; return True
     def forget(self): self.knows = False
@@ -243,10 +246,10 @@ same("but anyone can say stop", stopped, [1])
 a = new(); a.me.knows = True; hear(a, "Open the calculator.", 0.03, 0.05)
 same("your own voice also counts from far away", a.agent.ran, ["Open the calculator."])
 a = new(); hear(a, "Jarvis, learn my voice")
-for s in ("jarvis wake up jarvis can you hear me", "something else entirely", "open youtube and search for my favorite music", "remind me tomorrow morning to finish my project", "what's the weather going to be like this evening"):
+for s in ("jarvis wake up jarvis can you hear me", "something else entirely", "open youtube and search for my favorite music", "remind me tomorrow morning to finish my project", "what's the weather going to be like this evening", "Jarvis, wake up.", "Open U2."):
     hear(a, s)
-same("learns four sentences, and asks again when it heard another", (len(a.me.learned), a.lesson, a.agent.ran, sum("something else" in s for s in a.voice.said)), (4, None, [], 1))
-READ = ("jarvis wake up jarvis can you hear me", "open youtube and search for my favorite music", "remind me tomorrow morning to finish my project", "what's the weather going to be like this evening")
+same("learns six sentences, and asks again when it heard another", (len(a.me.learned), a.lesson, a.agent.ran, sum("something else" in s for s in a.voice.said)), (6, None, [], 1))
+READ = ("jarvis wake up jarvis can you hear me", "open youtube and search for my favorite music", "remind me tomorrow morning to finish my project", "what's the weather going to be like this evening", "jarvis wake up", "open youtube")
 mine = list(a.me.learned)
 a.me.like = 0.45; a.voice.said.clear(); hear(a, "Jarvis, learn my voice")
 same("somebody who only sounds a little like you cannot teach it another voice", (a.lesson, "Only the voice I know" in a.voice.said[-1]), (None, True))
@@ -258,13 +261,25 @@ for _ in range(3): hear(a, READ[1])
 same("you start it, somebody else reads: nothing changes", (a.lesson, a.me.learned, "I changed nothing" in a.voice.said[-1]), (None, mine, True))
 a.me.like = 0.9; hear(a, "learn my voice again"); hear(a, READ[0]); a.me.like = 0.2; hear(a, READ[1]); a.me.like = 0.9
 for s in READ[1:]: hear(a, s)
-same("one sentence from somebody else is read again by you", (a.lesson, a.me.learned), (None, [0.9] * 4))
+same("one sentence from somebody else is read again by you", (a.lesson, a.me.learned), (None, [0.9] * 6))
 a.me.like = 0.2; a.start_lesson(by_hand=True)
 for s in READ: hear(a, s)
-same("from the icon a new voice can be learned", (a.lesson, a.me.learned), (None, [0.2] * 4))
+same("from the icon a new voice can be learned", (a.lesson, a.me.learned), (None, [0.2] * 6))
 a.start_lesson(by_hand=True); hear(a, READ[0]); a.me.like = 0.9
 for _ in range(3): hear(a, READ[1])
-same("but also there only one and the same", (a.lesson, a.me.learned), (None, [0.2] * 4))
+same("but also there only one and the same", (a.lesson, a.me.learned), (None, [0.2] * 6))
+a.me.like = 0.9; mine = list(a.me.learned); hear(a, "Jarvis, learn my brother's voice"); a.me.like = 0.45
+for s in READ: hear(a, s)
+same("a voice that should not count: yours stays as it is", (a.lesson, a.me.others, a.me.learned, a.voice.said[-1]), (None, [[0.45] * 6], mine, "Done. I will not listen to that voice."))
+a.me.like = 0.45; a.me.others = (); hear(a, "do not listen to my brother")
+same("only you can choose who does not count", (a.lesson, a.me.others), (None, ()))
+a.me.apart = None; a.start_lesson(by_hand=True, other=True)
+for s in READ: hear(a, s)
+same("your own voice cannot be shut out by mistake", "your own voice" in a.voice.said[-1], True)
+a.me.apart = 0.01; a.start_lesson(by_hand=True, other=True)
+for s in READ: hear(a, s)
+same("if the two are too much alike, it says so", "very much alike" in a.voice.said[-1], True)
+a.me.like = 0.9; hear(a, "do one thing, learn my voice"); same("also with some words before it", a.lesson, []); a.lesson = None
 a.save("only_my_voice", False); a.me.like = 0.2; hear(a, "learn my voice")
 same("also while it listens to everyone, a stranger cannot take your place", a.lesson, None)
 a.save("only_my_voice", True); a.me.like = 0.9

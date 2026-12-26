@@ -564,7 +564,7 @@ class App:
             return
         me, how = self.sounds_like_me(audio, speech, text)
         if speech and self.only_me():
-            clock.note("whose voice", 0, alike=round(float(how), 2), seconds=round(len(audio) / RATE, 1), taken=bool(me))
+            clock.note("whose voice", 0, alike=round(float(how), 2), other=round(float(getattr(self.me, "rival", 0)), 2), seconds=round(len(audio) / RATE, 1), taken=bool(me))
         if not me:
             self.stranger(text, how)
             return
@@ -666,11 +666,12 @@ class App:
             self.told_stranger = time.time()
             self.voice.say("That didn't sound like you.")
 
-    def start_lesson(self, by_hand=False):
-        """by_hand: from the menu of its icon, so somebody sits at the laptop. Otherwise only the voice that it knows may go on."""
-        self.lesson, self.state, self.last = [], AWAKE, time.time()
-        self.lesson_of, self.wrong_reader = None if by_hand or not self.me.known() else self.me, 0
-        self.ask_sentence("Okay, I will learn your voice. Please read this aloud.")
+    def start_lesson(self, by_hand=False, other=False):
+        """by_hand: from the menu of its icon, so somebody sits at the laptop. Otherwise only the voice that it knows may go on.
+        other: it is somebody else who reads, and that voice will not count."""
+        self.lesson, self.state, self.last, self.lesson_other = [], AWAKE, time.time(), other
+        self.lesson_of, self.wrong_reader = None if by_hand or other or not self.me.known() else self.me, 0
+        self.ask_sentence("Okay. Now the other person reads, and I will not listen to that voice." if other else "Okay, I will learn your voice. Please read this aloud.")
 
     def surely_me(self, audio):
         """For what decides who may command it. Nobody but the known voice may change that by speaking, also while it listens to everyone."""
@@ -697,7 +698,7 @@ class App:
             self.ask_sentence("I heard something else. Please read this again.")
         else:
             one = self.me.print_of(audio)
-            if not self.me.fits(self.lesson, one) or self.lesson_of and not self.me.is_me(audio)[0]:
+            if not self.me.fits(self.lesson, one, short=len(want) < 5) or self.lesson_of and not self.me.is_me(audio)[0]:
                 self.wrong_reader += 1
                 log("APP", "another voice read a sentence of the lesson")
                 if self.wrong_reader < 3:
@@ -711,7 +712,15 @@ class App:
                 self.ask_sentence("Good. Next.")
                 return
             prints, self.lesson = self.lesson, None
-            if self.me.learn(prints):
+            if self.lesson_other:
+                apart = self.me.learn_other(prints)
+                if apart is None:
+                    self.line = "That was your own voice, so I changed nothing. The other person has to read."
+                else:
+                    self.save("only_my_voice", True)
+                    log("APP", f"learned a voice that does not count (apart: {apart:.2f})")
+                    self.line = "Done. I will not listen to that voice." if apart > 0.12 else "Done. But your voices are very much alike, so I may still mix you up."
+            elif self.me.learn(prints):
                 self.save("only_my_voice", True)
                 log("APP", "learned the user's voice")
                 self.line = 'Done. Now I only listen to you. Say "listen to everyone" to change that.'
@@ -732,9 +741,17 @@ class App:
             self.save("voice", new)
             self.voice.name = new
             return "Okay, this is my voice now."
-        if re.fullmatch(r"(learn|remember|know|train) my voice( again)?|(listen to|hear) (everyone|everybody|anyone|all voices|other people( too)?)|forget my voice", t) and not self.surely_me(audio):
+        t = re.sub(r"^(do one thing|now|then|so|and) ", "", t)
+        other = re.fullmatch(r"(learn|remember|know) (my [\w']+|the other|another|his|her) voice( too)?|(do not|don't|never) listen to (my [\w']+|him|her|this voice|that voice)", t)
+        ours = other or re.fullmatch(r"(learn|remember|know|train) my voice( again)?|(listen to|hear) (everyone|everybody|anyone|all voices|other people( too)?)|forget my voice", t)
+        if ours and not self.surely_me(audio):
             log("APP", "somebody wanted to change whose voice counts")
             return "Only the voice I know can change that. If it was you, click my icon near the clock and choose it there."
+        if other:
+            if not self.me.known():
+                return "First I have to learn your own voice. Say: learn my voice."
+            self.start_lesson(other=True)
+            return ""
         if re.fullmatch(r"(learn|remember|know|train) my voice( again)?", t) or (re.fullmatch(r"(only|just) (listen to|hear) (me|my voice)|(listen to|hear) (only|just) (me|my voice)|(listen to|hear) (me|my voice) only", t) and not self.me.known()):
             self.start_lesson()
             return ""
@@ -1327,7 +1344,7 @@ class App:
                 self.save("only_my_voice", not self.cfg["only_my_voice"])
 
         def again():
-            if ctypes.windll.user32.MessageBoxW(None, "Learn a new voice now? It takes the place of the one I know. Only one person should read the four sentences.", "Voice Agent", 0x1 | 0x20 | 0x40000 | 0x10000) == 1:
+            if ctypes.windll.user32.MessageBoxW(None, "Learn a new voice now? It takes the place of the one I know. Only one person should read the sentences.", "Voice Agent", 0x1 | 0x20 | 0x40000 | 0x10000) == 1:
                 self.start_lesson(by_hand=True)
 
         def take_back():
@@ -1356,6 +1373,8 @@ class App:
             Item("Type a command (Ctrl+Alt+J)", lambda: self.want_box.set()),
             Item("Only my voice", only_mine, checked=lambda i: self.only_me()),
             Item("Learn my voice again", lambda: threading.Thread(target=again, daemon=True).start(), visible=lambda i: self.me.known()),
+            Item("Learn a voice I should not listen to", lambda: self.start_lesson(by_hand=True, other=True), visible=lambda i: self.me.known()),
+            Item("Forget the voices I should not listen to", lambda: self.me.forget_others(), visible=lambda i: bool(self.me.others)),
             Item("Take back the voice from before", take_back, visible=lambda i: os.path.exists(self.me.before)),
             Item("Show my phone", lambda: threading.Thread(target=self.show_phone, daemon=True).start()),
             Item("Control this laptop from my phone", lambda: self.link_phone()),

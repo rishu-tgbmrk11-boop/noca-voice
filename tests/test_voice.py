@@ -42,6 +42,22 @@ one.learn(mine), one.learn([theirs[0]] * 3)
 check("after another lesson the other one counts", one.is_me(clip("t0", "quiet room"))[0] and not one.is_me(clip("c0", "quiet room"))[0])
 check("taken back: yours counts again", one.back() and one.is_me(clip("c0", "quiet room"))[0] and not one.is_me(clip("t0", "quiet room"))[0])
 check("and once more the other way", one.back() and one.is_me(clip("t0", "quiet room"))[0])
+one = voiceid.VoiceId(os.path.join(tempfile.mkdtemp(), "voice.npz"))
+one.learn(mine)
+blend = lambda k, other=0.5: (1 - other) * mine[k] + other * theirs[0]          # a brother: half your voice
+near = [blend(k) / np.linalg.norm(blend(k)) for k in range(4)]
+real, one.print_of = one.print_of, lambda a: a
+check("a brother gets through as long as his voice is not known", one.is_me(near[3])[0])
+apart = one.learn_other(near[:3])
+check("once it is known he does not", not one.is_me(near[3])[0] and not one.surely_me(near[3]))
+check("and you still do", all(one.is_me(m)[0] for m in mine))
+check(f"it knows how far apart you are ({apart:.2f})", apart is not None and apart > 0)
+check("your own voice cannot be shut out", one.learn_other(mine[:3]) is None and one.is_me(mine[3])[0])
+again = voiceid.VoiceId(one.file); again.print_of = one.print_of
+check("still so after a restart", not again.is_me(near[3])[0] and again.is_me(mine[0])[0])
+one.learn_other(near[:3]); check("the same person twice is kept once", len(one.others) == 1)
+one.forget_others(); check("forgotten: he gets through again", one.is_me(near[3])[0] and not os.path.exists(one.file_others))
+one.learn_other(near[:3]); one.print_of = real
 one.forget()
 check("forgotten means both are gone", not one.known() and not one.back() and os.listdir(os.path.dirname(one.file)) == [])
 again = voiceid.VoiceId(me.file)
