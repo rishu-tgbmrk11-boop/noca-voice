@@ -4,7 +4,7 @@ from multiprocessing.connection import Listener
 import ctypes, ctypes.wintypes
 import numpy as np
 import sounddevice as sd
-import brain, core, ears, hands, instant, microphone, natural, qr, remote, skills, speaker, takeover, usage, voiceid
+import brain, clock, core, ears, hands, instant, microphone, natural, qr, remote, skills, speaker, takeover, usage, voiceid
 from faster_whisper.vad import VadOptions, get_speech_timestamps
 from core import HERE, CREDS, log
 
@@ -546,7 +546,8 @@ class App:
                 if split_name(left, name)[0] or re.search(r"\b(stop|cancel|ruko)\b", left.lower()):
                     self.voice.hush()       # the rest is understood at the pause
             return
-        text = self.hear(audio, good=self.state != ASLEEP and not self.pending)
+        with clock.part("speech to text", sound=round(1000 * len(audio) / RATE)):
+            text = self.hear(audio, good=self.state != ASLEEP and not self.pending)
         if speech:
             if not self.finished(speech, text):
                 return

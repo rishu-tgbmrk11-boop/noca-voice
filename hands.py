@@ -7,7 +7,7 @@ import httpx
 from mcp.server.fastmcp import FastMCP, Image
 import numpy as np
 from PIL import ImageChops, ImageDraw, ImageFont, ImageGrab
-import behind, browser, gate, phone, skills, still
+import behind, browser, clock, gate, phone, skills, still
 
 ctypes.windll.user32.SetProcessDPIAware()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -76,6 +76,10 @@ def tool(f):
     """An action Claude can use. Counts them, to know whether more of the same message are waiting."""
     @functools.wraps(f)
     def counted(*a, **k):
+        with clock.part("tool", tool=f.__name__):
+            return really(*a, **k)
+
+    def really(*a, **k):
         last_word(f.__name__)
         message, command = struct.unpack("2i", signals[20:28])[0], signal()[3]
         if f.__name__ in skills.WITH_PICTURE:
@@ -237,19 +241,27 @@ def picture(im, must=False):
         if (apart(shown[0].convert("RGB"), im.convert("RGB")) > 24).sum() <= 12:
             if not must or sent[0] is shown[0]:
                 return SAME
-    front, items = items_now()
+    with clock.part("names in the window"):
+        front, items = items_now()
     words = None if must else in_words(im, front, items)
     shown[:] = im, signal()[3]
     known.update(front=front, items=items, words=known["words"] + 1 if words else 0)
     if words:
         return words
     sent[0] = im
-    out = io.BytesIO()
-    im.save(out, "JPEG", quality=70)
+    with clock.part("encode") as size:
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=70)
+        size["kb"] = out.tell() // 1024
     return Image(data=out.getvalue(), format="jpeg")
 
 
-def settled(least=0.25, most=2.5, before=None):
+def settled(*wait):
+    with clock.part("screen comes to rest"):
+        return at_rest(*wait)
+
+
+def at_rest(least=0.25, most=2.5, before=None):
     """Wait until nothing new happens on the screen (or `most` seconds), then return it. What moves all the time, such as a video, does not count: see still.py.
     before: the small picture from before something was opened. Then it first waits for that to show up, at most `least` seconds, and longer while the window is still empty."""
     began, eye = time.time(), still.Eye(None if before is not None else u32.GetForegroundWindow() or None)
@@ -535,14 +547,16 @@ def dispatch(action, front=None):
     global state
     for fresh in (False, True):
         if fresh or not state:          # costs a whole NOCA screenshot, so only when there is no usable state
-            r = call("get", "/screenshot/", params={"media_type": "image/jpeg"})
-            r.raise_for_status()
+            with clock.part("NOCA: first look"):
+                r = call("get", "/screenshot/", params={"media_type": "image/jpeg"})
+                r.raise_for_status()
             state = r.json()["data"]["state"]["header"]["state_id"]
         if front is not None and (u32.GetForegroundWindow() or 0) != front:
             raise ValueError("Nothing was done: a different window just came to the front. Look first.")
         used, state = state, None
-        r = call("post", "/actions", json={"state_id": used, "actions": [action]})
-        body = r.json()
+        with clock.part("NOCA: check and act", action=str(action.get("action"))):
+            r = call("post", "/actions", json={"state_id": used, "actions": [action]})
+            body = r.json()
         # An old state, or one from before another window came to the front, is refused before anything
         # is done, so trying again cannot repeat the action.
         old = (body.get("error") or {}).get("code") in ("state_stale", "state_expired", "state_not_found")
@@ -661,9 +675,10 @@ def step(kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="l
     begin_command()
     title, what = title_of(u32.GetForegroundWindow()), None
     if kind == "click":
-        what = known or skills.under(x * scale, y * scale)
-        around = " ".join(i[1] for i in window_items() if i[0] in ("Text", "Heading")) if what and gate.YES.fullmatch(gate.bare(what[1])) else ""
-        ask_first(gate.click(*what, around, title) if what and button == "left" else None, what and what[1])
+        with clock.part("our own safety check"):
+            what = known or skills.under(x * scale, y * scale)
+            around = " ".join(i[1] for i in window_items() if i[0] in ("Text", "Heading")) if what and gate.YES.fullmatch(gate.bare(what[1])) else ""
+            ask_first(gate.click(*what, around, title) if what and button == "left" else None, what and what[1])
         do({"action": "click", "target": at(x, y), "button": button, "count": count}, front_window(False))
     elif kind == "click_on":
         click_named(name)

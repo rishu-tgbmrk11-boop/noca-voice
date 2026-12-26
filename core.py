@@ -1,7 +1,7 @@
 """Starts NOCA's computer controller and runs commands with Claude Code. Used by app.py."""
 import argparse, base64, ctypes, io, json, mmap, os, queue, re, ssl, struct, subprocess, sys, threading, time, uuid
 import httpx
-import brain, skills, usage
+import brain, clock, skills, usage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CTRL = os.path.join(HERE, "noca", "controllers")
@@ -377,17 +377,20 @@ class Agent:
             self.signals[28:32] = struct.pack("i", (self.actions() + 1) // 2 * 2)    # even, also if an action once broke off
         # The hands refuse to type if another window has come to the front since this picture.
         self.signal(front=ctypes.windll.user32.GetForegroundWindow() or 0)
-        im = skills.cover(ImageGrab.grab(include_layered_windows=True))
+        with clock.part("capture"):
+            im = skills.cover(ImageGrab.grab(include_layered_windows=True))
         self.signals[32:32 + 320 * 180 * 3] = im.convert("RGB").resize((320, 180)).tobytes()    # what Claude saw when the command came
-        im = im.resize((1280, round(im.height * 1280 / im.width)))
-        jpg = io.BytesIO()
-        im.save(jpg, "JPEG", quality=70)
+        with clock.part("encode") as size:
+            im = im.resize((1280, round(im.height * 1280 / im.width)))
+            jpg = io.BytesIO()
+            im.save(jpg, "JPEG", quality=70)
+            size["kb"] = jpg.tell() // 1024
         with self.lock:                 # more words may come at this moment
             text = self.words_for(self.whole, attempt)
             self.fresh, self.pictures, self.asked, self.early = False, self.pictures + 1, True, None
             self.send([{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg.getvalue()).decode()}},
                        {"type": "text", "text": text}])
-        first = self.fresh_id
+        first, rounds = self.fresh_id, clock.Rounds()
         answered, seen = False, []
         life = progress = time.time()   # any sign of Claude, such as "still thinking"; and words or actions of it
         writing, self.told_user = "", ""
@@ -430,6 +433,7 @@ class Agent:
                     log("ERROR", line.strip())
                 continue
             kind, life = m.get("type"), time.time()
+            rounds.see(m)
             if kind == "settled":       # the user has finished speaking, and nothing new came
                 with self.lock:
                     if self.early is not None and (self.stopped or not self.waiting):
