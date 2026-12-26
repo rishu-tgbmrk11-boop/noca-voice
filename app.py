@@ -563,6 +563,8 @@ class App:
             self.learn(audio, text)
             return
         me, how = self.sounds_like_me(audio, speech, text)
+        if speech and self.only_me():
+            clock.note("whose voice", 0, alike=round(float(how), 2), seconds=round(len(audio) / RATE, 1), taken=bool(me))
         if not me:
             self.stranger(text, how)
             return
@@ -606,7 +608,7 @@ class App:
                 action = "run"          # the task ended a moment ago
             time.sleep(0.02)
         if action == "run":
-            said = self.about_voices(split_name(detail, name)[1])
+            said = self.about_voices(split_name(detail, name)[1], audio)
             if said is not None:
                 if said:
                     self.line = said
@@ -664,9 +666,21 @@ class App:
             self.told_stranger = time.time()
             self.voice.say("That didn't sound like you.")
 
-    def start_lesson(self):
+    def start_lesson(self, by_hand=False):
+        """by_hand: from the menu of its icon, so somebody sits at the laptop. Otherwise only the voice that it knows may go on."""
         self.lesson, self.state, self.last = [], AWAKE, time.time()
+        self.lesson_of, self.wrong_reader = None if by_hand or not self.me.known() else self.me, 0
         self.ask_sentence("Okay, I will learn your voice. Please read this aloud.")
+
+    def surely_me(self, audio):
+        """For what decides who may command it. Nobody but the known voice may change that by speaking, also while it listens to everyone."""
+        if not self.me.known():
+            return True
+        try:
+            return self.me.surely_me(audio)
+        except Exception as e:
+            log("ERROR", f"voice check: {e}")
+            return False
 
     def ask_sentence(self, first=""):
         s = voiceid.SENTENCES[len(self.lesson)].format(self.cfg["name"])
@@ -682,7 +696,17 @@ class App:
         elif difflib.SequenceMatcher(None, want, said).ratio() < 0.5:
             self.ask_sentence("I heard something else. Please read this again.")
         else:
-            self.lesson.append(self.me.print_of(audio))
+            one = self.me.print_of(audio)
+            if not self.me.fits(self.lesson, one) or self.lesson_of and not self.me.is_me(audio)[0]:
+                self.wrong_reader += 1
+                log("APP", "another voice read a sentence of the lesson")
+                if self.wrong_reader < 3:
+                    self.ask_sentence("That was another voice. Only one person may read. Please read this again.")
+                    return
+                self.lesson, self.line = None, "I keep hearing different voices, so I changed nothing. To teach me again, click my icon and choose: Learn my voice again."
+                self.voice.say(self.line)
+                return
+            self.lesson.append(one)
             if len(self.lesson) < len(voiceid.SENTENCES):
                 self.ask_sentence("Good. Next.")
                 return
@@ -695,7 +719,7 @@ class App:
                 self.line = 'Those did not sound like one person. In a quieter place, say "learn my voice" again.'
             self.voice.say(self.line)
 
-    def about_voices(self, command):
+    def about_voices(self, command, audio=None):
         """"Learn my voice", "listen to everyone", "only listen to me", "forget my voice". Returns what to say, or None."""
         t = " ".join(w for w in words(command) if w not in FILLER)
         m = re.fullmatch(r"(?:use|take|switch to|go back to) (?:the |your )?(windows|old|robot|natural|new|normal|other|another) voice|(change) (?:the |your )?voice", t)
@@ -708,6 +732,9 @@ class App:
             self.save("voice", new)
             self.voice.name = new
             return "Okay, this is my voice now."
+        if re.fullmatch(r"(learn|remember|know|train) my voice( again)?|(listen to|hear) (everyone|everybody|anyone|all voices|other people( too)?)|forget my voice", t) and not self.surely_me(audio):
+            log("APP", "somebody wanted to change whose voice counts")
+            return "Only the voice I know can change that. If it was you, click my icon near the clock and choose it there."
         if re.fullmatch(r"(learn|remember|know|train) my voice( again)?", t) or (re.fullmatch(r"(only|just) (listen to|hear) (me|my voice)|(listen to|hear) (only|just) (me|my voice)|(listen to|hear) (me|my voice) only", t) and not self.me.known()):
             self.start_lesson()
             return ""
@@ -1299,6 +1326,16 @@ class App:
             else:
                 self.save("only_my_voice", not self.cfg["only_my_voice"])
 
+        def again():
+            if ctypes.windll.user32.MessageBoxW(None, "Learn a new voice now? It takes the place of the one I know. Only one person should read the four sentences.", "Voice Agent", 0x1 | 0x20 | 0x40000 | 0x10000) == 1:
+                self.start_lesson(by_hand=True)
+
+        def take_back():
+            if self.me.back():
+                self.save("only_my_voice", True)
+                log("APP", "took back the voice from before")
+                self.voice.say("Okay. The voice from before counts again.")
+
         def open_log():
             path = os.path.join(HERE, "logs", time.strftime("%Y-%m-%d") + ".txt")
             log("APP", "log opened")
@@ -1318,6 +1355,8 @@ class App:
             Item("Microphone off", mute, checked=lambda i: self.muted),
             Item("Type a command (Ctrl+Alt+J)", lambda: self.want_box.set()),
             Item("Only my voice", only_mine, checked=lambda i: self.only_me()),
+            Item("Learn my voice again", lambda: threading.Thread(target=again, daemon=True).start(), visible=lambda i: self.me.known()),
+            Item("Take back the voice from before", take_back, visible=lambda i: os.path.exists(self.me.before)),
             Item("Show my phone", lambda: threading.Thread(target=self.show_phone, daemon=True).start()),
             Item("Control this laptop from my phone", lambda: self.link_phone()),
             Item("Forget linked phones", lambda: threading.Thread(target=self.remote.forget, daemon=True).start(), visible=lambda i: bool(self.remote.links)),

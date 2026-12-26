@@ -52,11 +52,17 @@ def features(audio):
 class VoiceId:
     # How alike two clips must be, from 0 to 1. Short ones say less about who speaks.
     ALIKE, SHORT = 0.42, 0.34
+    SURE = 0.5                          # for what would open the door to others: learning another voice, forgetting this one, listening to everyone
+    SAME = 0.45                         # so alike must the sentences of one lesson be: read by one person, one after the other, near the laptop
 
     def __init__(self, file=FILE):
         self.file, self.model, self.mine, self.lock = file, None, None, threading.Lock()
+        self.before = file[:-len(".npz")] + ".before.npz"       # the voice that was known until the last lesson
+        self.load()
+
+    def load(self):
         try:
-            with np.load(file) as f:
+            with np.load(self.file) as f:
                 self.mine = f["mine"]
         except (OSError, ValueError, KeyError):
             pass
@@ -85,17 +91,39 @@ class VoiceId:
         s = self.score(audio)
         return s >= (self.SHORT if len(audio) < 1.6 * RATE else self.ALIKE) - easier, s
 
+    def surely_me(self, audio):
+        return self.score(audio) >= self.SURE
+
+    def fits(self, prints, one):
+        """Is this the same person as in the sentences before?"""
+        return not prints or float(np.mean([one @ p for p in prints])) >= self.SAME
+
     def learn(self, prints):
-        """Keep these as the user's voice. False if they do not sound like one and the same person."""
+        """Keep these as the user's voice. False if they do not sound like one and the same person. The voice known until now is kept, see back()."""
         p = np.stack(prints)
         alike = (p @ p.T)[np.triu_indices(len(p), 1)]
-        if alike.min() < 0.3:
+        if alike.min() < self.SAME - 0.1:
             return False
+        if os.path.exists(self.file):
+            os.replace(self.file, self.before)
         self.mine = p
         np.savez(self.file, mine=p)
         return True
 
+    def back(self):
+        """The voice from before the last lesson counts again, and the one of now takes its place. False if there is none."""
+        if not os.path.exists(self.before):
+            return False
+        aside = self.before + ".aside"
+        os.replace(self.before, aside)
+        if os.path.exists(self.file):
+            os.replace(self.file, self.before)
+        os.replace(aside, self.file)
+        self.load()
+        return True
+
     def forget(self):
         self.mine = None
-        if os.path.exists(self.file):
-            os.remove(self.file)
+        for f in (self.file, self.before):
+            if os.path.exists(f):
+                os.remove(f)

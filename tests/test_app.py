@@ -37,6 +37,9 @@ class Me:
     knows, like, learned = False, 0.9, None
     def known(self): return self.knows
     def is_me(self, audio, easier=0.0): return self.like >= 0.42 - easier, self.like
+    before = os.path.join(tempfile.gettempdir(), "no such voice")
+    def surely_me(self, audio): return self.like >= 0.5
+    def fits(self, prints, one): return all(abs(p - one) < 0.2 for p in prints)
     def print_of(self, audio): return self.like
     def learn(self, prints): self.learned, self.knows = prints, True; return True
     def forget(self): self.knows = False
@@ -243,6 +246,28 @@ a = new(); hear(a, "Jarvis, learn my voice")
 for s in ("jarvis wake up jarvis can you hear me", "something else entirely", "open youtube and search for my favorite music", "remind me tomorrow morning to finish my project", "what's the weather going to be like this evening"):
     hear(a, s)
 same("learns four sentences, and asks again when it heard another", (len(a.me.learned), a.lesson, a.agent.ran, sum("something else" in s for s in a.voice.said)), (4, None, [], 1))
+READ = ("jarvis wake up jarvis can you hear me", "open youtube and search for my favorite music", "remind me tomorrow morning to finish my project", "what's the weather going to be like this evening")
+mine = list(a.me.learned)
+a.me.like = 0.45; a.voice.said.clear(); hear(a, "Jarvis, learn my voice")
+same("somebody who only sounds a little like you cannot teach it another voice", (a.lesson, "Only the voice I know" in a.voice.said[-1]), (None, True))
+for words in ("forget my voice", "listen to everyone"):
+    hear(a, words)
+same("nor make it forget you or listen to everyone", (a.me.knows, a.only_me(), a.agent.ran), (True, True, []))
+a.me.like = 0.9; hear(a, "learn my voice again"); hear(a, READ[0]); a.me.like = 0.2
+for _ in range(3): hear(a, READ[1])
+same("you start it, somebody else reads: nothing changes", (a.lesson, a.me.learned, "I changed nothing" in a.voice.said[-1]), (None, mine, True))
+a.me.like = 0.9; hear(a, "learn my voice again"); hear(a, READ[0]); a.me.like = 0.2; hear(a, READ[1]); a.me.like = 0.9
+for s in READ[1:]: hear(a, s)
+same("one sentence from somebody else is read again by you", (a.lesson, a.me.learned), (None, [0.9] * 4))
+a.me.like = 0.2; a.start_lesson(by_hand=True)
+for s in READ: hear(a, s)
+same("from the icon a new voice can be learned", (a.lesson, a.me.learned), (None, [0.2] * 4))
+a.start_lesson(by_hand=True); hear(a, READ[0]); a.me.like = 0.9
+for _ in range(3): hear(a, READ[1])
+same("but also there only one and the same", (a.lesson, a.me.learned), (None, [0.2] * 4))
+a.save("only_my_voice", False); a.me.like = 0.2; hear(a, "learn my voice")
+same("also while it listens to everyone, a stranger cannot take your place", a.lesson, None)
+a.save("only_my_voice", True); a.me.like = 0.9
 hear(a, "Listen to everyone"); same("listen to everyone", a.only_me(), False)
 hear(a, "only listen to me"); same("only listen to me", a.only_me(), True)
 

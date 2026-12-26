@@ -11,7 +11,7 @@ tests/sounds/
 # what you asked it to remember
 reminders/
 memory.txt
-voice.npz
+voice*.npz*
 task.json
 shortcuts.json
 show.json

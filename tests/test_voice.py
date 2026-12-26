@@ -22,6 +22,28 @@ for kind in ("quiet room", "fan", "people talking"):
     ok = sum(m for m, _ in mine) >= 2 + (kind == "quiet room") and not any(o for o, _ in others)
     bad += not ok
     print("ok " if ok else "BAD", kind, "me", [round(s, 2) for _, s in mine], "others", [round(s, 2) for _, s in others])
+# ---- a lesson: one person only, and the voice from before can be taken back ----
+mine, theirs = [me.print_of(clip(f"c{i}", "quiet room")) for i in range(4)], [me.print_of(clip(f"t{i}", "quiet room")) for i in range(len(t.CHATTER))]
+
+
+def check(what, good):
+    global bad
+    bad += not good
+    print("ok " if good else "BAD", what)
+
+
+check("every sentence of one person fits to those before", all(me.fits(mine[:i], mine[i]) for i in range(4)))
+check("somebody else in between is noticed at once", not any(me.fits(mine[:k], o) for k in (1, 2, 3) for o in theirs))
+check("a mixed lesson is not learned", not me.learn(mine[:3] + theirs[:1]) and me.is_me(clip("c0", "quiet room"))[0])
+check("no other voice may change whose voice counts", not any(me.surely_me(clip(f"t{i}", k)) for i in range(len(theirs)) for k in ("quiet room", "fan")) and me.surely_me(clip("c0", "quiet room")))
+one = voiceid.VoiceId(os.path.join(tempfile.mkdtemp(), "voice.npz"))
+check("nothing to take back yet", not one.back())
+one.learn(mine), one.learn([theirs[0]] * 3)
+check("after another lesson the other one counts", one.is_me(clip("t0", "quiet room"))[0] and not one.is_me(clip("c0", "quiet room"))[0])
+check("taken back: yours counts again", one.back() and one.is_me(clip("c0", "quiet room"))[0] and not one.is_me(clip("t0", "quiet room"))[0])
+check("and once more the other way", one.back() and one.is_me(clip("t0", "quiet room"))[0])
+one.forget()
+check("forgotten means both are gone", not one.known() and not one.back() and os.listdir(os.path.dirname(one.file)) == [])
 again = voiceid.VoiceId(me.file)
 bad += not again.known()
 print("FAILED" if bad else "all pass", flush=True)

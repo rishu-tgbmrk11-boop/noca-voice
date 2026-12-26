@@ -188,7 +188,7 @@ What you should know:
 | "What are you doing?", while it works | Tells you, and goes on |
 | "Make it blue instead", while it works | Changes the running task without starting over |
 | "Stop" | Stops the current task. F10, Esc twice, or simply moving the mouse while it works does the same. Say "carry on" to let it continue. |
-| "Learn my voice" | Reads you four sentences to repeat. From then on it only listens to you; anyone can still say "stop". |
+| "Learn my voice" | Reads you four sentences to repeat. From then on it only listens to you; anyone can still say "stop". One person has to read all of them. Once it knows a voice, only that voice can start this by speaking; anyone else needs the menu of the tray icon, *Learn my voice again*. *Take back the voice from before* undoes it. |
 | "Listen to everyone" / "Only listen to me" / "Forget my voice" | Changes that. It is also in the menu of the tray icon. |
 | "Jarvis stop", while it talks | Stops talking |
 | "Jarvis yes" / "Jarvis no" | Answers when it asks for permission. Anything unclear counts as no. |
