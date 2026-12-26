@@ -31,6 +31,10 @@ jobs:
         if: success() || failure()        # one round then shows as many problems as possible
         shell: powershell
         run: .venv\Scripts\python tests\test_behind.py
+      - name: Clicks land where the picture shows it
+        if: success() || failure()
+        shell: powershell
+        run: .venv\Scripts\python tests\test_places.py
       - name: How long it waits for the screen
         if: success() || failure()
         shell: powershell
