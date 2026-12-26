@@ -264,6 +264,7 @@ Say "check yourself" first: it finds most problems and says how to fix them. If 
 |---|---|
 | `install.ps1`, `setup.ps1`, `uninstall.ps1` | Put it on a laptop, and take it off again |
 | `app.py` | Tray app: microphone, wake word, speech, permission |
+| `still.py` | Knows when the screen has come to rest after an action, also while a video plays. The idea to look only at what newly changed is from [FlashCUA](https://cmu-l3.github.io/blog/2026/flashcua/) |
 | `ears.py` | Finds where a sentence starts and ends, also with a fan, music or people in the background |
 | `core.py` | Starts NOCA's controller and runs Claude Code |
 | `hands.py` | The tools Claude can use, and what is blocked |
@@ -311,6 +312,8 @@ The other tests use none:
 .venv\Scripts\python tests\test_report.py    # that a problem report holds nothing private
 .venv\Scripts\python tests\test_gate.py      # which buttons need a yes
 .venv\Scripts\python tests\test_phone.py     # what it may do on a phone, with a pretend one
+.venv\Scripts\python tests\test_still.py     # when the screen has come to rest, also with a video on it
+.venv\Scripts\python tests\test_moving.py    # the same on a real page in the background browser
 .venv\Scripts\python tests\test_remote.py    # commands from the phone, and what a stranger or a bad relay could try
 .venv\Scripts\python tests\test_behind.py    # a real browser and a real app in the background; you can go on working
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits

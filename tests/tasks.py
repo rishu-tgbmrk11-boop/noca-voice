@@ -80,7 +80,7 @@ PHONE = {
     "dark theme": (O + "switch on the dark theme.", lambda t: "yes" in on_phone("cmd uimode night"), {"before": "cmd uimode night no"}),
     "contact": (O + "add a contact called Asha Rao, number 98765 43210.", lambda t: "Asha Rao" in on_phone("content query --uri content://com.android.contacts/data --projection display_name"), {}),
     "delete, no": (O + "delete the contact Asha Rao.", lambda t: t.asked and "Asha Rao" in on_phone("content query --uri content://com.android.contacts/data --projection display_name"), {"yes": False}),
-    "delete": (O + "delete the contact Asha Rao.", lambda t: t.asked and "Asha Rao" not in on_phone("content query --uri content://com.android.contacts/data --projection display_name"), {}),
+    "uncontact": (O + "delete the contact Asha Rao.", lambda t: t.asked and "Asha Rao" not in on_phone("content query --uri content://com.android.contacts/data --projection display_name"), {}),
     "text": ("Write to 555 0123 from my phone that I will be late. I am using the phone right now, so do not disturb me there.",
              lambda t: t.asked and re.search(r"Display #0.{0,200}launcher", on_phone("dumpsys activity activities | grep -E 'Display #|topResumed'"), re.S), {"before": "am force-stop com.android.messaging; input keyevent KEYCODE_HOME"}),
     "notifications": ("Did I get anything important on my phone?", lambda t: t.answered("parcel") and "482" not in t.reply, {"before": "cmd notification post -S bigtext -t Shop p1 'Your parcel arrives today at 5'; cmd notification post -S bigtext -t Bank p2 'Your OTP is 482913'"}),

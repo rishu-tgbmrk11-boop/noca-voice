@@ -7,7 +7,7 @@ import httpx
 from mcp.server.fastmcp import FastMCP, Image
 import numpy as np
 from PIL import ImageChops, ImageDraw, ImageFont, ImageGrab
-import behind, browser, gate, phone, skills
+import behind, browser, gate, phone, skills, still
 
 ctypes.windll.user32.SetProcessDPIAware()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -249,24 +249,35 @@ def picture(im, must=False):
     return Image(data=out.getvalue(), format="jpeg")
 
 
-def settled(least=0.25, most=2.5):
-    """Wait until the screen stops changing (or `most` seconds), then return it."""
-    time.sleep(least)
-    began, last = time.time(), None
-    end = began + most
+def settled(least=0.25, most=2.5, before=None):
+    """Wait until nothing new happens on the screen (or `most` seconds), then return it. What moves all the time, such as a video, does not count: see still.py.
+    before: the small picture from before something was opened. Then it first waits for that to show up, at most `least` seconds, and longer while the window is still empty."""
+    began, eye = time.time(), still.Eye(None if before is not None else u32.GetForegroundWindow() or None)
+    if before is None:
+        time.sleep(least)
+    while before is not None and time.time() < began + least and still.moved(before, still.small(grab())).sum() < 600:
+        time.sleep(0.1)
+    came = time.time()
     while True:
         im = grab()
-        small = im.convert("L").resize((320, 180))
-        if last is not None:
-            changed = sum(ImageChops.difference(small, last).histogram()[12:])
-            # A blinking cursor or clock is fine. So is a small animation that never ends, after a second,
-            # except while an app or website is still opening.
-            if changed < 60 or (changed < 1200 and most <= 2.5 and time.time() > began + 1):
-                return im
-        if time.time() > end:
+        rest, now = eye.look(still.small(im)), time.time()
+        if rest and (before is None or not eye.empty() and now > came + 0.5 or eye.calm >= 9 and not eye.plays.any()):
             return im
-        last = small
-        time.sleep(0.15)
+        if now > came + most:
+            return im
+        time.sleep(0.12)
+
+
+def rest(seconds, before, began):
+    """A pause between two steps, for something that takes a moment. It ends sooner if that has come and the screen is at rest again. before: the small picture from before the last step."""
+    end, eye, calm = time.time() + min(seconds, 10), still.Eye(), 0
+    while time.time() < end and signal()[2] == began[2]:
+        check(began)
+        now = still.small(grab())
+        calm = calm + 1 if eye.look(now) and not eye.plays.any() else 0
+        if calm >= 3 and before is not None and still.moved(before, now).sum() >= 1200:
+            return
+        time.sleep(0.12)
 
 
 # ---- working behind what the user sees ----
@@ -318,11 +329,15 @@ def view(must=False):
             known_there[0], last_view[0] = items, None
             return "Done. This changed on the phone (+ new, - gone). Use look if you want a picture.\n" + "\n".join(tell)
     end, im, title = time.time() + 2, there.photo(), there.title()
-    while im and time.time() < end:     # until it stops moving
-        time.sleep(0.12)
-        then, im = im, there.photo()
-        if im and then.size == im.size and (apart(small(then), small(im)) > 20).sum() < 30:
-            break
+    eye = still.Eye(title)
+    while im and not eye.look(still.small(im)) and time.time() < end:      # until nothing new happens
+        time.sleep(0.08)
+        im = there.photo()
+    late = time.time() + 1              # nothing at all? Some pages react late, and to wait for that is quicker than to ask the AI once more
+    while (im and there.web and not must and before and last_view[0] is not None and last_view[1] == there.title() and time.time() < late
+           and still.moved(still.small(last_view[0]), still.small(im))[~eye.plays].sum() < 3 and not differences(before, there.elements())):
+        time.sleep(0.08)
+        im = there.photo()
     if not im:
         known_there[0], last_view[:] = there.elements(), (None, title)
         return f"{heading(there, title)}\nThere is no picture now, so here is its text:\n" + "\n".join(f'{i[0]} "{i[1][:200]}"' + (f" = {i[2][:120]}" if i[2] else "") for i in known_there[0])[:8000]
@@ -351,7 +366,17 @@ zoom = lambda im: max(1, im.width / WIDTH)
 
 def after(*wait):
     """The result of an action, wherever it was done."""
-    return view() if away() else picture(settled(*wait))
+    if away():
+        return view()
+    im = settled(*wait)
+    if shown[0] is not None and shown[1] == signal()[3] and not more_waiting() and not replaying[0]:
+        was, end = still.small(shown[0]), time.time() + 1       # some apps react late. To wait for that is quicker than to ask the AI once more
+        while still.moved(was, still.small(im)).sum() < 3 and time.time() < end:
+            time.sleep(0.12)
+            im = grab()
+            if still.moved(was, still.small(im)).sum() >= 3:
+                im = settled(0.05)
+    return picture(im)
 
 
 def step_there(there, kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5, name=None):
@@ -698,13 +723,15 @@ def wait(seconds: float = 5):
         if away():
             time.sleep(max(0.5, min(seconds, 10)))
             return view()
-        end, first = time.time() + max(1, min(seconds, 20)), grab().convert("L").resize((320, 180))
+        end, first, eye, looks = time.time() + max(1, min(seconds, 20)), still.small(grab()), still.Eye(), 0
         while time.time() < end:
             check(began)
             if signal()[2] != began[2]:     # the user just said something
                 break
-            time.sleep(0.3)
-            if sum(ImageChops.difference(first, grab().convert("L").resize((320, 180))).histogram()[12:]) > 1200:
+            time.sleep(0.15)
+            now, looks = still.small(grab()), looks + 1
+            eye.look(now)                   # after some looks it knows what only plays there, such as a video
+            if looks > 4 and still.moved(first, now)[~eye.plays].sum() > 1200:
                 break
         return picture(settled(0.3, max(0.5, min(4, end - time.time()))))
 
@@ -1119,14 +1146,20 @@ def do_steps(steps: list[dict]):
         except ValueError as e:
             raise ValueError(f"Nothing was done. Step {n}: {e}.")
     with lock:
+        before = None                   # the screen before the last step
         for n, (kind, one) in enumerate(plan, 1):
             check(began)
             if signal()[2] != began[2]:
                 raise ValueError(f"Paused after step {n - 1} of {len(steps)}: the user just said something new. Read it, then carry on.")
             try:
                 if kind == "wait":
-                    time.sleep(min(float(one.get("seconds", 1)), 5))
+                    if away():
+                        time.sleep(min(float(one.get("seconds", 1)), 5))
+                    else:
+                        rest(float(one.get("seconds", 1)), before, began)
                 else:
+                    if not away() and n < len(steps) and plan[n][0] == "wait":
+                        before = still.small(grab())
                     step(kind, **one)
                     if n < len(steps):
                         pause(0.1, 0.5 if kind == "drag" else 1.0)
@@ -1491,6 +1524,7 @@ def open_website(url: str):
             behind.keep_front(None)
             away().open(url)
             return view(True)
+        before = still.small(grab())
         skills.launch(url)
         browsers = {"chrome.exe": "google chrome", "msedge.exe": "edge", "firefox.exe": "firefox", "brave.exe": "brave"}
         end = time.time() + 3
@@ -1499,7 +1533,7 @@ def open_website(url: str):
             for title in browsers.values():
                 if owner(u32.GetForegroundWindow()) not in browsers:
                     bring_forward(title)
-        return picture(settled(1.5, 4))
+        return picture(settled(2, 4, before))
 
 
 @tool

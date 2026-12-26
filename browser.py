@@ -234,13 +234,21 @@ class Browser:
             raise ValueError(f"The page did not open: {r['errorText']}")
         self.loaded(12)
 
+    enough = ""                         # the page that was good enough before everything of it had come
+
     def loaded(self, most=6):
         """Wait until the page has loaded, also after a click that leads to another one."""
-        end = time.time() + most
+        end, there = time.time() + most, None
         while time.time() < end and not self.question:
             try:
-                if self.js("document.readyState") == "complete":
+                state = self.js("document.readyState + ' ' + performance.timeOrigin")
+                if state.startswith("complete"):
                     return
+                if state.startswith("interactive"):     # the page is there. What still comes are mostly pictures and advertisements: they get a moment, once
+                    there = there or time.time()
+                    if state == self.enough or time.time() > there + 1.5:
+                        self.enough = state
+                        return
             except ValueError:
                 pass                    # between two pages
             time.sleep(0.1)

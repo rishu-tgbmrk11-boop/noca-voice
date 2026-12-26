@@ -31,6 +31,12 @@ jobs:
         if: success() || failure()        # one round then shows as many problems as possible
         shell: powershell
         run: .venv\Scripts\python tests\test_behind.py
+      - name: How long it waits for the screen
+        if: success() || failure()
+        shell: powershell
+        run: |
+          .venv\Scripts\python tests\test_still.py; $still = $LASTEXITCODE
+          .venv\Scripts\python tests\test_moving.py; if ($still -or $LASTEXITCODE) { exit 1 }
 
   install:
     if: github.event_name != 'pull_request'     # this one installs what is on GitHub, as people do
