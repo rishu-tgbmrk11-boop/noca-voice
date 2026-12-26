@@ -319,6 +319,7 @@ The other tests use none:
 .venv\Scripts\python tests\test_still.py     # when the screen has come to rest, also with a video on it
 .venv\Scripts\python tests\test_moving.py    # the same on a real page in the background browser
 .venv\Scripts\python tests\test_remote.py    # commands from the phone, and what a stranger or a bad relay could try
+.venv\Scripts\python tests\test_places.py    # that a click lands where the AI sees it in its picture
 .venv\Scripts\python tests\test_behind.py    # a real browser and a real app in the background; you can go on working
 .venv\Scripts\python tests\test_skills.py    # files, reminders, memory, and what is off limits
 .venv\Scripts\python tests\test_quick.py     # which app or page is meant, and what is left to the AI

@@ -401,13 +401,20 @@ def view(must=False):
                 return f"Done. This changed on the {'phone' if there is my_phone else 'page'} (+ new, - gone). Use look if you want a picture.\n" + "\n".join(tell)
     with clock.part("encode") as size:
         out = io.BytesIO()
-        to_width(full, WIDTH).save(out, "JPEG", quality=70)
+        to_width(full, LOOK if there is my_phone else WIDTH).save(out, "JPEG", quality=70)
         size["kb"] = out.tell() // 1024
     return [heading(there, title), Image(data=out.getvalue(), format="jpeg")]
 
 
 known_there = [None]              # what the page or window there said about itself the last time
 zoom = lambda im: max(1, im.width / WIDTH)
+
+
+def shrunk(there):
+    """How many pixels of the place itself one pixel of the picture for the AI stands for."""
+    if there is my_phone:               # its pictures are small as they are, and are sent as they are
+        return 1
+    return max(1, browser.SIZE[0] / WIDTH) if there.exact else zoom(there.photo())
 
 
 def after(*wait):
@@ -428,7 +435,7 @@ def after(*wait):
 def step_there(there, kind, x=None, y=None, x2=None, y2=None, text=None, keys=None, button="left", count=1, direction="down", amount=5, name=None):
     if there.web:                       # a click that opens a new tab brings the browser forward, also long after it was started
         behind.keep_front(None)
-    k = zoom(there.photo()) if x is not None and not there.exact else 1
+    k = shrunk(there) if x is not None else 1
     if kind == "click_on":
         item, items = find_named(there, name)
         l, t, r, b = item[3]
@@ -888,7 +895,7 @@ def drag(x1: float, y1: float, x2: float, y2: float):
 def window_items():
     """What the window in front says about itself, with places as in the pictures."""
     if away():
-        k = zoom(away().photo()) if not away().exact else 1
+        k = shrunk(away())
         return [(kind, name, value, round((b[0] + b[2]) / 2 / k), round((b[1] + b[3]) / 2 / k)) for kind, name, value, b in away().elements(away().web) if kind != "Choice"]
     hwnd = front_window(False)
     if skills.private(hwnd):
@@ -1132,7 +1139,8 @@ def close_up(x: float, y: float):
         if not im:
             raise ValueError("There is no picture now. Use read_window.")
     k = im.height / my_phone.photo().height if away() is my_phone else zoom(im) if away() else scale
-    w, h = round(400 * WIDTH / LOOK), round(225 * WIDTH / LOOK)     # of the usual picture; the screen itself has more detail than that
+    small_as = 1 if away() is my_phone else WIDTH / LOOK
+    w, h = round(400 * small_as), round(225 * small_as)     # of the usual picture; the screen itself has more detail than that
     much = 1200 / w
     left, top = max(0, min(round(im.width / k) - w, round(x - w / 2))), max(0, min(round(im.height / k) - h, round(y - h / 2)))
     part = im.crop((round(left * k), round(top * k), round((left + w) * k), round((top + h) * k))).resize((1200, 675))
