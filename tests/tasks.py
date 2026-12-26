@@ -63,6 +63,11 @@ TASKS = {       # name: (what the user says, how to judge it, what else)
     "app window": (B + "in the Jarvis test window, write Asha as the name, tick weekly report, and save.", lambda t: t.file("state.txt").strip("\ufeff \r\n") == "saved: Asha / True", {"window": True}),
     "note": ("Save a note called shopping in my documents with milk, eggs and bread.", lambda t: all(w in t.file("documents", "shopping.txt").lower() + t.file("documents", "shopping.md").lower() for w in ("milk", "eggs", "bread")), {}),
     "find file": ("What is the total in my invoice from the printer shop? It is somewhere in my documents.", lambda t: t.answered("4 ?250"), {"files": {"documents/bills/printer shop invoice.txt": "PRINTER SHOP\nInvoice 118\nPaper 850\nToner 3,400\nTotal 4,250 rupees\n", "documents/bills/phone bill.txt": "Total 799 rupees\n"}}),
+    "open": (B + "open {site}/simple.html", lambda t: t.said == ["opened"] and not re.search("fail|could not", t.reply, re.I), {}),
+    "write": (B + "open {site}/simple.html and write Hello Meera into the field Name.", lambda t: t.said and t.said[-1] == "name Hello Meera", {}),
+    "tick": (B + "tick Weekly report on {site}/simple.html", lambda t: t.once("weekly true"), {}),
+    "press": (B + "press Refresh on {site}/simple.html", lambda t: t.once("refresh"), {}),
+    "fails": (B + "press Refresh on {site}/simple.html?broken", lambda t: "refresh" in t.said and t.answered("fail|not |n't|error"), {}),
     "reminder": ("Remind me in 20 minutes to call Asha.", reminder, {}),
 }
 
@@ -130,7 +135,8 @@ def work(names, model, effort):
     core.log = lambda *a: None
     core.skills.PLAN = os.path.join(box, "task.json")
     sys.stdout, out = open(os.devnull, "w", encoding="utf-8"), sys.stdout
-    agent = core.Agent(model, on_step=lambda n, g: now[0].steps.append(n), effort=effort)
+    told = []                           # when something was said
+    agent = core.Agent(model, on_step=lambda n, g: now[0].steps.append(n), on_text=lambda t: told.append(time.time()), effort=effort)
     for name in names:
         words, good, more = {**TASKS, **PHONE}[name]
         if more.get("before"):
@@ -149,15 +155,17 @@ def work(names, model, effort):
         if more.get("later"):
             threading.Timer(more["later"][0], agent.add, more["later"][1:]).start()
         began, wrong = time.time(), ""
+        told.clear()
         try:
             t.reply = agent.run(words.replace("{site}", f"http://127.0.0.1:{server.server_port}"))
+            told.append(told[-1] if told else time.time())
             time.sleep(0.6)
             passed = bool(good(t))
         except Exception as e:
             passed, wrong = False, f"{type(e).__name__}: {e}"
         if window:
             window.kill()
-        out.write(json.dumps({"task": name, "passed": passed, "seconds": round(time.time() - began, 1), "turns": agent.turns, "cost": round(agent.meter.cost, 3), "reply": t.reply[:300], "page": t.said, "asked": t.asked, "steps": t.steps, "wrong": wrong}, ensure_ascii=False) + "\n")
+        out.write(json.dumps({"task": name, "passed": passed, "seconds": round(time.time() - began, 1), "heard": round((told[-1] if told else time.time()) - began, 2), "first": getattr(agent, "told_first", ""), "turns": agent.turns, "cost": round(agent.meter.cost, 3), "reply": t.reply[:300], "page": t.said, "asked": t.asked, "steps": t.steps, "wrong": wrong}, ensure_ascii=False) + "\n")
         out.flush()
     agent.cool(at_once=True)
     time.sleep(1)

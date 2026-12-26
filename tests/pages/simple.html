@@ -1,0 +1,5 @@
+<!doctype html><meta charset=utf-8><title>Simple page</title><body style="font:16px sans-serif;margin:20px"><h2>Simple page</h2>
+<p><label>Name <input id=n></label></p><p><label><input type=checkbox id=w>Weekly report</label></p><p><button id=r>Refresh</button> <span id=out></span></p>
+<script>const say = x => fetch('/said?' + encodeURIComponent(x)); say('opened'); let k = 0;
+n.oninput = () => say('name ' + n.value); w.onchange = () => say('weekly ' + w.checked);
+r.onclick = () => { say('refresh'); out.textContent = location.search ? 'Refresh failed: the server does not answer.' : `Refreshed ${++k} times.` }</script>

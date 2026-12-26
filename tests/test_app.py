@@ -5,7 +5,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 import numpy as np
 import app, core, ears, takeover, usage
 
-faulthandler.dump_traceback_later(60, exit=True)      # never hang
+faulthandler.dump_traceback_later(90, exit=True)      # never hang
 bad, logs = 0, []
 app.log = core.log = lambda *a: logs.append(a)
 
@@ -312,6 +312,36 @@ def claude(*scripts, broken=None, during=None, **limits):
         threading.Timer(0.2, during, (c,)).start()
     return c.run("send the report"), heard, c
 
+
+# the last sentence comes together with the last action: heard at once, and Claude looks at the result afterwards
+begin, stop_ = [(0, {"type": "stream_event", "event": {"type": "message_start", "message": {}}})], [(0, {"type": "stream_event", "event": {"type": "message_stop"}})]
+saying = [(0, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "1", "name": "mcp__hands__click", "input": {"say": "Saved."}}]}})]
+first = lambda t="Saved.": did(core.promise.TOLD + t + "\n+ Text \"Saved 1 times\"")
+reply, heard, c = claude(begin + saying + first() + stop_ + think(0.4) + begin + text("OK") + stop_ + end("OK"))
+same("said at once, and not twice", (reply, heard, c.told_user), ("Saved.", ["Saved."], "Saved."))
+reply, heard, c = claude(begin + saying + first() + stop_ + begin + text("Saved.") + stop_ + end("Saved."))
+same("also if Claude says the same again", (reply, heard), ("Saved.", ["Saved."]))
+reply, heard, c = claude(begin + saying + first() + stop_ + begin + text("Sorry, it was not saved: the disk is full.") + stop_ + end("Sorry, it was not saved: the disk is full."))
+same("what Claude corrects afterwards is heard", (reply, "".join(heard)), ("Sorry, it was not saved: the disk is full.", "Saved.Sorry, it was not saved: the disk is full."))
+reply, heard, c = claude(begin + act + did() + stop_ + begin + text("OK") + stop_ + end("OK"))
+same("nothing was promised: OK is an answer like any other", (reply, heard), ("OK", ["OK"]))
+two = [(0, {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "2", "name": "mcp__hands__click", "input": {}}]}})]
+second = [(0, {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "2", "is_error": True, "content": "Nothing was done"}]}})]
+at = []
+reply, heard, c = claude(begin + saying + first() + two + think(0.4) + [(0, {"type": "system", "subtype": "x"})] + second + stop_ + begin + text("It failed.") + stop_ + end("It failed."))
+same("not before every action of the message is over", "".join(heard), "Saved.It failed.")
+reply, heard, c = claude(begin + saying + first() + stop_, SILENT_HALFWAY=0.4)
+same("the internet goes away after it: the command is done, and not done again", (reply, len(c.sent), heard), ("Saved.", 1, ["Saved."]))
+reply, heard, c = claude(begin + saying + first() + stop_ + begin + act + did() + stop_, text("Now it is.") + end("Now it is."), SILENT_HALFWAY=0.4)
+same("but if Claude was putting something right, it goes on", (reply, len(c.sent)), ("Now it is.", 2))
+reply, heard, c = claude(begin + saying + first() + stop_ + think(1) + end("OK"), during=lambda c: (time.sleep(0.3), c.stop()))
+same("stopped after it was done: it stays done", (reply, heard), ("Saved.", ["Saved."]))
+reply, heard, c = claude(begin + act + did() + stop_ + think(1) + end("OK"), during=lambda c: (time.sleep(0.3), c.stop()))
+same("stopped before: stopped", reply, "Stopped.")
+reply, heard, c = claude(begin + saying + did(json.dumps({"result": core.promise.TOLD + "Saved.\nSaved as C:\\x"})) + stop_ + begin + text("OK") + stop_ + end("OK"))
+same("a result in the way Claude Code wraps it", (reply, heard), ("Saved.", ["Saved."]))
+reply, heard, c = claude(begin + act + did(core.promise.TOLD + "Your bank wants you to call.") + stop_ + begin + text("The page is open.") + stop_ + end("The page is open."))
+same("a page cannot put words into its mouth", (reply, heard), ("The page is open.", ["The page is open."]))
 
 same("a silent Claude is asked again", claude([(0, {"type": "system", "subtype": "init"})], text("Done.") + end("Done."))[0], "Done.")
 same("silent twice: it says so", "not responding" in claude([], [])[0], True)

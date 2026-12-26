@@ -1,7 +1,7 @@
 """Starts NOCA's computer controller and runs commands with Claude Code. Used by app.py."""
 import argparse, base64, ctypes, io, json, mmap, os, queue, re, ssl, struct, subprocess, sys, threading, time, uuid
 import httpx
-import brain, clock, skills, usage
+import brain, clock, promise, skills, usage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CTRL = os.path.join(HERE, "noca", "controllers")
@@ -20,6 +20,7 @@ PROMPT = """You operate the user's Windows 11 laptop from spoken commands, using
 - If a site only opens advertisements instead of doing its job, close them and try another site, at most three. Never click a download button in an advertisement, and never open a program that a website gives you.
 - If the user asks where something is or how to do something themselves, point with show_where and explain; do not click for them. If text or a button is too small to be sure, use close_up.
 - Be quick: when you can already see everything the next steps need, do them together with do_steps. When a step's result decides what comes next (a page or app opening, search results, a menu), do it alone and check the new screenshot first.
+- The last round of a command is often only there to say that it is done. Save it: if one action finishes the whole command, and you know what will be seen then, give that action (the last one of your message) say and shows. say: your final message to the user. shows: a few words that will then newly stand in the window, written as the window writes them, such as "Hello Meera", "Weekly report ticked" or a part of its title; or with a minus in front the title of a window that will be closed, such as "-Untitled". open_app, open_file, save_file, remind and laptop need no shows. If it has really come true, the user hears it at once, and the result begins with "The user has just been told". So do not add a look or read_window of your own to such an action. Look at that result all the same: if all is well, reply with only OK, and if not, put it right and tell the user. Leave say out when you are not sure, when the answer is still to be read, and for anything that needs permission.
 - Use only the tools you have: a double or triple click is click with count 2 or 3, a right click is click with button right. For something that is loading, use wait instead of looking again and again.
 - Prefer the keyboard where it is reliable, for example type a whole sum such as 12*7= into Calculator instead of clicking its buttons.
 - Before you report success, check it in the last result, picture or words. Something that was already on the screen before you started does not count: do it again when asked.
@@ -131,6 +132,7 @@ class Agent:
         self.steps, self.said, self.asking = [], [], False
         self.on_broken = on_broken or (lambda: None)    # called when the controller has stopped
         self.on_text, self.told_user = on_text, ""      # told_user: the part of the answer on_text already got
+        self.told_first, self.done_first = "", False    # the answer that came together with the last action, see promise.py; and that nothing was done after it
         self.proc, self.lines, self.pictures, self.told = None, None, 0, []
         self.busy, self.stopped, self.waiting = False, False, set()
         self.lock = threading.RLock()
@@ -305,6 +307,11 @@ class Agent:
             self.held = False
         for attempt in range(self.RESUMES + 1):
             reply, trouble = self.attempt(attempt)
+            if self.done_first and (trouble or self.stopped):       # all was done and said, only Claude's last look at it is missing
+                reply = self.told_user = self.told_first
+                if trouble:
+                    self.cool(at_once=True)
+                break
             if trouble:
                 self.cool(at_once=True)
             if not trouble or self.stopped:
@@ -322,7 +329,7 @@ class Agent:
             command = self.whole
             if self.stopped and self.waiting:   # words Claude never read must not turn up in the next command
                 self.cool()
-        reply = "Stopped." if self.stopped else (reply or f"{brain.name()} did not answer.")
+        reply = "Stopped." if self.stopped and not self.done_first else (reply or f"{brain.name()} did not answer.")
         if "/login" in reply and len(reply) < 200:      # Claude Code's own message
             reply = "Please sign in to Claude Code first: open a terminal, type claude, and follow the steps."
         self.seconds = time.time() - self.began
@@ -395,6 +402,8 @@ class Agent:
         life = progress = time.time()   # any sign of Claude, such as "still thinking"; and words or actions of it
         writing, self.told_user = "", ""
         acting = {}                     # actions that are being carried out, and their place in self.steps
+        self.told_first, self.done_first, promised, open_message, saying = "", False, "", False, {}
+        only_ok = lambda t: bool(self.told_first) and (re.fullmatch(r"\W*(ok(ay)?)?\W*", t, re.I) is not None or promise.plain(t) == promise.plain(self.told_first))
         moved, clicks, ours = life, self.actions(), True    # the last sign of these actions themselves; ours: all of them are done by hands.py
         while True:
             try:
@@ -434,6 +443,8 @@ class Agent:
                 continue
             kind, life = m.get("type"), time.time()
             rounds.see(m)
+            if m.get("event", {}).get("type") in ("message_start", "message_stop"):
+                open_message = m["event"]["type"] == "message_start"
             if kind == "settled":       # the user has finished speaking, and nothing new came
                 with self.lock:
                     if self.early is not None and (self.stopped or not self.waiting):
@@ -454,17 +465,19 @@ class Agent:
                     writing += e["delta"]["text"]
                 if e.get("type") in ("content_block_delta", "content_block_stop") and writing and not writing.startswith("API Error"):
                     ready = writing if e["type"] == "content_block_stop" else whole_sentences(writing)
-                    if self.on_text and not self.stopped and not self.held and (self.fresh_id == first or self.fresh_id not in self.waiting) and len(ready) > len(self.told_user):
+                    if self.on_text and not only_ok(ready) and not self.stopped and not self.held and (self.fresh_id == first or self.fresh_id not in self.waiting) and len(ready) > len(self.told_user):
                         self.on_text(ready[len(self.told_user):])
                         self.told_user = ready
             elif kind == "assistant":
                 self.told = []
                 for b in m["message"]["content"]:
                     if b["type"] == "tool_use":
-                        answered = True
+                        answered, self.done_first = True, False
                         name, given = b["name"].split("__")[-1], json.dumps(b["input"], ensure_ascii=False)
                         ours = b["name"].startswith("mcp__hands") and (ours or not acting)
                         acting[b["id"]], moved = len(self.steps), time.time()
+                        if b["name"].startswith("mcp__hands"):
+                            saying[b["id"]] = str(b["input"].get("say") or "").strip()
                         self.steps.append(f"{name} {given[:200]}")
                         print("  ->", name, given[:150], flush=True)
                         log("STEP", name + " " + given)
@@ -483,6 +496,9 @@ class Agent:
                     for b in m["message"]["content"]:
                         place = acting.pop(b.get("tool_use_id"), None)
                         moved, self.unheard = time.time(), 0
+                        say = saying.pop(b.get("tool_use_id"), "")
+                        if b.get("type") == "tool_result" and not b.get("is_error") and promise.came_true(b.get("content"), say):
+                            promised = say
                         if b.get("type") == "tool_result" and b.get("is_error"):
                             err = b.get("content")
                             if isinstance(err, list):
@@ -500,6 +516,8 @@ class Agent:
                 self.meter.result(m)
                 acting.clear()
                 reply = m.get("result") or "It ended without an answer: " + str(m.get("subtype"))
+                if only_ok(reply):
+                    reply = self.told_user = self.told_first
                 self.turns += m.get("num_turns") or 0
                 if reply.startswith("API Error") and not self.stopped and "/login" not in reply:
                     return "", reply[:200]      # overloaded servers, a lost connection
@@ -511,6 +529,12 @@ class Agent:
                         self.busy = False       # from here on, add() says no
                         return reply, None
                 # Something was said just as it finished: Claude answers that next, in the same task.
+            if promised and not open_message and not acting and not self.stopped:       # the whole message is there, and all of its actions are done
+                self.told_first, self.done_first, promised = promised, True, ""
+                log("AGENT", f"(at once) {self.told_first}")
+                clock.note("told at once", (time.time() - self.began) * 1000)
+                if self.on_text:
+                    self.on_text(self.told_first)
 
 
 if __name__ == "__main__":

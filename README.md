@@ -312,6 +312,7 @@ The other tests use none:
 .venv\Scripts\python tests\test_decide.py     # what counts as a wake word, a command or a yes
 .venv\Scripts\python tests\test_hands.py      # what it refuses to click, with a fake keyboard
 .venv\Scripts\python tests\test_short.py     # the short way to write several steps, and that each one is checked like any other
+.venv\Scripts\python tests\test_promise.py   # when it may say "Done" before the AI has looked at the result
 .venv\Scripts\python tests\test_brain.py     # another AI than Claude, with a pretend server: limits, errors, stop and corrections
 .venv\Scripts\python tests\test_report.py    # that a problem report holds nothing private
 .venv\Scripts\python tests\test_gate.py      # which buttons need a yes

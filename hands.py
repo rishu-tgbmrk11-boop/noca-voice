@@ -7,7 +7,7 @@ import httpx
 from mcp.server.fastmcp import FastMCP, Image
 import numpy as np
 from PIL import ImageChops, ImageDraw, ImageFont, ImageGrab
-import behind, browser, clock, gate, phone, skills, still
+import behind, browser, clock, gate, phone, promise, skills, still
 
 ctypes.windll.user32.SetProcessDPIAware()
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -78,8 +78,21 @@ def tool(f):
     """An action Claude can use. Counts them, to know whether more of the same message are waiting."""
     @functools.wraps(f)
     def counted(*a, **k):
+        say, shows = str(k.pop("say", "") or "").strip(), str(k.pop("shows", "") or "")
         with clock.part("tool", tool=f.__name__):
-            return really(*a, **k)
+            if not say or away() is my_phone:
+                return really(*a, **k)
+            last_word(f.__name__)
+            with lock:
+                before, began = window_says(True), time.time()
+            answer = really(*a, **k)
+            given = {**dict(zip(inspect.signature(f).parameters, a)), **k}
+            if answer == SAME or more_waiting() or yes["last"][1] >= began:     # nothing happened, or not the last action, or one that needed a yes: Claude looks first
+                return answer
+            if not promise.kept(f.__name__, given, shows, before, window_says(), titles() if shows.strip().startswith("-") else ()):
+                return answer
+            told = f"{promise.TOLD}{say}"
+            return [told, *answer] if isinstance(answer, list) else f"{told}\n{answer}" if isinstance(answer, str) else [told, answer]
 
     def really(*a, **k):
         last_word(f.__name__)
@@ -98,7 +111,38 @@ def tool(f):
         answer = f(*a, **k)
         again.update(failed=0, same=again["same"] + 1 if answer == SAME else 0)
         return keep(f, command, answer, a, k)
-    return mcp.tool()(counted)
+    return mcp.tool()(promise.with_promise(f, counted) if f.__name__ in promise.TOOLS else counted)
+
+
+def window_says(first=False):
+    """What stands in the window that is worked in, from the last look at it. first: before the action. If nobody has looked since the window came, look now:
+    without knowing what was there before, nothing could be proven."""
+    if away():
+        items = known_there[0]
+        if first and items is None:
+            try:
+                items = away().elements()
+            except ValueError:
+                pass
+        return promise.lines(away().title(), items)
+    if first:
+        begin_command()
+    front = u32.GetForegroundWindow() or 0
+    items = known["items"] if known["front"] == front and shown[1] == signal()[3] else None
+    return promise.lines(title_of(front), items_now()[1] if first and items is None else items)
+
+
+def titles():
+    """The titles of all windows that can be seen."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def each(h, _):
+        if u32.IsWindowVisible(ctypes.c_void_p(h)):
+            found.append(title_of(wintypes.HWND(h)))
+        return True
+    u32.EnumWindows(each, None)
+    return [t for t in found if t]
 
 
 def keep(f, command, answer, a, k):

@@ -13,6 +13,7 @@ ROOT = os.environ.get("NOCA_BENCH_ROOT") or os.path.dirname(HERE)      # the ver
 KEPT = os.path.join(HERE, "results", "bench")
 sys.path.insert(0, ROOT)
 sys.stdout.reconfigure(encoding="utf-8")
+SIMPLE = ("note", "reminder", "open", "write", "tick", "press", "fails")         # most of what is said in a day is as short as this
 BEHIND = ("sum", "form", "correction", "settings", "cheapest", "reply", "trap", "booking", "note", "reminder")
 PAGE = """<!doctype html><title>Bench page %s</title><style>body{font:22px sans-serif;margin:40px}div{height:70px}</style><h1>Bench page %s</h1><p>Blue bag: 749 rupees</p><p>Red bag: 1299 rupees</p>%s<h2>The very end</h2>
 <script>addEventListener('scroll',()=>{if(innerHeight+scrollY>document.body.scrollHeight-60)fetch('/end')})</script>"""
@@ -49,7 +50,7 @@ def table(results, title):
         for k, v in p.items():
             whole.setdefault(k, []).extend(v)
     good = sum(r["passed"] for r in results)
-    print(f"\n{title}: {good} of {len(results)} passed | one step, median {st.median(steps) / 1000 if steps else 0:.2f} s | one task, median {st.median(r['seconds'] for r in results):.1f} s | steps per task {len(steps) / max(1, len(results)):.1f}")
+    print(f"\n{title}: {good} of {len(results)} passed | one step, median {st.median(steps) / 1000 if steps else 0:.2f} s | until the answer is heard, median {st.median(r['heard'] for r in results):.1f} s, until all is over {st.median(r['seconds'] for r in results):.1f} s | steps per task {len(steps) / max(1, len(results)):.1f}")
     order = ["speech to text", "capture", "encode", "AI: until its first word", "AI: all of it", "from the AI to the hands", "hands: all of it", "our own safety check", "NOCA: first look", "NOCA: check and act", "screen comes to rest", "names in the window",
              "new to read (tokens)", "known already, cached (tokens)", "words written (tokens)"]
     for k in order:
@@ -102,6 +103,11 @@ class Internet:
         return any(a < until and b > since for a, b in list(self.gone))
 
 
+def early(x):
+    """Was the answer given before the AI had looked at the result, and did it have to correct itself?"""
+    return "" if not x["first"] else "  at once" if x["reply"] == x["first"] else f"  AT ONCE, THEN CORRECTED: {x['first'][:60]!r} -> {x['reply'][:60]!r}"
+
+
 # ---- in the background: the tasks of tasks.py ----
 def behind(names, times, model, effort, root=ROOT, sign=""):
     net, results, left, n = Internet(), [], {t: times for t in names}, 0
@@ -123,9 +129,9 @@ def behind(names, times, model, effort, root=ROOT, sign=""):
                 print(f"   ----  {sign}{x['task']:<11}{x['seconds']:6.1f} s   the internet was gone: does not count", flush=True)
                 continue
             left[x["task"]] -= 1
-            results.append({"task": x["task"], "passed": x["passed"], "seconds": x["seconds"], "cost": x["cost"], "said": x["reply"][:160], "lines": lines[had:]})
+            results.append({"task": x["task"], "passed": x["passed"], "seconds": x["seconds"], "heard": x["heard"], "first": x["first"], "reply": x["reply"], "cost": x["cost"], "said": x["reply"][:160], "lines": lines[had:]})
             had = len(lines)
-            print(f"   {'pass' if x['passed'] else 'FAIL'}  {sign}{x['task']:<11}{x['seconds']:6.1f} s" + ("" if x["passed"] else f"   {x['reply'][:120]!r} {x['wrong'][:80]}"), flush=True)
+            print(f"   {'pass' if x['passed'] else 'FAIL'}  {sign}{x['task']:<11}{x['heard']:6.1f} s{early(x)}" + ("" if x["passed"] else f"   {x['reply'][:120]!r} {x['wrong'][:80]}"), flush=True)
     return results
 
 
@@ -145,7 +151,8 @@ class Screen:
         core.log = lambda *a: None
         core.skills.PLAN = os.path.join(self.box, "task.json")
         self.core, self.hands, self.u = core, hands, ctypes.windll.user32
-        self.agent = core.Agent(model, effort=effort)
+        self.told = []
+        self.agent = core.Agent(model, on_text=lambda t: self.told.append(time.time()), effort=effort)
         self.mouse, self.taken = takeover.TakeOver(), False
         bench = self
 
@@ -279,13 +286,16 @@ class Screen:
                 self.mouse.begin((self.agent.actions() + 1) // 2 * 2)
                 threading.Thread(target=self.watch, daemon=True).start()
                 began = time.time()
+                self.told.clear()
                 try:
                     reply = self.agent.run(words.replace("{next}", f"{self.site}/{self.page}"))
                     took = time.time() - began
+                    heard = self.told[-1] - began if self.told else took
                     passed = bool(good(reply)) and not self.taken
                     wrong = ""
                 except Exception as e:
                     reply, passed, wrong, took = "", False, f"{type(e).__name__}: {e}", time.time() - began
+                    heard = took
                 self.over = True
                 time.sleep(0.1)
                 self.over, self.place = False, self.pointer()
@@ -298,8 +308,8 @@ class Screen:
                     self.close(before)
                     continue
                 left[name] -= 1
-                results.append({"task": name, "passed": passed, "seconds": round(took, 2), "cost": round(self.agent.meter.cost, 3), "said": reply[:160], "lines": read(self.timing)[had:]})
-                print(f"   {'pass' if passed else 'FAIL'}  {sign}{name:<11}{took:6.1f} s" + ("" if passed else f"   {reply[:120]!r} {wrong[:120]}"), flush=True)
+                results.append({"task": name, "passed": passed, "seconds": round(took, 2), "heard": round(heard, 2), "first": getattr(self.agent, "told_first", ""), "reply": reply[:300], "cost": round(self.agent.meter.cost, 3), "said": reply[:160], "lines": read(self.timing)[had:]})
+                print(f"   {'pass' if passed else 'FAIL'}  {sign}{name:<11}{heard:6.1f} s{early(results[-1])}" + ("" if passed else f"   {reply[:120]!r} {wrong[:120]}"), flush=True)
                 self.close(before)
         self.agent.cool(at_once=True)
         try:
