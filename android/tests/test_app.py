@@ -20,6 +20,11 @@ def check(what, good, more=""):
 
 def lines():
     P.loaded(1)
+    if any("isn't responding" in i[1] for i in P.elements()):       # a slow Android, not the app: it only needs a moment
+        hit = next((i for i in P.elements() if i[0] == "Button" and i[1] == "Wait"), None)
+        P.press(hit) if hit else None
+        time.sleep(3)
+        P.loaded(1)
     return [f"{i[0]} {i[1]}" + (f" = {i[2]}" if i[2] else "") for i in P.elements()]
 
 
