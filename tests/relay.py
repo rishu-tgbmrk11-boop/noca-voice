@@ -141,6 +141,10 @@ class App:
         self.end.clear()
         threading.Thread(target=self.work, daemon=True).start()
 
+    @staticmethod
+    def means_stop(text):
+        return text in ("stop", "stop stop")
+
     def prepare(self):
         self.did.append("(gets ready)")
         self.times.append((time.time(), self.did[-1]))

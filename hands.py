@@ -1262,12 +1262,12 @@ def web(url, say):
         skills.launch(url, 4)
     except ValueError:
         return None
-    end = time.time() + 4
+    end = time.time() + 8               # a browser that is not running yet needs some seconds. Whoever gives up too early opens it twice
     while time.time() < end:
         if owner(u32.GetForegroundWindow()) in BROWSERS:
             return say
         time.sleep(0.1)
-        if time.time() > end - 3:       # the page may have opened in a window behind the others
+        if time.time() > end - 7:       # the page may have opened in a window behind the others
             for title in ("google chrome", "edge", "firefox", "brave"):
                 if owner(u32.GetForegroundWindow()) not in BROWSERS:
                     bring_forward(title)

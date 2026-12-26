@@ -577,6 +577,9 @@ class Remote:
             if app.state == "working":
                 if not self.now:
                     return end("Your laptop is busy with something else right now. Stop that first, or try again later.")
+                if app.means_stop(text):
+                    app.stop()
+                    return end("Okay.")
                 if app.agent.add(text):
                     app.line = "You: " + text
                     return self.send(link, {"of": n, "added": True})

@@ -41,6 +41,8 @@ object Agent {
         fun step(text: String)
         /** The first sentences of an answer that is still being written. */
         fun part(text: String) {}
+        /** Is the user in the middle of a sentence right now? */
+        fun talking(): Boolean = false
         /** Blocks until the user has answered. */
         fun ask(question: String): Boolean
     }
@@ -50,6 +52,16 @@ object Agent {
     val busy get() = working.get()
 
     fun stop() { ai?.stop(); Far.stop() }
+
+    // ---- what the user says while it works ----
+    private val said = ArrayList<String>()
+    private var takes = false                           // does anybody still listen to that?
+    /** The user goes on speaking. False if the work is over or needs no AI: then it is a command of its own. */
+    fun more(words: String): Boolean = synchronized(said) { if (takes) said.add(words); takes }
+    private fun news(): String? = synchronized(said) { said.joinToString(" ").also { said.clear() }.ifEmpty { null } }
+    private fun waiting() = synchronized(said) { said.isNotEmpty() }
+    /** Is this really the end? From here on, nobody can add anything. */
+    private fun over() = synchronized(said) { if (said.isEmpty()) takes = false; !takes }
 
     private var shown: Screen = Screen()                // what the numbers of the AI stand for
     private var left = 0                                // how many times the user's yes still counts
@@ -67,9 +79,10 @@ object Agent {
 
     private fun plan() = if (steps.isEmpty()) "" else "\nPLAN: " + steps.mapIndexed { n, s -> "${n + 1} ${if (n < finished) "done: " else if (n == finished) "NOW: " else ""}$s" }.joinToString(" | ")
 
-    /** Run on a thread of its own. Returns what to say. others: what else the speech recognition thought it heard. */
-    fun run(hands: Hands, store: Store, command: String, watch: Watcher, others: List<String> = emptyList()): String {
+    /** Run on a thread of its own. Returns what to say. others: what else the speech recognition thought it heard. follow: it was said after a pause, without a new tap. */
+    fun run(hands: Hands, store: Store, command: String, watch: Watcher, others: List<String> = emptyList(), follow: Boolean = false): String {
         if (!working.compareAndSet(false, true)) return "I am still working on something."
+        Instant.opened = false
         val far = Far.meant(store, command)
         if (far != null) try { return if (hands.locked) "Unlock the phone first." else Far.run(store, far, watch) } catch (e: Problem) { return e.message!! } finally { working.set(false) }
         val soon = try { Instant.run(hands, store, command, watch) } catch (e: Exception) { null }
@@ -83,6 +96,7 @@ object Agent {
         goal = command; steps = emptyList(); finished = 0
         val mind = Ai(brain, store.key, store)
         ai = mind
+        synchronized(said) { said.clear(); takes = true }
         val began = SystemClock.uptimeMillis()
         mind.skipped()?.let { Diary.add(it) }
         try {
@@ -91,12 +105,18 @@ object Agent {
             hands.leave()                               // our own app covers what the user means
             val ahead = try { Instant.ahead(hands, store, command) } catch (e: Exception) { "" }      // the obvious first step, before the AI is even asked
             val now = SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date())
-            messages.put(say("user", "(It is $now.)\nCommand: $command\n$ahead${if (others.isEmpty()) "" else "(The speech recognition was not sure. It may also have been: ${others.joinToString(" / ")})\n"}\n${screen(hands, store)}"))
+            messages.put(say("user", "(It is $now.)\nCommand: $command\n$ahead${if (others.isEmpty()) "" else "(The speech recognition was not sure. It may also have been: ${others.joinToString(" / ")})\n"}${if (follow) "(Heard right after the last command, without a new tap. If it is clearly not meant for you, such as people talking to each other, do nothing and answer only: IGNORE)\n" else ""}\n${screen(hands, store)}"))
             var worked = 0                              // actions that did something
             var trouble = 0                             // errors and repetitions in a row
             var checked = false
             val did = ArrayList<String>()               // what was done, and the screen it led to
             for (round in 1..MOST_ROUNDS) {
+                news()?.let {
+                    goal = "$goal $it"
+                    checked = false
+                    Diary.add("goes on with ${it.split(' ').size} more words")
+                    messages.put(say("user", "(The user went on speaking: \"$it\". Follow that. If it adds something, their whole command is now: $goal. If it is clearly not meant for you, leave it out.)\n${screen(hands, store)}"))
+                }
                 tidy(messages)
                 // Longer answers are spoken while they are still being written, unless they may turn out to be wrong: see "checked".
                 val sure = checked || worked < 6 && steps.size <= finished
@@ -105,6 +125,10 @@ object Agent {
                     val ready = if (sure) SENTENCES.find(all)?.value?.length ?: 0 else 0
                     if (ready > told) { told = ready; watch.part(all.substring(0, ready).trim()) }
                 }
+                val patience = SystemClock.uptimeMillis() + 6000        // the user is just saying something: first hear it, then act
+                while (watch.talking() && !mind.stopped && SystemClock.uptimeMillis() < patience) { SystemClock.sleep(40); if (!watch.talking()) SystemClock.sleep(80) }
+                if (mind.stopped) throw Stopped()
+                if (waiting()) continue                 // it decided that without knowing the new words
                 val calls = m.optJSONArray("tool_calls") ?: JSONArray()
                 val back = JSONObject().put("role", "assistant")        // given back unchanged: Gemini puts its own notes into the calls
                 for (k in m.keys()) if (k != "refusal" && !m.isNull(k)) back.put(k, m.get(k))
@@ -112,7 +136,10 @@ object Agent {
                 messages.put(back)
                 if (calls.length() == 0) {
                     val end = mind.words(m).ifEmpty { "Done." }
-                    if (checked || end.endsWith("?") || worked < 6 && steps.size <= finished) return end
+                    if (checked || end.endsWith("?") || worked < 6 && steps.size <= finished) {
+                        if (!over()) continue           // something new was said at the last moment
+                        return if (follow && end.trim(' ', '.') == "IGNORE") "" else end
+                    }
                     checked = true                      // the longer the task, the more often an AI believes that it is done when it is not
                     Diary.add("checks its work")
                     messages.put(say("user", "(CHECK, before you tell the user. The command was: $goal${plan()}\nIs every part of it really done, judging by the screens you have seen and this one? If something is missing, go on with the tools now. If all is done, or the rest is impossible, say your last sentence once more, and be honest about what is missing.)\n${screen(hands, store)}"))
@@ -122,6 +149,10 @@ object Agent {
                 for (n in 0 until calls.length()) {
                     if (mind.stopped) throw Stopped()
                     if (hands.locked) return "The phone was locked, so I stopped."
+                    if (n > 0 && waiting()) {
+                        for (rest in n until calls.length()) messages.put(answer(calls.getJSONObject(rest).also { if (it.optString("id").isEmpty()) it.put("id", "call_${round}_$rest") }, "Not done, because the user said something new."))
+                        break
+                    }
                     val c = calls.getJSONObject(n)
                     val f = c.getJSONObject("function")
                     if (c.optString("id").isEmpty()) c.put("id", "call_${round}_$n")
@@ -154,7 +185,7 @@ object Agent {
                                 val now = hands.read()
                                 if (n == calls.length() - 1 && !again && !risky && what in ENDS && Gate.blocked(now.app, hands.label(now.app), store.hidden) == null && (what == "open_app" || now.signature() != before))
                                     last = a.optString("say").trim()
-                                if (last.isNotEmpty() && steps.isEmpty() && !PARTS.containsMatchIn(goal)) {
+                                if (last.isNotEmpty() && steps.isEmpty() && !PARTS.containsMatchIn(goal) && over()) {
                                     Diary.add("$what, ${SystemClock.uptimeMillis() - since} ms, and that was all")
                                     return last
                                 }
@@ -176,7 +207,7 @@ object Agent {
                     // never what was typed or read, also not in an error: only its first, harmless words
                     val wrong = if (!result.startsWith("ERROR")) "" else " failed: " + (HARMLESS.firstOrNull { it in result } ?: "other")
                     Diary.add("${f.optString("name")}, ${SystemClock.uptimeMillis() - since} ms$wrong")
-                    if (last.isNotEmpty() && steps.isEmpty() && !PARTS.containsMatchIn(goal)) return last          // it worked and nothing is left to do, so there is no need to ask the AI again
+                    if (last.isNotEmpty() && steps.isEmpty() && !PARTS.containsMatchIn(goal) && over()) return last          // it worked and nothing is left to do, so there is no need to ask the AI again
                     messages.put(answer(c, result))
                 }
                 if (trouble >= 3 && picture == null && Gate.blocked(shown.app, hands.label(shown.app), store.hidden) == null) {
@@ -197,6 +228,7 @@ object Agent {
         } finally {
             Diary.add("${mind.requests} requests, ${(SystemClock.uptimeMillis() - began) / 1000.0} s, ${mind.model}")
             ai = null
+            synchronized(said) { takes = false; said.clear() }
             working.set(false)
         }
     }

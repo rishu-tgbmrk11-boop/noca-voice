@@ -65,7 +65,7 @@ class MainActivity : Activity() {
         if (System.currentTimeMillis() - (store.wanted.toLongOrNull() ?: 0) < 600_000 && packageManager.canRequestPackageInstalls()) { store.wanted = ""; Update.known(this)?.let { update(it) } }
         else Update.known(this)?.code.let { before ->   // drawn anew only if there is something new: a tap at that moment would be lost
             Thread {
-                runCatching { Update.look(this) }
+                runCatching { Update.look(this, every = Update.SOON) }
                 if (Update.known(this)?.code != before) runOnUiThread { if (where == "home" && (currentFocus as? EditText)?.text.isNullOrEmpty()) draw() }
             }.start()
         }
@@ -417,7 +417,7 @@ class MainActivity : Activity() {
             e.whole = { Instant.whole(it, emptyList()) }
             Far.listen(store) { step -> runOnUiThread { state.text = step } }      // the laptop hears the words while they are spoken, and begins
             // After a pause, what was said goes off, and the ears stay open for what comes next.
-            e.listenOn({ }, { f.setText(it); Far.hear(it) }, { true }, { said ->
+            e.listenOn({ }, { f.setText(it); Far.hear(it) }, { Speech.LONG }, true, { said ->
                 f.setText("")
                 Far.whole()
                 if (Far.question != null) Answers.of(said)?.let { Far.answer(it) } else Far.start(this@MainActivity, store, said)

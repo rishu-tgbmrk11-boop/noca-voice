@@ -222,6 +222,10 @@ count = len(app.did); P.send("ears"); live = P.n; P.send("say", id=live, text="o
 check("if the words got lost on the way, the whole sentence is enough", app.did[-1] == "only the end", app.did[-2:]); app.end.set()
 check("and it is answered", P.got(of=live, done=True)); until(lambda: not R.now); app.state = "asleep"
 
+# ---- a spoken stop ----
+P.heard.clear(); app.stopped = 0; P.send("say", text="a long job"); job = P.n; until(lambda: R.now); P.send("say", text="stop stop"); last = P.n
+check("stop, said as words, stops it too", (P.got(of=job, done=True) or {}).get("say") == "Stopped." and app.stopped == 1 and P.got(of=last, done=True) and "stop stop" not in app.added, (P.heard, app.added)); app.stopped = 0; until(lambda: not R.now); app.state = "asleep"
+
 # ---- the user pauses, and goes on ----
 P.heard.clear(); P.send("say", text="open YouTube"); first = P.n; until(lambda: app.did[-1] == "open YouTube"); app.only_opened = True; app.end.set(); P.got(of=first, done=True); until(lambda: not R.now)
 P.send("ears"); live = P.n; P.send("hear", id=live, after=first, text="and", still=False)

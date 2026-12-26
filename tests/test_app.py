@@ -558,6 +558,15 @@ a = far(); a.agent.run = lambda c: 1 / 0; a.remote.do(link, 10, "say", {"text": 
 same("an error is told, too", ("Something went wrong" in sent[0]["say"], a.remote.now, a.voice.silent), (True, None, False))
 a = far(app.AWAKE); a.remote.latest = "open YouTube and play a song", time.time(); hear(a, "Open YouTube, and play a song."); hear(a, "Jarvis, stop the music")
 same("what the user says into the phone is not done a second time by the laptop that hears it", a.agent.ran, ["Jarvis, stop the music"])
+a = far(app.WORKING); a.remote.now = {"link": link, "n": 5, "asked": None, "slept": True, "told": 0, "step": ""}
+hear(a, "Open your deal."); hear(a, "so what did she say then")
+same("words near the laptop do not get into a command from the phone", (a.agent.added, a.agent.ran), ([], []))
+hear(a, "Jarvis, make it louder")
+same("unless they are said to it by name", a.agent.added, ["Jarvis, make it louder"])
+stops = []; a.stop = lambda: stops.append(1); hear(a, "Stop.")
+same("and stop always counts", stops, [1])
+for t, want in {"stop": True, "stop stop": True, "Stop doing work.": True, "stop the work": True, "cancel this task": True, "stop the music": False, "stop the work and save the picture": False, "stop at the first result": False, "and mail it to me": False}.items():
+    same(f"{t!r} from the phone {'stops it' if want else 'is added'}", app.App.means_stop(t), want)
 a = far(); a.agent.answer = "Stopped."; a.start = lambda c, s=a.start: (s(c), setattr(a, "taken", True)); a.agent.run = lambda c: (time.sleep(0.2), "Stopped.")[1]
 a.remote.do(link, 12, "say", {"text": "x"}); until(lambda: sent)
 same("somebody moved the mouse: the phone hears why it stopped", "moved the mouse" in sent[0]["say"], True)

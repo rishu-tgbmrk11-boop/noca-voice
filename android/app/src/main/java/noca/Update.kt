@@ -14,14 +14,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** New versions of the app itself. It looks once a day, and installs nothing before the user has tapped Update.
+/** New versions of the app itself. It looks when it is opened and now and then after a command, and installs nothing before the user has tapped Update.
  *  Android takes an update only if it is signed with the same key as this app. */
 object Update {
     class New(val code: Long, val name: String, val url: String, val sha: String, val news: String)
 
     private const val PAGE = "https://rishu-tgbmrk11-boop.github.io/noca-voice/phone.json"
     private const val FROM = "https://github.com/rishu-tgbmrk11-boop/noca-voice/releases/download/"
-    private const val DAY = 86_400_000L
+    const val SOON = 1_800_000L                         // when the app is opened: whoever does that wants the newest one
+    private const val LATER = 6 * 3_600_000L            // after a command
 
     private fun testing(c: Context) = c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private fun test(c: Context) = if (testing(c)) File(c.filesDir, "update.txt").takeIf { it.exists() }?.readText()?.trim() else null
@@ -34,10 +35,10 @@ object Update {
     } catch (e: Exception) { null }
 
     /** Ask the website whether there is a newer one. Not on the main thread. */
-    fun look(c: Context, now: Boolean = false): New? {
+    fun look(c: Context, now: Boolean = false, every: Long = LATER): New? {
         val store = Store(c)
-        if (!now && System.currentTimeMillis() - store.looked < DAY) return known(c, store)
-        store.looked = System.currentTimeMillis()       // also if it does not work: then again tomorrow, not after every command
+        if (!now && System.currentTimeMillis() - store.looked < every) return known(c, store)
+        store.looked = System.currentTimeMillis()       // also if it does not work: then again later, not after every command
         store.update = String(get(test(c) ?: PAGE, 20_000))
         return known(c, store).also { Diary.add(if (it == null) "no newer version" else "version ${it.name} is there") }
     }

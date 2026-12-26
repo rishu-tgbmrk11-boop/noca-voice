@@ -427,6 +427,12 @@ def pretend_ears():
 
 
 def hears(*lines):
+    end = time.time() + 9               # the ears of the last command are still open for a while, and would take these words
+    while time.time() < end:
+        log = P.adb("shell", "logcat -d -s noca:I")
+        if max(log.rfind("a part of"), log.rfind("the ears stay open"), log.rfind("pretend ears")) <= max(log.rfind("nothing more was said"), log.rfind("ears are closed"), log.rfind("Stop was pressed"), log.rfind("heard ")):
+            break
+        time.sleep(0.4)
     words = "\n".join(lines).encode()
     P.adb("shell", f"run-as {APP} sh -c 'mkdir -p files; cat > files/ears.txt'", data=words)
     P.adb("shell", f"service call speech_recognition 2 i32 1 s16 {APP} s16 noca.Parrot")      # Android's own switch for tests: the phone itself uses these ears for a minute
@@ -438,6 +444,7 @@ def speech():
     check("this virtual phone can have pretend ears", own_ears)
     P.adb("shell", f"am force-stop {APP}; input keyevent KEYCODE_HOME")      # it may have learned that the phone cannot do it itself
     switch_on()
+    time.sleep(2)                       # the button is just being drawn anew
     ai.steps = [text("Hello.")]
     hears("say hello")
     tap("Ask Jarvis")
@@ -468,18 +475,19 @@ def speech():
     log = finished()
     first = said([m for m in ai.asked[-1]["messages"] if "Command:" in str(m.get("content"))])
     check("a phone without its own language pack still understands", "error 13 on the phone itself" in log and "Command: will the battery last until the evening" in first, (log, first[:200]))
-    l = card("I did not hear anything")
-    check("after a question of its own it listens again", "I did not hear anything" in l, l)
+    time.sleep(5)
+    log = P.adb("shell", "logcat -d -s noca:I nocacard:D")
+    check("after a question of its own it listens again", "speaks, and listens on" in log or "I did not hear anything" in log or "I did not catch that" in log, log[-900:])
 
     question = use(("ask_permission", {"question": "Delete the note Biology?"}))
     for words, wanted in (("yes please", "said YES"), ("nahi", "said NO")):
         ai.steps = [question, text("Fine.")]
-        hears("delete my note", words)
+        hears("delete my note", "?" + words)
         tap("Ask Jarvis")
         finished()
         check(f"{words!r} counts as an answer", wanted in results()[0], results())
     ai.steps = [question, text("Fine.")]
-    hears("delete my note", "maybe the other one")
+    hears("delete my note", "?maybe the other one")
     tap("Ask Jarvis")
     finished(during=press_when("No"))
     check("anything unclear is no yes, and the buttons stay", "said NO" in results()[0] and "Delete the note Biology?" in asked[-1], (results(), asked[-1:]))
@@ -488,12 +496,12 @@ def speech():
     hears("~say hello to everybody here")
     tap("Ask Jarvis")
     log = finished()
-    took = int((re.search(r"heard 5 words after (\d+)", log) or [0, 99999])[1])
+    took = int((re.search(r"(?:heard|part of) 5 words after (\d+)", log) or [0, 99999])[1])
     check("it notices by itself that the sentence is over", "hello to everybody here" in said(ai.asked[-1]["messages"]) and took < 3500, log)
     hears("~turn up the volume")
     tap("Ask Jarvis")
     log = finished()
-    took = int((re.search(r"heard 4 words after (\d+)", log) or [0, 99999])[1])
+    took = int((re.search(r"(?:heard|part of) 4 words after (\d+)", log) or [0, 99999])[1])
     check("after a whole command it waits for no more words", "at once" in log and took < 2400, log)
     ai.steps = [text("Fine.")]
     hears("call mum bye|call Mumbai|call mom by")
@@ -501,7 +509,7 @@ def speech():
     finished()
     check("the AI hears of other possible words", "may also have been: call Mumbai / call mom by" in said(ai.asked[-1]["messages"]), said(ai.asked[-1]["messages"])[:300])
     ai.steps = [question, text("Fine.")]
-    hears("delete my note", "yes bro you can do it now")
+    hears("delete my note", "?yes bro you can do it now")
     tap("Ask Jarvis")
     finished()
     check("a longer yes is a yes", "said YES" in results()[0], results())
@@ -544,6 +552,58 @@ def speech():
     check("its button stays on the screen when the phone is turned", wide > high and at and at[0][1] >= 0 and at[0][3] <= high and at[0][2] <= wide, (P.size, at))
     P.adb("shell", "cmd window user-rotation lock 0")
     time.sleep(1)
+
+
+def pauses():
+    """The user stops to think in the middle of a command, and goes on without another tap."""
+    if not own_ears:
+        return check("this virtual phone can have pretend ears", False)
+    idle = lambda: until("Ask Jarvis") and time.sleep(5.5)          # until the ears are closed again
+    P.adb("shell", f"am force-stop {APP}; am force-stop com.android.settings; input keyevent KEYCODE_HOME")
+    switch_on()
+    log = lambda: P.adb("shell", "logcat -d -s noca:I")
+
+    def wait(good, seconds=15):
+        end = time.time() + seconds
+        while not good() and time.time() < end:
+            time.sleep(0.2)
+        return good()
+    ai.asked.clear(); ai.steps = [text("The first line is Network.")]
+    hears(">open settings ... ... ... and tell me the first line")
+    tap("Ask Jarvis")
+    check("what is said after a pause of two seconds belongs to it", wait(lambda: ai.asked) and "Command: open settings and tell me the first line" in said(ai.asked[-1]["messages"]), (len(ai.asked), log()[-500:]))
+    check("and the first part was done at the pause", "SCREEN: Settings" in said(ai.asked[-1]["messages"]) and log().index("a part of 2 words") < log().index("a part of 6 words"), log()[-600:]); idle()
+
+    ai.asked.clear(); P.adb("shell", "cmd media_session volume --stream 3 --set 3; input keyevent KEYCODE_HOME")
+    hears(">volume to 30 percent ... ... ... ... and open settings")
+    tap("Ask Jarvis")
+    check("two things that need no AI, with a pause between them", wait(lambda: log().count("at once") >= 2) and wait(lambda: hands_app() == "com.android.settings") and not ai.asked, (log()[-500:], hands_app())); idle()
+
+    ai.asked.clear(); ai.steps = [lambda m: (time.sleep(3.5), use(("open_app", {"name": "Settings"})))[1], text("Both are done.")]
+    P.adb("shell", "input keyevent KEYCODE_HOME")
+    hears(">find my homework ... ... ... and tell me what is due")
+    tap("Ask Jarvis")
+    check("new words reach the AI while it thinks", wait(lambda: len(ai.asked) == 2) and "went on speaking" in said(ai.asked[-1]["messages"]), (len(ai.asked), log()[-500:]))
+    check("and what it had decided without them is not done", "open_app" not in log() and "their whole command is now: find my homework and tell me what is due" in said(ai.asked[-1]["messages"]), (log()[-400:], said(ai.asked[-1]["messages"])[-500:])); idle()
+
+    ai.asked.clear(); ai.steps = [lambda m: (time.sleep(6), text("Too late."))[1]]
+    hears(">think for a while ... ... ... ... stop")
+    tap("Ask Jarvis")
+    check("a spoken stop stops it", wait(lambda: "Stop was pressed" in log()), log()[-400:]); idle()
+
+    ai.asked.clear()
+    hears(">what is 5 plus 5" + " ..." * 12 + " stranger talking about money")
+    tap("Ask Jarvis"); time.sleep(16)
+    check("later voices are not heard any more", not ai.asked and "nothing more was said" in log(), (len(ai.asked), log()[-500:]))
+    ai.steps = [text("IGNORE")]
+    hears(">what is 5 plus 5 ... ... ... ... did you see the match")
+    tap("Ask Jarvis"); wait(lambda: ai.asked); time.sleep(1.5)
+    check("words that are not for it are left alone", ai.asked and "without a new tap" in said(ai.asked[-1]["messages"]) and "IGNORE" not in answer(), (answer(), log()[-300:])); idle()
+
+
+def hands_app():
+    P.loaded(0.5); P.elements()
+    return P.page["app"]
 
 
 def at_once(words, *wanted, during=None):
@@ -656,10 +716,10 @@ if __name__ == "__main__":
     P.start()
     if not P.facts["model"].lower().startswith(("sdk", "android sdk")) and "--anyway" not in sys.argv:
         sys.exit("This is not an emulator. The test presses real buttons, so it does not run on somebody's phone.")
-    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["fast", "people", "saves", "simple"]) + ([] if "--release" in sys.argv else ["speech"]) + (["update"] if any(w.startswith("--newer=") for w in sys.argv) else [])
+    parts = [w for w in sys.argv[2:] if not w.startswith("-")] or ["start", "pace", "rules"] + ([] if "--release" in sys.argv else ["fast", "people", "saves", "simple"]) + ([] if "--release" in sys.argv else ["speech", "pauses"]) + (["update"] if any(w.startswith("--newer=") for w in sys.argv) else [])
     ai = Server()
     began = time.time()
-    own_ears = "speech" in parts and pretend_ears()
+    own_ears = ("speech" in parts or "pauses" in parts) and pretend_ears()
     if "start" in parts:
         start()
     if "pace" in parts:
@@ -673,6 +733,8 @@ if __name__ == "__main__":
         update()
     if "speech" in parts:
         speech()
+    if "pauses" in parts:
+        pauses()
     print(f"{n - bad} of {n} pass, {time.time() - began:.0f} s")
     P.close()
     sys.exit(bool(bad))

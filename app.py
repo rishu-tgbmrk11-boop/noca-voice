@@ -35,7 +35,7 @@ def wants_rest(text):
 
 STOP = re.compile(r"^(stop|cancel|stop it|stop that|stop now|leave it|ruko|ruk jao)$")
 # During a task also these. Only then: at other times "cancel this" may mean a button.
-HALT = re.compile(r"^(?:(?:no|please|just|and|bro|man) )*(?:(?:stop|cancel|leave|forget|abort)(?: doing)?(?: it| that| this| everything| about it| about that)?(?: (?:the|this|that) (?:task|work|job))?"
+HALT = re.compile(r"^(?:(?:no|please|just|and|bro|man|stop) )*(?:(?:stop|cancel|leave|forget|abort)(?: doing)?(?: it| that| this| everything| about it| about that)?(?: (?:(?:the|this|that|your) )?(?:task|work|job))?"
                   r"|(?:don't|do not|dont) (?:do|continue|open)(?: it| this| that| anything)?(?: (?:the|this|that)? ?(?:task|work|job))?|never ?mind|rehne do|mat karo|band karo)"
                   r"(?: now| please| right now| anymore| bro| man)*$")
 BUSY_WITH = re.compile(r"^(?:(?:hey|so|and|but|man|bro|please) )*(?:what (?:are|were) you doing|what(?:'s| is) (?:happening|going on|taking so long)|what happened|tell me what happened|how far are you"
@@ -573,6 +573,9 @@ class App:
             self.voice.hush()           # "stop" said over its answer only means: stop talking
             return
         action, detail = decide(self.state, text, name, bool(self.pending))
+        if self.remote.now and action in ("run", "add", "status", "sleep", "rename") and not split_name(text, name)[0]:
+            log("HEARD", "somebody near the laptop, while a command from the phone runs")      # mostly the same words, understood in another way
+            return
         if action in ("run", "add", "wake and run") and self.remote.echo(split_name(detail, name)[1]):
             log("HEARD", "the same command that just came from the phone")
             return
@@ -806,6 +809,11 @@ class App:
 
     # ---- a command that is still being spoken into the phone ----
     live, opened, cooling, only_opened = None, "", 0, False
+
+    @staticmethod
+    def means_stop(text):
+        rest = " ".join(words(text))
+        return bool(STOP.match(rest) or HALT.match(rest))
 
     def start_early(self, text):
         self.start(text, Live(text))

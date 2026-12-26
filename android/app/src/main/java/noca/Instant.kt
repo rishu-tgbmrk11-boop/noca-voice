@@ -104,6 +104,9 @@ object Instant {
         free("(.+?)(?: app)? (?:kholo|khol|open|chalu|start)$DO") { h, s, m -> open(h, s, m[1]) },
     )
 
+    var opened = false                                  // it only opened something: what the user says next may belong to it
+    private val OPENS = Regex("(?:open|start|launch|go to) .+|.+ (?:kholo|khol|open|chalu|start)( .*)?|(?:go )?(?:to )?home.*")
+
     /** What to say after it was done, "" if there is nothing to say, or null if this is one for the AI. */
     fun run(hands: Hands, store: Store, command: String, watch: Agent.Watcher? = null): String? {
         val began = SystemClock.uptimeMillis()
@@ -112,6 +115,7 @@ object Instant {
         for (r in rules) {
             val m = r.words.matchEntire(said) ?: continue
             val reply = try { r.act(hands, store, m.groupValues) } catch (e: Problem) { Diary.add("0 requests, at once: failed"); return e.message } catch (e: RuntimeException) { null } ?: return null
+            opened = OPENS.matches(said) && !Regex("play|search|chala|baja").containsMatchIn(said)
             Diary.add("0 requests, ${(SystemClock.uptimeMillis() - began) / 1000.0} s, at once")
             return reply
         }

@@ -15,9 +15,10 @@ Say it, and your phone does it: this app opens apps, taps, types and scrolls for
 - Everyday things are done at once, without the AI: the battery, the flashlight, the volume, alarms, timers, the time, sums, opening an app, settings such as dark mode, back, home, a screenshot, music, "play ... on YouTube", "search YouTube for ...", "navigate to ...". Many of them also in Hinglish: "torch chalu karo", "YouTube kholo", "volume badhao".
 - For these it needs no AI and no key. You can start without one and add it later.
 - **Your people:** pick somebody from your contacts in the settings, and "call Mum" or "text Dad I'll be late" is done at once. It still asks before it calls or sends. The app sees only the people you pick, and has no access to your other contacts.
+- **Pause and go on:** after a pause it begins, and listens for about four more seconds. "Open YouTube" ... "and play Hanuman Chalisa" is one command, and new words reach a task that is already running. It stops listening when music, a video or a call starts.
 - To answer faster, it opens the line to the AI while you are still speaking, starts to speak while a longer answer is still being written, and does the clear first step ("open WhatsApp and ...") before the AI is even asked.
 - Free AIs can be slow. It measures how long each model takes, and goes on with the next one when one is slow.
-- New versions come inside the app: it looks once a day and shows an Update button. The first time, Android asks you to allow it.
+- New versions come inside the app: it looks when you open it, and every few hours after a command, and shows an Update button. The first time, Android asks you to allow it.
 
 - **My laptop:** with [noca-voice on your Windows laptop](../README.md), the phone also gives the laptop commands, from anywhere. For that alone, the app needs no AI key and no accessibility service. [How it works, and what to know](../README.md#this-laptop-from-your-phone).
 

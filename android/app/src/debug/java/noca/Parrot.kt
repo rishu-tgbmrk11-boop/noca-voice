@@ -11,15 +11,16 @@ import android.util.Log
 import java.io.File
 
 /** Pretend ears for the tests, because an emulator has none. Each time it listens, it "hears" the next line of files/ears.txt. A line like "!13" is an error with that number, after "~" it never notices that the sentence is over,
- *  and after ">" the words come one by one, as from a person: "..." is a pause, and it takes the last word when it is told to stop. */
+ *  and after ">" the words come one by one, as from a person: "..." is a pause, and it takes the last word when it is told to stop. A line after "?" waits until a yes or a no is asked for. */
 class Parrot : RecognitionService() {
     private val main = Handler(Looper.getMainLooper())
 
     override fun onStartListening(i: Intent?, c: Callback) {
         val f = File(filesDir, "ears.txt")
         val lines = if (f.exists()) f.readLines() else emptyList()
-        val line = lines.firstOrNull() ?: "!7"
-        f.writeText(lines.drop(1).joinToString("\n"))
+        val wait = lines.firstOrNull()?.startsWith("?") == true && i?.hasExtra(android.speech.RecognizerIntent.EXTRA_PROMPT) != true
+        val line = if (wait) "!7" else lines.firstOrNull()?.removePrefix("?") ?: "!7"
+        if (!wait) f.writeText(lines.drop(1).joinToString("\n"))
         Log.i("noca", "pretend ears: $line")
         c.readyForSpeech(Bundle())
         fun later(ms: Long, act: () -> Unit) = main.postAtTime({ runCatching(act) }, c, SystemClock.uptimeMillis() + ms)

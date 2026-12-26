@@ -49,7 +49,7 @@ class Wave(c: Context, private val color: Int) : View(c) {
 class Bubble(private val hands: Hands) : Agent.Watcher {
     private val windows = hands.getSystemService(WindowManager::class.java)
     private val store = Store(hands)
-    private val speech = Speech(hands).apply { apps = { hands.apps().map { it.label } }; patient = { Far.hearing }
+    private val speech = Speech(hands).apply { apps = { hands.apps().map { it.label } }; patient = { Far.hearing }; loud = { !laptop && (audio.isMusicActive || audio.mode != android.media.AudioManager.MODE_NORMAL) }
         whole = { said -> if (Far.hearing) Instant.whole(Far.meant(said) ?: said, emptyList()) else Instant.whole(said, hands.apps().map { it.label }) } }
     private val status = Status(hands)
     private val d = hands.resources.displayMetrics.density
@@ -155,7 +155,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     private var command = ""
     private var doing = ""
     private var round = 0                               // stopping ends the one it is in
-    private val away = Runnable { if (!asking && !speech.open) card.visibility = View.GONE }        // while it works, the screen belongs to the app it works in
+    private val away = Runnable { if (!asking && !(speech.open && laptop) && !speech.talking) card.visibility = View.GONE }        // while it works, the screen belongs to the app it works in
 
     private fun put(words: String, question: Boolean = false, stoppable: Boolean = !question) {
         head = words
@@ -181,6 +181,7 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         Diary.add("Stop was pressed")
         round++
         wave.live = false
+        hush()
         speech.stop()
         Far.unheard()
         if (asking) answers.offer(false)
@@ -189,57 +190,94 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
     }
 
     // ---- one command ----
+    private var laptop = false                          // these words are for the laptop
+    private var before: String? = null                  // the last command of this listening, if it only opened something: what comes next belongs to it
+    private var parts = 0
+    private var there = ""                              // what the laptop does already
+    private val audio = hands.getSystemService(android.media.AudioManager::class.java)
+    private var music = false                           // something was playing before the user spoke
+    private var speak: Runnable? = null                 // an answer that waits until the user is really finished
+
+    private fun hush() { speak?.let { hands.main.removeCallbacks(it) }; speak = null }
+
+    /** Listens until nothing more has come for a while. After each pause, what was said is done, and the next words belong to it. */
     fun listen(again: Int = 2) {
         if (Agent.busy) return
         val mine = ++round
+        hush()
+        Far.unheard()
         // While the user speaks, the line to the AI or the laptop is opened. It is needed in a moment.
         Thread { store.brain?.takeIf { store.ready }?.let { Ai(it, store.key).warm() } }.start()
         val far = store.far.isNotEmpty()
-        var there = ""                                  // what the laptop does already
         if (far) Thread { Far.warm(store) }.start()
         if (!speech.canHear) {
             hands.startActivity(android.content.Intent(hands, MainActivity::class.java).putExtra("type", true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         put(if (again == 2 || again == 0) "One moment" else "I did not catch that. Please say it again.")
-        var laptop = false                              // these words are for the laptop: then the ears stay open after a pause, for what comes next
-        later = null
+        laptop = false; before = null; parts = 0; there = ""
+        music = audio.isMusicActive
         speech.listenOn({
             wave.live = true
             if (head == "One moment") put("Listening")
             button.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-        }, { said ->
-            text.text = said + there
-            if (!far) return@listenOn
-            val meant = Far.meant(said) ?: if (laptop) said else return@listenOn       // "on my laptop, ...": it hears them, too
-            if (!laptop) { laptop = true; Far.listen(store) { step -> hands.main.post { if (round == mine) { there = "\n$step"; if (Far.hearing) text.text = said + there } } } }
-            Far.hear(meant)
-        }, { laptop }, { words ->
-            Far.whole()
-            val command = Far.meant(words) ?: words
-            there = ""
-            later = null
-            if (!Agent.busy) run("On my laptop, $command")
-            else Thread { val r = try { Far.more(store, command) } catch (e: Problem) { e.message!! }; if (r.isNotEmpty()) hands.main.post { if (round == mine) text.text = r } }.start()
-        }) { words, wrong ->
-            wave.live = laptop && Agent.busy
+        }, { heard(it, far, mine) }, { if (laptop) Speech.LONG else if (music) 0 else Speech.SHORT }, false, { part(it, mine) }) { words, wrong ->
+            wave.live = Agent.busy
             if (words == null || Far.meant(words) == null) Far.unheard() else Far.closed()
-            if (laptop && words == null && wrong.isEmpty()) {           // nothing more came. Now it may speak
-                if (Agent.busy) card.visibility = View.GONE
-                later?.invoke()
-                later = null
-                return@listenOn
-            }
             if (words != null) run(words, speech.others)
+            else if (parts > 0) { if (Agent.busy) { if (card.visibility == View.VISIBLE) hands.main.postDelayed(away, 1200) } else fade(1500) }      // nothing more came
             else if (wrong == Speech.NOTHING && again > 0) hands.main.postDelayed({ if (round == mine) listen(again - 1) }, 300)
             else { put(wrong, stoppable = false); fade(1500 + 50L * wrong.length) }
         }
     }
 
-    fun run(said: String, others: List<String> = emptyList()) {
+    /** The words so far. */
+    private fun heard(said: String, far: Boolean, mine: Int) {
+        hush()                                          // it does not talk while the user does
+        if (card.visibility == View.VISIBLE && parts == 0) text.text = said + there else { put(said + there, stoppable = Agent.busy); wave.live = true }
+        if (!far) return
+        val meant = Far.meant(said) ?: if (laptop) said else return         // "on my laptop, ...": it hears them, too
+        if (!laptop) {
+            if (parts > 0) return                       // the first part was for the phone
+            laptop = true
+            Far.listen(store) { step -> hands.main.post { if (round == mine) { there = "\n$step"; if (Far.hearing) text.text = said + there } } }
+        }
+        Far.hear(meant)
+    }
+
+    /** What was said up to a pause. */
+    private fun part(words: String, mine: Int) {
+        Far.whole()
+        there = ""
+        hush()
+        val first = parts++ == 0
+        if (Agent.busy && STOP.matches(words.trim())) return cancel()
+        if (laptop) {
+            val command = Far.meant(words) ?: words
+            if (!Agent.busy) run("On my laptop, $command")
+            else Thread { val r = try { Far.more(store, command) } catch (e: Problem) { e.message!! }; if (r.isNotEmpty()) hands.main.post { if (round == mine) text.text = r } }.start()
+            return
+        }
+        if (first) return run(words, speech.others)
+        val rest = words.trim().replace(AND, "")
+        if (rest.isEmpty()) return
+        val others = speech.others
+        fun next() = run(before?.let { "$it and $rest" } ?: rest, others, true)
+        if (!Agent.busy) return next()
+        put("\u201c$words\u201d", stoppable = false)
+        hands.main.postDelayed(away, 1200)
+        if (Agent.more(words.trim())) return                    // the AI hears it, too
+        Thread {                                        // it is at something short: that first
+            val end = android.os.SystemClock.uptimeMillis() + 15_000
+            while (Agent.busy && android.os.SystemClock.uptimeMillis() < end) android.os.SystemClock.sleep(50)
+            hands.main.post { if (round == mine && !Agent.busy) next() }
+        }.start()
+    }
+
+    fun run(said: String, others: List<String> = emptyList(), follow: Boolean = false) {
         if (Agent.busy) return
         command = said.trim().replace(Regex("^(hey |ok |okay )?${Regex.escape(store.name)}\\b[ ,.!]*", RegexOption.IGNORE_CASE), "").ifEmpty { said }
-        if (speech.open) put("\u201c$command\u201d\nYou can go on speaking") else put("\u201c$command\u201d", stoppable = false)
+        if (speech.open && laptop) put("\u201c$command\u201d\nYou can go on speaking") else put("\u201c$command\u201d", stoppable = false)
         hands.main.postDelayed(away, 1200)              // long enough to see whether it understood
         doing = "Thinking"
         val began = System.currentTimeMillis()
@@ -249,34 +287,54 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         val command = command
         Thread {
             told = ""
-            val reply = try { Agent.run(hands, store, command, this, others) } catch (e: Exception) { android.util.Log.e("noca", "run", e); Diary.add("crashed: ${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull { "noca" in it.className }}"); "Something went wrong: ${e.message}" }
+            val reply = try { Agent.run(hands, store, command, this, others, follow) } catch (e: Exception) { android.util.Log.e("noca", "run", e); Diary.add("crashed: ${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull { "noca" in it.className }}"); "Something went wrong: ${e.message}" }
+            val opened = Instant.opened
             store.add(command, reply.ifEmpty { "Done." })
-            val before = store.update
-            val newer = runCatching { Update.look(hands) }.getOrNull()?.takeIf { store.update != before }       // once a day, after the work is done
+            val had = store.update
+            val newer = runCatching { Update.look(hands) }.getOrNull()?.takeIf { store.update != had }       // now and then, after the work is done
             hands.main.post {
-                wave.live = false
-                if (reply.isEmpty()) { card.visibility = View.GONE; status.clear(); return@post }
+                before = command.takeIf { opened }
+                wave.live = speech.open
+                if (reply.isEmpty()) { if (!speech.talking) card.visibility = View.GONE; status.clear(); return@post }
                 status.done(command, reply)
-                if (speech.open) {                      // the user may go on speaking: it does not talk now, but it can be read
-                    wave.live = true
-                    put(reply)
-                    later = { if (store.speaks && speech.canSpeak) speech.say(reply) { fade(2500) } else fade(6000) }
-                    return@post
-                }
-                val more = reply.trimEnd().endsWith("?") && speech.canHear      // it asked something back
-                if (more || !store.speaks || !speech.canSpeak) put(reply, stoppable = false) else card.visibility = View.GONE
-                val begun = told.isNotEmpty() && reply.startsWith(told)       // the beginning is spoken already
-                if (store.speaks) speech.say(if (begun) reply.substring(told.length).trim().ifEmpty { " " } else reply, begun) { if (more) listen(0) else fade(2500) } else fade(6000)
+                if (speech.open) answer(reply, command) else tellAll(reply)
                 if (newer != null) hands.main.postDelayed({ tell("Version ${newer.name} is there. Open the app and tap Update.") }, 9000)
             }
         }.start()
+    }
+
+    /** The answer, when nobody is listening any more. */
+    private fun tellAll(reply: String) {
+        val more = reply.trimEnd().endsWith("?") && speech.canHear      // it asked something back
+        if (more || !store.speaks || !speech.canSpeak) put(reply, stoppable = false) else card.visibility = View.GONE
+        val begun = told.isNotEmpty() && reply.startsWith(told)       // the beginning is spoken already
+        if (store.speaks) speech.say(if (begun) reply.substring(told.length).trim().ifEmpty { " " } else reply, begun) { if (more) listen(0) else fade(2500) } else fade(6000)
+    }
+
+    /** The answer, while the user may still go on speaking. It can be read at once. It is spoken when the user is really finished: at once after a question, otherwise after a longer pause. */
+    private fun answer(reply: String, command: String) {
+        if (speech.talking) return
+        put(reply, stoppable = false)
+        fade(6000)
+        if (!store.speaks || !speech.canSpeak) return
+        val asked = reply.trimEnd().endsWith("?") || ASKS.containsMatchIn(Far.meant(command) ?: command)
+        speak = Runnable {
+            speak = null
+            if (!speech.open) tellAll(reply) else if (!speech.talking) { Diary.add("speaks, and listens on"); speech.between(reply) }
+        }.also { hands.main.postDelayed(it, if (asked) 200L else (PATIENCE - speech.quiet).coerceIn(200L, PATIENCE)) }
+    }
+
+    private companion object {
+        const val PATIENCE = 2300L                      // people pause for one or two seconds
+        val STOP = Regex("(?:please )?(?:stop|cancel|stop it|stop that|ruko|ruk jao|bas|रुको|रुक जाओ|बस)(?: please| now)?[.!]?", RegexOption.IGNORE_CASE)
+        val AND = Regex("^(?:(?:and then|and|then|also|aur|phir|और|फिर)(?:\\s+|$))+", RegexOption.IGNORE_CASE)
+        val ASKS = Regex("^(?:(?:please|hey|and|so|jarvis),? )*(?:what|how|when|where|who|why|which|is|are|do|does|did|will|can i|tell me|time|date|battery|calculate|\\d|kya|kitn|kab|kahan|kaun|kyun|क्या|कितन|कब|कहाँ|कौन)|(?:kya|kitn[aei]|baje)\\b", RegexOption.IGNORE_CASE)
     }
 
     private val gone = Runnable { if (!Agent.busy && !wave.live) card.visibility = View.GONE }
     private fun fade(ms: Long) = hands.main.postDelayed(gone, ms)
 
     @Volatile private var told = ""                     // what was spoken of the answer while it was still being written
-    private var later: (() -> Unit)? = null             // what it says once the ears are closed
     override fun part(text: String) {
         if (speech.open) return
         val new = if (text.startsWith(told)) text.substring(told.length).trim() else return
@@ -284,6 +342,8 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         told = text
         if (new.isNotEmpty() && store.speaks) hands.main.post { if (Agent.busy) speech.say(new, !first) }
     }
+
+    override fun talking() = speech.open && speech.talking
 
     private var began = 0L
     override fun step(text: String) {
@@ -298,6 +358,8 @@ class Bubble(private val hands: Hands) : Agent.Watcher {
         asking = true
         try {
             hands.main.post {
+                hush()
+                speech.stop()                           // or it would hear its own question
                 Far.unheard()
                 put(question, true)
                 if (store.speaks) speech.say(question) { if (asking) hear() } else hear()
