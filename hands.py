@@ -358,12 +358,14 @@ def at_rest(least=0.25, most=2.5, before=None, names=True):
 
 def rest(seconds, before, began):
     """A pause between two steps, for something that takes a moment. It ends sooner if that has come and the screen is at rest again. before: the small picture from before the last step."""
-    end, eye, calm = time.time() + min(seconds, 10), still.Eye(), 0
+    end, eye, calm, since = time.time() + min(seconds, 10), still.Eye(), 0, 0
+    quiet = 0.4 if seconds < 2 else 1.1         # in time, not in looks: a fast computer looks often. A countdown of an advertisement stands still for a second between two numbers
     while time.time() < end and signal()[2] == began[2]:
         check(began)
         now = still.small(grab())
         calm = calm + 1 if eye.look(now) and not eye.plays.any() else 0
-        if calm >= 3 and before is not None and still.moved(before, now).sum() >= 1200:
+        since = time.time() if calm == 1 else since
+        if calm >= 3 and time.time() - since >= quiet and before is not None and still.moved(before, now).sum() >= 1200:
             return
         time.sleep(0.12)
 

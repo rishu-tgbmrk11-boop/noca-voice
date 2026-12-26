@@ -84,10 +84,26 @@ def steps(name, screen, low, high, seconds):
     print("ok " if good else "BAD", f"{name}: {took:.1f} s", "" if good else f"| not between {low} and {high}", flush=True)
 
 
-steps("told to wait 5 seconds, but it is there after one", lambda t: desk if t < 1 else page, 1.3, 2.4, 5)
+steps("told to wait 5 seconds, but it is there after one", lambda t: desk if t < 1 else page, 2, 3, 5)
+steps("told to wait 1 second, and it is there at once", lambda t: page, 0.3, 1.1, 1)
 steps("told to wait 2 seconds, and nothing comes", lambda t: desk, 1.9, 2.6, 2)
 steps("told to wait 2 seconds while something still turns round", lambda t: wheel(page, t), 1.9, 2.6, 2)
 steps("told to wait 3 seconds, an advertisement counts down", lambda t: np.where(np.arange(1920)[None, :, None] < 100 + 300 * int(t * 2), page // 2, page).astype("uint8"), 2.4, 3.6, 3)
+
+# the same on a computer that takes a picture of the screen in no time: it looks more often, but must not become impatient
+tiny_page, tiny_desk = page[::6, ::6], desk[::6, ::6]
+
+
+def countdown(t, every):
+    a = tiny_page.copy(); a[:, :16 + 50 * int(t / every)] //= 2
+    return a
+
+
+full, desk = desk, tiny_desk
+steps("a fast computer: a countdown that changes every half second", lambda t: countdown(t, 0.5), 2.8, 3.4, 3)
+steps("a fast computer: one that changes every second, as most do", lambda t: countdown(t, 1), 2.8, 3.4, 3)
+steps("a fast computer: there after one second", lambda t: tiny_desk if t < 1 else tiny_page, 2, 3, 5)
+desk = full
 
 # ---- an app that reacts late: it is waited for, instead of asking the AI for nothing ----
 hands.picture = lambda im, must=False: im
