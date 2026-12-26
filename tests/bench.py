@@ -129,8 +129,10 @@ def behind(names, times, model, effort, root=ROOT, sign=""):
                 print(f"   ----  {sign}{x['task']:<11}{x['seconds']:6.1f} s   the internet was gone: does not count", flush=True)
                 continue
             left[x["task"]] -= 1
-            results.append({"task": x["task"], "passed": x["passed"], "seconds": x["seconds"], "heard": x["heard"], "first": x["first"], "reply": x["reply"], "cost": x["cost"], "said": x["reply"][:160], "lines": lines[had:]})
+            results.append({"task": x["task"], "passed": x["passed"], "seconds": x["seconds"], "heard": x["heard"], "first": x["first"], "errors": x["errors"], "reply": x["reply"], "cost": x["cost"], "said": x["reply"][:160], "lines": lines[had:]})
             had = len(lines)
+            for e in x["errors"]:
+                print(f"         ({sign.strip()} {x['task']}: {e[:150]})", flush=True)
             print(f"   {'pass' if x['passed'] else 'FAIL'}  {sign}{x['task']:<11}{x['heard']:6.1f} s{early(x)}" + ("" if x["passed"] else f"   {x['reply'][:120]!r} {x['wrong'][:80]}"), flush=True)
     return results
 

@@ -132,7 +132,8 @@ def work(names, model, effort):
     import core
     from PIL import Image, ImageGrab
     ImageGrab.grab = lambda **k: Image.new("RGB", (1920, 1080), "white")       # never the real screen
-    core.log = lambda *a: None
+    errors = []
+    core.log = lambda kind, text="": errors.append(str(text)[:200]) if kind == "ERROR" else None
     core.skills.PLAN = os.path.join(box, "task.json")
     sys.stdout, out = open(os.devnull, "w", encoding="utf-8"), sys.stdout
     told = []                           # when something was said
@@ -155,7 +156,7 @@ def work(names, model, effort):
         if more.get("later"):
             threading.Timer(more["later"][0], agent.add, more["later"][1:]).start()
         began, wrong = time.time(), ""
-        told.clear()
+        told.clear(), errors.clear()
         try:
             t.reply = agent.run(words.replace("{site}", f"http://127.0.0.1:{server.server_port}"))
             told.append(told[-1] if told else time.time())
@@ -165,7 +166,7 @@ def work(names, model, effort):
             passed, wrong = False, f"{type(e).__name__}: {e}"
         if window:
             window.kill()
-        out.write(json.dumps({"task": name, "passed": passed, "seconds": round(time.time() - began, 1), "heard": round((told[-1] if told else time.time()) - began, 2), "first": getattr(agent, "told_first", ""), "turns": agent.turns, "cost": round(agent.meter.cost, 3), "reply": t.reply[:300], "page": t.said, "asked": t.asked, "steps": t.steps, "wrong": wrong}, ensure_ascii=False) + "\n")
+        out.write(json.dumps({"task": name, "passed": passed, "seconds": round(time.time() - began, 1), "heard": round((told[-1] if told else time.time()) - began, 2), "first": getattr(agent, "told_first", ""), "errors": errors[:5], "turns": agent.turns, "cost": round(agent.meter.cost, 3), "reply": t.reply[:300], "page": t.said, "asked": t.asked, "steps": t.steps, "wrong": wrong}, ensure_ascii=False) + "\n")
         out.flush()
     agent.cool(at_once=True)
     time.sleep(1)
