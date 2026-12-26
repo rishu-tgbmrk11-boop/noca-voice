@@ -131,9 +131,10 @@ threading.Timer(1.5, a.stop).start()
 began = time.time(); r = run("draw", said(None, call("wait", seconds=6)))
 same("stop, during a tool", (r, time.time() - began < 4), ("Stopped.", True))
 time.sleep(0.3); a.cool()
-slow = lambda m: (time.sleep(4), said("Too late.")[1])[1]
-threading.Timer(2.5, a.stop).start(); began = time.time(); r = run("think", (200, slow))
-same("stop, while it thinks", (r, time.time() - began < 5), ("Stopped.", True))
+thinks = threading.Event()              # how long a cold start takes is another matter
+slow = lambda m: (thinks.set(), time.sleep(4), said("Too late.")[1])[2]
+threading.Thread(target=lambda: (thinks.wait(30), time.sleep(0.5), stopped.append(time.time()), a.stop()), daemon=True).start(); stopped = []; r = run("think", (200, slow))
+same("stop, while it thinks", (r, time.time() - stopped[0] < 2.5), ("Stopped.", True))
 a.cool(); time.sleep(2)
 script.queue.clear()
 r = run("go on", said("Here I am."))
